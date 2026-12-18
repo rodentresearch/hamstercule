@@ -196,8 +196,71 @@ class Board(unittest.TestCase):
         self.assertNotIn("ham/sub", sh(t.remote, "for-each-ref", "--format=%(refname)"))    # nor submissions
         again = t.ws.p("prompts", f"{late}.do.md").read_text()
         self.assertIn("This is another attempt", again)
-        self.assertIn("git cherry-pick -n", again)
+        self.assertIn("already in this worktree", again)        # the earlier change, on the new ham/main (T215)
         self.assertEqual(sh(t.remote, "rev-list", "--count", "ham/main"), "4")   # on top of the project's own history
+
+    def collided(self, lost=False):
+        """Two changes to calc.py at work at once, each adding a file of its own: one lands, the other is sent back
+        for the conflict and taken again. With `lost`, the commit of the change sent back is gone from the remote."""
+        t = self.team()
+        one, two = t.post("rename a to x", check="tests"), t.post("add a docstring", check="tests")
+        v1, v2 = "def add(x, b):\n    return x + b\n", 'def add(a, b):\n    """Sum."""\n    return a + b\n'
+        sc = {"worker": {one: [{"write": {"calc.py": v1, f"{one}.txt": "one\n"}}, {}],
+                         two: [{"write": {"calc.py": v2, f"{two}.txt": "two\n"}}, {}]}}
+        t.hub.cycle(now=t.clock)
+        held = [(n, n.next(1)["tasks"][0]) for n in t.nodes.values()]
+        for n, task in held:
+            fake_agent.act(task["prompt_file"][:-3] + ".json", sc)
+        for n, task in held:
+            self.assertTrue(n.submit(task["id"])["ok"])
+        until(lambda: (t.hub.cycle(now=t.clock), 0)[1] or any(x["attempt"] == 2 for x in t.board()["items"].values()))
+        st = t.board()
+        late = next(i for i, x in st["items"].items() if x["attempt"] == 2)
+        self.assertEqual(st["items"][late]["rebase"]["files"], ["calc.py"])
+        self.assertEqual(st["tasks"][f"{late}.do"]["rebase"]["files"], ["calc.py"])
+        if lost:
+            for root in (t.ws.root, t.remote):
+                sh(root, "update-ref", "-d", f"refs/heads/ham/try/{late}.1")
+        for n in t.nodes.values():
+            got = n.next(1)["tasks"]
+            if got:
+                return t, sc, late, n, got[0]
+        raise AssertionError("nobody was given the attempt after the conflict")
+
+    def test_a_change_sent_back_for_a_conflict_is_taken_again_with_it_applied_and_only_the_conflict_left(self):
+        t, sc, late, n, task = self.collided()
+        wt = Path(task["worktree"])
+        self.assertEqual((wt / f"{late}.txt").read_text(), "two\n")      # what merged is there already
+        marked = sorted(str(f.relative_to(wt)) for f in wt.rglob("*") if f.is_file()
+                        and not {".git", ".hamstercule"} & set(f.relative_to(wt).parts)
+                        and "<<<<<<< " in f.read_text(errors="replace"))
+        self.assertEqual(marked, ["calc.py"])                               # and only the conflict is left
+        text = Path(task["prompt_file"]).read_text()
+        self.assertIn("already in this worktree", text)
+        self.assertIn("`calc.py`", text)
+        self.assertNotIn("plain rework", text)
+        fake_agent.act(task["prompt_file"][:-3] + ".json", sc)               # a report, the markers left in
+        res = n.submit(task["id"])
+        self.assertFalse(res.get("ok"))
+        self.assertTrue(any("conflict markers" in p for p in res["problems"]), res)
+        v3 = 'def add(x, b):\n    """Sum."""\n    return x + b\n'
+        (wt / "calc.py").write_text(v3)
+        self.assertTrue(n.submit(task["id"])["ok"])
+        until(lambda: (t.hub.cycle(now=t.clock), 0)[1] or t.board()["items"][late]["state"] == "completed")
+        self.assertEqual(t.main(), v3.strip())
+        self.assertEqual(t.main(f"{late}.txt"), "two")                     # not redone, and not lost
+
+    def test_a_change_sent_back_for_a_conflict_whose_commit_is_gone_is_a_plain_rework_and_its_thread_says_why(self):
+        t, sc, late, n, task = self.collided(lost=True)
+        wt = Path(task["worktree"])
+        self.assertFalse((wt / f"{late}.txt").exists())
+        self.assertNotIn("<<<<<<<", (wt / "calc.py").read_text())
+        self.assertEqual(sh(wt, "status", "--porcelain", "--", ".", ":(exclude).hamstercule", ":(exclude)*.md"), "")
+        text = Path(task["prompt_file"]).read_text()
+        self.assertIn("plain rework", text)
+        self.assertNotIn("already in this worktree", text)
+        notes = [m["text"] for m in messages.read(t.ws, late)]
+        self.assertTrue(any("could not be applied" in x and "plain rework" in x for x in notes), notes)
 
     def test_a_change_that_fails_the_check_goes_back_and_never_lands(self):
         t = self.team()

@@ -719,7 +719,7 @@ def reopen(ws, st, item_id, by="human"):
     for part in ("do", "review"):
         st["tasks"].pop(f"{item_id}.{part}", None)
     for k in ("superseded_by", "bounces", "conflicts", "cand", "main_at", "check", "flagged", "blocked_on",
-              "step_error"):
+              "step_error", "rebase"):
         item.pop(k, None)
     d = descriptor(ws, item_id)
     if by == "human" and d:
@@ -1422,6 +1422,9 @@ def issue(ws, st, item_id, part, now, errors=()):
         rec["avoid_family"] = d["avoid_family"]
     if part == "do" and d.get("compute"):           # better done on a machine that has it (see `Hub.on_want`)
         rec["compute"] = d["compute"]
+    reb = item.get("rebase") or {}
+    if part == "do" and d["kind"] == "do" and reb.get("commit") and reb.get("attempt") == item["attempt"] - 1:
+        rec["rebase"] = {"commit": reb["commit"], "files": list(reb.get("files") or [])}     # node.rebase applies it
     if d["kind"] in loop.ROLES:
         rec.update(role=loop.ROLES[d["kind"]], cap="plan", judges=[], files=[f"{home}/{d['kind']}.json"],
                    prefixes=[], code=False, minutes=cfg["research_minutes"])
@@ -1949,10 +1952,13 @@ def prompt(ws, st, t, errors) -> str:
         prev = rev(ws.root, f"refs/ham/try/{item_id}.{item['attempt'] - 1}") \
             or rev(ws.root, f"refs/heads/ham/try/{item_id}.{item['attempt'] - 1}")
         by = f" (by {item['by']})" if item.get("by") else ""
+        reb = rec.get("rebase") if part == "do" else None
         rework = ("## This is another attempt\n\n" + sent_back(item, by)
+                  + ("\n\n" + rebase_text(reb) if reb else "")
                   + (f"\n\nThat attempt is commit `{prev}`. `git cherry-pick -n {prev}` brings it into this "
                      "worktree without committing, if you want to build on it; resolve any conflict it "
-                     "reports, keeping what the integration branch has gained since." if prev else ""))
+                     "reports, keeping what the integration branch has gained since."
+                     if prev and not (reb and not reb.get("failed")) else ""))
         was = report.with_name(f"report.{item['attempt'] - 1}.md")
         if d["kind"] == "research" and was.exists():
             rework += f"\n\nThe answer that was sent back is `{was}`; write this attempt's own."
@@ -2202,7 +2208,38 @@ def unmerged(hub, item_id, item, code, problems, why, main) -> dict:
         return {"state": "completed", "main_at": main, "unchanged": True}
     if code != item["base"]:
         git(hub.root, "update-ref", f"refs/heads/ham/try/{item_id}.{item['attempt']}", code)
-    return {"state": "open", "why": problems, "merge": why}
+    out = {"state": "open", "why": problems, "merge": why}
+    files = conflicted(hub.root, item["base"], main, code) if why == "conflict" and code != item["base"] else []
+    if files:           # the next attempt starts with this change applied on ham/main, and resolves only these
+        out["rebase"] = {"commit": code, "files": files}
+    return out
+
+
+def conflicted(root, base, main, code) -> list:
+    """The files a change made on `base` conflicts in when merged onto `main`; none when git could not say."""
+    rc, out, _ = git_rc(root, "merge-tree", "--write-tree", "--name-only", "--merge-base", base, main, code)
+    names = []
+    for ln in out.splitlines()[1:] if rc == 1 else []:
+        if not ln:
+            break
+        names.append(ln)
+    return names
+
+
+def rebase_text(rebase) -> str:
+    """The rework part of a rebase attempt's prompt: the earlier change is in the worktree, with conflicts in some
+    files. When the node could not apply it (`failed`), what a plain rework is told, and why."""
+    if rebase.get("failed"):
+        return ("The node could not apply your earlier attempt's change to this worktree ("
+                + " ".join(str(rebase["failed"]).split())[:300] + "), so it starts from ham/main alone: this is a "
+                "plain rework.")
+    files = ", ".join(f"`{f}`" for f in rebase["files"][:12]) + (" and others" if len(rebase["files"]) > 12 else "")
+    return (f"**Your earlier attempt's change is already in this worktree**, applied on top of the new ham/main "
+            f"(commit `{rebase['commit']}`). It conflicts with what landed meanwhile in {files}: those files hold "
+            "git's conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`), and the rest of the change is applied as it "
+            f"was. Resolve the conflicts in {files}, keeping your earlier change's intent and what ham/main has gained "
+            "since, and leave no marker; rerun the task's check; update the report. Do not redo work that is "
+            "already there.")
 
 
 def sent_back(item, by="", most=10) -> str:
@@ -2312,6 +2349,10 @@ def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
         # since the branch moved under it; the same task conflicting again, attempt after attempt, is not converging.
         if res.get("merge") == "conflict":
             item["conflicts"] = item.get("conflicts", 0) + 1
+        # A conflict leaves the change it sent back for the next attempt to start from (issue, rec["rebase"]).
+        item.pop("rebase", None)
+        if res.get("rebase"):
+            item["rebase"] = {**res["rebase"], "attempt": item["attempt"]}
         chk = res.get("check") or {}
         if chk:             # the check's output is a log: the pitfall says which check failed, never what it printed
             learned(ws, item_id, item, descriptor(ws, item_id) or {"title": item_id}, now, False,
@@ -2330,6 +2371,7 @@ def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
             bounce(ws, st, item_id, item, now)
     else:
         item.pop("conflicts", None)
+        item.pop("rebase", None)
     if res["state"] == "completed":
         item["done"] = now
         if res.get("unchanged"):

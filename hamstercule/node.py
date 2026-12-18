@@ -1027,6 +1027,21 @@ class Node:
         task, st, rec = board.find(ws, tid)
         if task is None:
             raise HamError(f"{tid} is not a current task on the hub any more; release it with `ham work release {tid}`")
+        failed = None
+        if fresh and (rec or {}).get("rebase"):     # sent back for a conflict: its earlier change, on the new base
+            failed = self.rebase(wt, rec["rebase"])
+            if failed:                              # a plain rework, from a clean checkout of the base
+                self.discard(wt)
+                self.worktree(wt, lease["base"], ws0.cfg["round"]["link"])
+                ws = self.materialise(wt, tar=tar)
+                instructions.write(wt, ws)
+                task, st, rec = board.find(ws, tid)
+                rec["rebase"] = {**rec["rebase"], "failed": failed}     # the prompt, rendered here, says so
+                try:
+                    self.message(task.ctx["item"], f"{tid}: the earlier attempt's change could not be applied on "
+                                 f"the new ham/main ({failed}); this attempt is a plain rework.")
+                except HamError:
+                    pass
         path = ws.p("prompts", f"{tid}.md")
         if fresh or not path.exists():         # a new worktree has the hub's copy, with the hub's own paths
             if "item" in rec:                       # the prompt shows the notes so far: later ones are news
@@ -1042,7 +1057,7 @@ class Node:
             if task.ctx.get("slot"):
                 ws.abs(task.ctx["slot"]["work"]).mkdir(parents=True, exist_ok=True)
                 (ws.abs(task.ctx["slot"]["dir"]) / "evidence").mkdir(parents=True, exist_ok=True)
-            hub = self.hub_prompt(path, rec, hub_paths)
+            hub = None if failed else self.hub_prompt(path, rec, hub_paths)
             ws.write_text(path, with_notes(localize_prompt(hub, hub_paths, ws.root, render.HAM),
                                            messages.render(ws, task.ctx["item"])) if hub is not None
                           else self.prompt(ws, st, task, rec, rec.get("errors", [])))
@@ -1055,6 +1070,40 @@ class Node:
                 **{k: v for k, v in hint.items() if k.endswith("_model")},
                 "until": lease["until"], "lease": lease["lease"],
                 **({"compute": task.ctx["compute"]} if task.ctx.get("compute") else {})}
+
+    def rebase(self, wt, reb) -> str | None:
+        """Apply a task's earlier change (`reb`: the commit the hub kept of it, and the files it conflicted in) to
+        a fresh worktree of the new base, uncommitted: what merges is applied, and the conflicting files hold git's
+        markers. None when it was applied, else why it could not be: the worktree is then to be made again."""
+        commit = str(reb.get("commit") or "")
+        if not HEX40.fullmatch(commit):
+            return "the hub kept no commit of it"
+        if rev(self.proj, f"{commit}^{{commit}}") is None:
+            return f"its commit {commit[:12]} could not be fetched from the remote"
+        rc, out, err = git_rc(wt, "-c", "core.hooksPath=/dev/null", "-c", "merge.conflictStyle=merge",
+                              "cherry-pick", "--no-commit", commit, env=IDENT)
+        unmerged = git(wt, "diff", "--name-only", "--diff-filter=U", check=False).split()
+        if rc and not unmerged:
+            return "git cherry-pick: " + ((err or out).splitlines() or ["failed"])[-1][:300]
+        git_rc(wt, "cherry-pick", "--quit")     # no operation in progress: an agent's `--abort` cannot undo it
+        return None
+
+    @staticmethod
+    def markers(wt, rec, base) -> list:
+        """Problems of a rebase attempt whose conflicting files still hold more conflict markers than at base."""
+        reb = (rec or {}).get("rebase") or {}
+        out = []
+        for f in reb.get("files") or []:
+            path = Path(wt) / f
+            try:
+                now = path.read_text(errors="replace").splitlines() if path.is_file() and not path.is_symlink() else []
+            except OSError:
+                continue
+            was = git(wt, "show", f"{base}:{f}", check=False).splitlines()
+            n = lambda lines: sum(ln.startswith(("<<<<<<< ", ">>>>>>> ")) for ln in lines)
+            if n(now) > n(was):
+                out.append(f"{f} still holds git's conflict markers (<<<<<<< / >>>>>>>): resolve the conflict there")
+        return out
 
     @staticmethod
     def hub_prompt(path, rec, hub_paths) -> str | None:
@@ -1108,7 +1157,7 @@ class Node:
         task, st, rec = board.find(ws, tid)
         if task is None or rec is None:
             raise HamError(f"{tid} is no longer a current task; release it")
-        problems = task.problems(ws, st)
+        problems = task.problems(ws, st) + self.markers(wt, rec, lease["base"])
         if problems:        # the next agent to read the prompt file sees what was wrong
             self.reprompt(ws, st, task, rec, problems)
             return {"ok": False, "error": "output is not valid yet", "problems": problems}
