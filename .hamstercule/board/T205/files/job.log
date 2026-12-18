@@ -1,0 +1,18 @@
+J702937a18df3: queued, next to start
+J702937a18df3: placed on pve1-gpu
+J702937a18df3: running on pve1-gpu
+before exit 0
+after exit 0
+picks exit 0
+T200 before 5 items 2348 chars: T160*(rel 1.00) K009(rel 0.34) K069(rel 0.22) K008(rel 0.19) K040(rel 0.25)
+T200 after 4 items 1462 chars: T160*(rel 0.53) K048(rel 0.52) K138(rel 0.41) K043(rel 0.40)
+T202 before 8 items 3445 chars: T175*(rel 1.00) K009(rel 0.40) K061(rel 0.46) K182(rel 0.63) K003(rel 0.41) K008(rel 0.24) K051(rel 0.21) team#1(rel 0.41)
+T202 after 4 items 1519 chars: T175*(rel 0.41) K061(rel 0.36) K182(rel 0.49) K112(rel 0.37)
+T204 before 7 items 2939 chars: T184*(rel 1.00) K195(rel 0.68) K009(rel 0.23) K159(rel 0.23) K002(rel 0.19) K175(rel 0.21) K008(rel 0.17)
+T204 after 3 items 1297 chars: T184*(rel 0.58) K195(rel 0.56) K175(rel 0.20)
+......................................................................................................
+102 tests in 26s on 8 workers; slowest: test_standing_agents_work_the_board_with_nobody_dr 26s, test_two_tracks_repeat_with_feedback_then_stop 11s, test_tasks_the_hub_holds_back_are_not_asked_for_ag 6s, test_an_agents_question_or_flag_hands_back_without 5s, test_the_board_from_the_command_line 4s
+OK
+J702937a18df3: .hamstercule/board/T205/files/replay_before.txt -> /Users/andrew/Rodent Research/hamstercule/.ham-node/wt/T205.do/compute-out/J702937a18df3/.hamstercule/board/T205/files/replay_before.txt
+J702937a18df3: .hamstercule/board/T205/files/replay_after.txt -> /Users/andrew/Rodent Research/hamstercule/.ham-node/wt/T205.do/compute-out/J702937a18df3/.hamstercule/board/T205/files/replay_after.txt
+J702937a18df3: .hamstercule/board/T205/files/picks.txt -> /Users/andrew/Rodent Research/hamstercule/.ham-node/wt/T205.do/compute-out/J702937a18df3/.hamstercule/board/T205/files/picks.txt

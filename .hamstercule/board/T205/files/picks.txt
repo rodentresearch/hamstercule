@@ -1,0 +1,6 @@
+T200 before 5 items 2348 chars: T160*(rel 1.00) K009(rel 0.34) K069(rel 0.22) K008(rel 0.19) K040(rel 0.25)
+T200 after 4 items 1462 chars: T160*(rel 0.53) K048(rel 0.52) K138(rel 0.41) K043(rel 0.40)
+T202 before 8 items 3445 chars: T175*(rel 1.00) K009(rel 0.40) K061(rel 0.46) K182(rel 0.63) K003(rel 0.41) K008(rel 0.24) K051(rel 0.21) team#1(rel 0.41)
+T202 after 4 items 1519 chars: T175*(rel 0.41) K061(rel 0.36) K182(rel 0.49) K112(rel 0.37)
+T204 before 7 items 2939 chars: T184*(rel 1.00) K195(rel 0.68) K009(rel 0.23) K159(rel 0.23) K002(rel 0.19) K175(rel 0.21) K008(rel 0.17)
+T204 after 3 items 1297 chars: T184*(rel 0.58) K195(rel 0.56) K175(rel 0.20)

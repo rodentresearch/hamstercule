@@ -1,0 +1,8 @@
+[{"title": "A seed-file hit must not waive the context selector's relevance test",
+  "sentence": "Require a minimum relevance even for items that name a task's seed files; never let the hit alone admit a library entry or lesson.",
+  "content": "In T205's replay of 35 landed do tasks, 132 library/lesson picks got in through a seed-file hit alone (6 used): entries naming central files (K009 INFO.md, K008 board.py/cli.py/node.py) hit nearly every task. FILE_REL 0.2 on the absolute relevance cut them while keeping recall.",
+  "pitfall": true},
+ {"title": "Score a long task query by the candidate's share, not the query's",
+  "sentence": "When matching short notes against a long task body, measure the idf-weighted share of the note's words found in the task, not the share of the task's words found in the note.",
+  "content": "Do-task queries are 1.2-2.3K chars; any query-side share is tiny for all candidates and depends on task length (T205: used vs unused lessons 0.01-0.07 vs 0.01-0.05). The candidate-side share separated them (median 0.25 vs 0.12) and means the same across tasks.",
+  "pitfall": false}]
