@@ -1,0 +1,30 @@
+{
+ "id": "K192",
+ "kind": "lesson",
+ "title": "ham metrics reports the skill and context arms beside seed and map, and the template documents their switches: failed i…",
+ "summary": "The check `tests` failed (exit 1) on the change merged onto the integration branch.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T193.do"
+ ],
+ "by": "hub",
+ "owner": "hub",
+ "t": 1797570819,
+ "status": "open",
+ "chars": 130,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "hub",
+  "owner": "hub",
+  "hub": true,
+  "task": "T193.do",
+  "commit": "c2587323ec8d435b321db8ee0d00d790dc70d5f1"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
