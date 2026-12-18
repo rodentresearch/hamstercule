@@ -1,0 +1,23 @@
+{
+ "id": "T198",
+ "title": "ham metrics counts a 'no change' finish as settled but not landed",
+ "body": "Goal: `ham metrics` does not count a do task finished as \"no change\" as landed, in the board counts or in the A/B outcome per attempt.\n\nWhy (T161 report, Worth knowing): \"`metrics.py` reads every `task_completed` as landed, so a no-change completion counts there as landed (with no commit).\" Since T161 the hub writes `task_completed` with `outcome: \"no change\"` and no commit for those (hamstercule/board.py ~2308). A no-change finish is a correct decision, not a landed change, and mixing them biases the A/B landed shares.\n\nWhere: hamstercule/metrics.py, the per-attempt outcome (~line 119-128: `r[\"outcome\"] = \"landed\"` on `task_completed`) and the board counts (~line 1027). Give such attempts the outcome \"no_change\": settled (they count as settled at that event, like landed), but not landed. Report the number of no-change completions beside landed in the board block and per A/B cell where outcomes are counted. Old events without `outcome` stay \"landed\". Tests in tests/test_metrics.py: a `task_completed` with `outcome: \"no change\"` is settled, not landed; one without it is landed.\n\nMust not change: the per-version pooling (T077), the arms, or the first-edit and time measures.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T196",
+  "T193"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797571393,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/metrics.py",
+  "tests/test_metrics.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "A task_completed with outcome 'no change' is settled, not landed, in ham metrics",
+  "A task_completed without outcome is still landed"
+ ]
+}

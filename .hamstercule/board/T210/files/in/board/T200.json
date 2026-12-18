@@ -1,0 +1,22 @@
+{
+ "id": "T200",
+ "title": "A starting executor kills the jobs a previous executor process left running",
+ "body": "Goal: an executor that starts kills job processes and containers a previous executor process on the same machine left running, instead of leaving them untracked.\n\nWhy (T160 report, Worth knowing): \"An executor that is restarted outside systemd while a job runs leaves that job running with nobody tracking it ... This change does not kill jobs that a dead executor process left behind on the machine.\" Such orphans hold CPU, GPU memory and disk that the broker thinks are free.\n\nWhere: hamstercule/executor.py. Jobs run as process groups (`os.killpg`, ~line 405) and, in containers, under the runtime (podman). On start, before taking a job, find what an earlier executor process of this work folder left: containers it labelled as its jobs, and process groups recorded for its jobs (record each running job's pgid in the work folder when it starts, if not already recorded, and remove the record when the job ends). Kill those that still run and say each one in the executor's output. Never touch processes or containers that a currently running executor of the same work folder owns (another live executor process holds them), or anything not started for a job. Tests in tests/test_compute_cluster.py: a job process left by a killed executor is gone after a new executor starts on that work folder.\n\nMust not change: how a running executor cancels or times out jobs, or the hub's three-beat rule from T160.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T196"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797571398,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/executor.py",
+  "tests/test_compute_cluster.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A job process left by a killed executor is gone after a new executor starts on the same work folder",
+  "Processes of a live executor on the same work folder are left alone"
+ ]
+}

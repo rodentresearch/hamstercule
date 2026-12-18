@@ -1,0 +1,8 @@
+{"t": 1797557500, "event": "task_open", "task": "T186.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
+{"t": 1797557502, "event": "task_open", "task": "T187.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
+{"t": 1797557504, "event": "task_open", "task": "T188.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
+{"t": 1797570615, "event": "task_open", "task": "T192.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
+{"t": 1797572148, "event": "task_open", "task": "T200.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
+{"t": 1797572149, "event": "task_open", "task": "T202.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
+{"t": 1797573565, "event": "task_open", "task": "T207.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
+{"t": 1797574720, "event": "task_open", "task": "T198.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}

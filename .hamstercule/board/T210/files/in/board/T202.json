@@ -1,0 +1,22 @@
+{
+ "id": "T202",
+ "title": "A pinned compute job is not refused in the first moments after a hub restart",
+ "body": "Goal: right after the hub restarts, a compute job that names its executor (`ham compute run --host X`) is queued and waits for that executor's first beat, not refused.\n\nWhy (T166 report, Worth knowing): \"A hub restarted in the last few seconds, before any beat, therefore refuses `--host` jobs until the first beat (about 5 s).\" Every agent and check that pins a host fails for no reason after each hub restart or self-update.\n\nWhere: hamstercule/compute.py `submit` (~line 627): `seen = ...executors[host].t or 0; if self.clock() - seen > host_wait(self.ws): raise HostDown(...)`. Count an executor's silence from the later of its last beat and the moment this broker started (keep that time on the broker when it is made). An executor named in the inventory but never heard from since the hub started is then refused only after the host wait has passed since start. Keep refusing a host not in the inventory. Tests in tests/test_compute_cluster.py beside the T166 tests: a fresh broker accepts a pinned job before any beat; it refuses one when the host wait has passed since start with no beat.\n\nMust not change: `host_wait` itself, the running-job rules of T175, or unpinned placement.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T196"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797571402,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/compute.py",
+  "tests/test_compute_cluster.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "A broker started just now accepts a job pinned to an inventory executor before its first beat",
+  "It refuses one once the host wait has passed since start with no beat"
+ ]
+}

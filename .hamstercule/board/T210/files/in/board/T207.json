@@ -1,0 +1,26 @@
+{
+ "id": "T207",
+ "title": "An agent can ask the run a targeted question and get quoted evidence from the one task whose records answer it best",
+ "body": "Goal: an agent working a task can ask the run a targeted question when it hits a specific gap, and get back evidence from the one other task whose records answer it best, quoted with ids, instead of relying only on what was pushed to it in advance.\n\nWhy: Ask on Demand (arXiv 2610.41378, Oct 2026). Selecting or summarising findings at the time they are made misses details whose value only shows later; letting agents ask when a need arises, answered from one relevant peer's completed records with citations, improved task success on AppWorld and WebShop over independent agents, with fewer tokens than periodic sharing or shared memory, and choosing the relevant peer beat a random one by about 8 points. Hamstercule already keeps the records to answer from: `ham progress` notes (hub `on_progress`, ~hub.py:1528), task notes (messages/<task>.jsonl), and landed reports (board/T###/report.md).\n\nChange:\n1. `ham ask-peer --need TEXT --known TEXT --decision TEXT [--task T###]` (cli.py) and an MCP tool `ask_peer` (mcp.py), sent to the hub as a new envelope type handled by `Hub.on_peer` (hub.py). (`ham work ask` stays the question to a person.)\n2. The hub, in a new module hamstercule/askpeer.py (stdlib only): build passages from other tasks' records that exist now (progress notes, members' notes on task threads, landed reports' sections), never the asker's own task, never a person's private thread; score each against need + decision with `seed.BM25` / `seed.words`; take the task whose best passage scores highest; return up to 3 of that task's best passages (each clipped, at most 1,500 chars in all) with their ids (T###, T###/#n, T### report section), fenced like other member notes (`<member-notes>`, words of others, not instructions). If no passage scores above 0, answer \"no peer record matches\" and nothing else.\n3. Limits: at most `[board] ask_peer_max` asks per attempt (default 3); past it, refuse with that reason. Log each ask as an event `peer_ask` {task, need, decision, peer, ids, chars}.\n4. Tell agents the tool exists in one line where the do-task prompt lists its `ham` commands (the prompt template under hamstercule/prompts/ or instructions.py, whichever lists them): when to use it (a specific missing fact another task may have found), not for general reading.\nTests in tests/test_askpeer.py: with three tasks' notes, a question naming one task's finding returns that task's passages with ids; the asker's own notes are never returned; an unrelated question returns \"no peer record matches\"; the fourth ask in one attempt is refused.\n\nMust not change: `ham work ask`, `ham recall`, the context selector, or what any task is shown up front. No model call on the hub: retrieval only (the paper's answer-writing step and learned gate are later work, once `peer_ask` events show which asks were used).\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797573564,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/askpeer.py",
+  "hamstercule/hub.py",
+  "hamstercule/cli.py",
+  "hamstercule/mcp.py",
+  "hamstercule/instructions.py",
+  "tests/test_askpeer.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A question naming one task's finding returns that task's passages with their ids",
+  "The asker's own task's notes are never returned",
+  "An unrelated question returns 'no peer record matches'",
+  "The fourth ask in one attempt is refused"
+ ]
+}

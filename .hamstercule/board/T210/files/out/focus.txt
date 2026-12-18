@@ -1,0 +1,45 @@
+focus census over 8 task(s)
+task  program  calls  off share  longest off run  edits outside scope  chars after last edit  calls before first edit
+T186   claude     16          0                0                    0                    657                        6
+T187   claude     15       0.07                1                    0                      0                       11
+T188   claude      0          -                0                    0                      0                        0
+T192   claude     27       0.08                1                    0                   7581                       10
+T198   claude     19       0.05                1                    0                   2551                       10
+T200   claude      5       0.20                1                    0                  47924                        5
+T202   claude      8          0                0                    0                      0                        2
+T207   claude     28       0.18                2                    1                      0                       18
+
+program  n                   number  median       p90
+claude   8                    calls   15.50     27.30
+claude   8                off_share    0.07      0.19
+claude   8          longest_off_run       1      1.30
+claude   8      edits_outside_scope       0      0.30
+claude   8    chars_after_last_edit  328.50  19683.90
+claude   8  calls_before_first_edit       8     13.10
+
+by arm seed: seed=on 8 task(s)
+program                   number  seed=on n  seed=on median  seed=on p90
+claude                     calls          8           15.50        27.30
+claude                 off_share          8            0.07         0.19
+claude           longest_off_run          8               1         1.30
+claude       edits_outside_scope          8               0         0.30
+claude     chars_after_last_edit          8          328.50     19683.90
+claude   calls_before_first_edit          8               8        13.10
+
+by arm map: map=on 8 task(s)
+program                   number  map=on n  map=on median  map=on p90
+claude                     calls         8          15.50       27.30
+claude                 off_share         8           0.07        0.19
+claude           longest_off_run         8              1        1.30
+claude       edits_outside_scope         8              0        0.30
+claude     chars_after_last_edit         8         328.50    19683.90
+claude   calls_before_first_edit         8              8       13.10
+
+by arm skill: skill=on 8 task(s)
+program                   number  skill=on n  skill=on median  skill=on p90
+claude                     calls           8            15.50         27.30
+claude                 off_share           8             0.07          0.19
+claude           longest_off_run           8                1          1.30
+claude       edits_outside_scope           8                0          0.30
+claude     chars_after_last_edit           8           328.50      19683.90
+claude   calls_before_first_edit           8                8         13.10

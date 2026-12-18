@@ -1,0 +1,21 @@
+{
+ "id": "T187",
+ "title": "ham metrics reports the skill and context arms beside seed and map, and the template documents their switches",
+ "body": "Goal: `ham metrics` reports the two new A/B arms, the context skill (T182, key `skill`) and the context selector (T184, key `context`), next to seed and map, and the config template documents their switches.\n\nToday (T182 and T184 reports): `metrics.ARMS = (\"seed\", \"map\")` (hamstercule/metrics.py:235), so `arms_of` ignores `skill` and `context`; T184 reports its arm from `cli.cmd_metrics` through `context.ab` instead. hamstercule/templates/config.toml documents `seed_ab`/`codemap_ab` but not `[board] context_skill`, `context_skill_ab`, `context`, `context_ab`.\n\nChange: add \"skill\" and \"context\" to ARMS with everything that depends on it (cell labels, `units()`'s exclusion of unknown arms: a run from before an arm existed must not be dropped from the other arms' comparisons; treat a missing key as \"not in that experiment\"). Keep per-version pooling rules (T077) as they are. Report each arm as its own on/off comparison; do not build the full 16-cell cross. Add the four config keys to the template beside codemap_ab with one-line comments. Tests in tests/test_metrics.py: an old run without the new keys still counts in the seed/map comparison; a run with skill on and context off lands in the right cells.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797557502,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/metrics.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_metrics.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A run from before the skill and context arms still counts in the seed and map comparisons",
+  "ham metrics shows an on/off comparison for skill and for context"
+ ]
+}
