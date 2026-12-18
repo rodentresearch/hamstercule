@@ -4600,3 +4600,4 @@
 {"t": 1797573021, "event": "submitted", "task": "T201.do", "node": "Pommedeterre08314-dc730941", "sha": "5c458aed79501005ea33bfa183649ab4a45d0fbd"}
 {"t": 1797573112, "event": "compute_done", "job": "J256b956f43af", "executor": "pve1-gpu", "exit": 1}
 {"t": 1797573112, "event": "compute_job", "job": "Jff9bae1dd651", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1797573145, "event": "compute_done", "job": "J497b9b862c1b", "executor": "pve1-cpu", "exit": 0}
