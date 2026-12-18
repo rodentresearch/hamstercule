@@ -1,0 +1,29 @@
+{
+ "id": "K196",
+ "kind": "lesson",
+ "title": "A conflict send-back's change reaches nodes only through ham/try refs",
+ "summary": "To test a node that cannot get an earlier attempt's commit, delete refs/heads/ham/try/<id>.<n> in both the hub's root and the bare remote before the node's next().",
+ "tags": [],
+ "links": [
+  "T215.do"
+ ],
+ "by": "Pommedeterre08314-dc730941",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1797618076,
+ "status": "open",
+ "chars": 206,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-dc730941",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "claude",
+  "family": "claude",
+  "task": "T215.do",
+  "commit": "c1be6e4ee610e97b5fbe2790c8825fc8b6c2e381"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
