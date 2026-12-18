@@ -1,0 +1,19 @@
+# job J3b32cfca5e9a: python3 -m hamstercule.census context <T180..T191 .do.1.json, no T189> --prompts <their prompts>
+#   --events <the run's task_open lines, 223> --by-arm   (abridged: part rows of the summary and the skill split)
+context census over 11 task(s)
+part            handed/known  median chars   used share  items  used items  chars/used item
+task                   11/11          2242  0.80 (8/10)     45          32              733
+seed_files             10/11           676  0.80 (8/10)     50          26              282
+seed_notes             10/11           700  0.70 (7/10)     21          17              364
+prompt_lessons         10/11          2156  0.10 (1/10)     30           1            21219
+context                 0/11             -            -      0           0                -
+prompt_other           11/11          4388            -      0           0                -
+
+by arm seed: seed=- 1 task(s), seed=on 10 task(s)
+by arm map: map=- 1 task(s), map=on 10 task(s)
+by arm skill: skill=- 7 task(s), skill=on 4 task(s)
+part            skill=- n  skill=- median  skill=- used  skill=on n  skill=on median  skill=on used
+task                  7/7            2493     1.00(6/6)         4/4             1591      0.50(2/4)
+seed_files            6/7             642     1.00(6/6)         4/4              760      0.50(2/4)
+seed_notes            6/7             754     0.83(5/6)         4/4              573      0.50(2/4)
+prompt_lessons        6/7            2156     0.17(1/6)         4/4             2065      0.00(0/4)
