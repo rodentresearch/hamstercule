@@ -4175,3 +4175,5 @@
 {"t": 1797558288, "event": "task_open", "task": "T191.do", "cap": "plan"}
 {"t": 1797558289, "event": "lease_released", "task": "T187.do", "node": "Pommedeterre08314-dc730941", "given_back": 6}
 {"t": 1797558289, "event": "task_failed", "task": "T187.do", "problems": ["its agents gave it back without handing anything in too many times"]}
+{"t": 1797558349, "event": "leased", "task": "T188.do", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797558349, "event": "leased", "task": "T190.do", "node": "Pommedeterre08314-dc730941"}
