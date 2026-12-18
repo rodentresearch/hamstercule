@@ -1,0 +1,20 @@
+{
+ "id": "T185",
+ "title": "The board's slot-refill test passes or fails on the node's behaviour, not on executor load",
+ "body": "Goal: tests/test_board.py `test_a_slot_that_frees_up_is_filled_while_the_other_agent_still_works` (around line 1245) passes or fails on what the node does, not on how busy the executor is.\n\nWhy: it sends back changes that never touched the board or the node. T180 (census.py and tests/test_census.py only) was sent back on 2026-12-17 with:\n  test_board.py line 1262 ... self.assertGreaterEqual(len(starts), 4) AssertionError: 3 not greater than or equal to 4 ... Ran 1 test in 60.984s\nand T175 (executor and job code) failed the same test earlier. Every `tests` check on the hub runs it, so T181-T184 will hit it too.\n\nWhat the test does: 4 research tasks, a node serving with parallel=2, a fake agent that returns at once for the first task (handed back, tried again) and blocks on `release` for the rest; it then polls up to a fixed 20 s for 4 starts. On a loaded executor the run took ~61 s and saw only 3.\n\nFirst find out which it is, and say so in the report:\n(a) only the test's timing is fragile (fixed 20 s deadline, polling, the node's own poll/backoff intervals in a test), or\n(b) the node really refills a freed slot late under load (a sleep or backoff in hamstercule/node.py `serve` that grows, a slot counted as used after its agent returned).\nFor (a): make the test wait on events the node gives (a threading.Event set by the fake agent on each start, a shorter injected poll interval if the node has a setting for it) instead of a fixed wall-clock window, keeping what it asserts: a slot that frees up is filled while the other agent still works. For (b): fix the node and keep the test's assertion.\nRun the test 20 times in a row under load (for example with `stress`-like CPU load from a few busy python processes) and give the pass count before and after in the report. Do not weaken the assertion, skip the test, or raise the deadline alone.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797553805,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "tests/test_board.py",
+  "hamstercule/node.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "The test passes 20 runs out of 20 with the CPU busy",
+  "It still fails if a freed slot is not refilled while the other agent works"
+ ]
+}

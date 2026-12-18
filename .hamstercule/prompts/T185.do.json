@@ -1,0 +1,15 @@
+{
+ "id": "T185.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T185/report.md"
+ },
+ "ctx": {
+  "item": "T185",
+  "part": "do",
+  "kind": "do",
+  "title": "The board's slot-refill test passes or fails on the node's behaviour, not on executor load",
+  "difficulty": "medium"
+ }
+}
