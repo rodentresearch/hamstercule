@@ -162,10 +162,8 @@
     "cpus": 8,
     "gpus": []
    },
-   "load": 2.65,
-   "quick_releases": [
-    "T191.do"
-   ],
+   "load": 3.08,
+   "quick_releases": [],
    "release_backoffs": 0
   },
   "CrippledJevil-fe6bf337": {
