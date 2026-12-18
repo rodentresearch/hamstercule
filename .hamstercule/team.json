@@ -162,7 +162,7 @@
     "cpus": 8,
     "gpus": []
    },
-   "load": 0.89,
+   "load": 0.67,
    "quick_releases": [
     "T191.do"
    ],
