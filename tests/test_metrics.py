@@ -153,6 +153,36 @@ class Compute(unittest.TestCase):
         json.dumps(m)                                       # `ham metrics --json` can print it
 
 
+    def test_a_no_change_completion_is_settled_but_not_landed(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ws, _ = board_project(Path(tmp.name), board={"triage": False})
+        A, B = "aaaaaaaa0011", "bbbbbbbb0012"
+        ev = [
+            {"event": "agent_measure", "task": "T001.do", "node": "n1", **M(run=A, seq=1, ended=True)},
+            {"event": "submitted", "task": "T001.do", "node": "n1"},
+            {"event": "task_completed", "task": "T001", "commit": None, "outcome": "no change"},
+            {"event": "agent_measure", "task": "T002.do", "node": "n1", **M(run=B, seq=1, ended=True)},
+            {"event": "submitted", "task": "T002.do", "node": "n1"},
+            {"event": "task_completed", "task": "T002", "commit": "abc"},     # an old event: no outcome, landed
+        ]
+        ws.p("events.jsonl").write_text("".join(json.dumps({"t": 100, **e}) + "\n" for e in ev))
+        m = metrics.compute(ws)
+        runs = {r["run"]: r for r in m["agents"]["runs"]}
+        self.assertEqual((runs[A]["outcome"], runs[A]["settled_at"]), ("no_change", 2))
+        self.assertEqual((runs[B]["outcome"], runs[B]["settled_at"]), ("landed", 5))
+        c = m["agents"]["by_program"]["claude"]["v1"]
+        self.assertEqual({k: c[k] for k in ("landed", "no_change", "sent_back", "settled")},
+                         {"landed": 1, "no_change": 1, "sent_back": 0, "settled": 2})
+        self.assertEqual({k: m["board"][k] for k in ("completed", "landed", "no_change")},
+                         {"completed": 2, "landed": 1, "no_change": 1})
+        self.assertEqual(metrics.units(m["agents"]["runs"], "claude", 1, need_arms=False)[0], [runs[A], runs[B]])
+        cells = metrics.ab_block([dict(r, arms={"seed": "on", "map": "on"}) for r in (runs[A], runs[B])])["cells"]
+        self.assertEqual({k: cells["seed_on/map_on"][k] for k in ("n", "landed", "no_change", "sent_back")},
+                         {"n": 2, "landed": 1, "no_change": 1, "sent_back": 0})
+        self.assertIn("2 completed (1 landed, 1 no change)", metrics.text(m))
+
+
 class Arms(unittest.TestCase):
     """Classifier versions never pooled, and the seed x code-map A/B arms read from events, never from parity."""
 

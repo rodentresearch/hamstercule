@@ -122,8 +122,9 @@ def agents(ws, ev) -> dict:
             k = after(sorted(set(verdicts.get(item, [])) | set(verdicts.get(r["task"], []))), j)
             if k is None:
                 r["outcome"] = "pending"
-            elif ev[k]["event"] == "task_completed":
-                r["outcome"], r["settled_at"] = "landed", k
+            elif ev[k]["event"] == "task_completed":     # done as no change (T161): settled, not landed
+                r["outcome"] = "no_change" if ev[k].get("outcome") == "no change" else "landed"
+                r["settled_at"] = k
             else:
                 r["outcome"], r["reason"], r["settled_at"] = "sent_back", sent_back_why(ev[k]), k
         runs.append(r)
@@ -139,6 +140,7 @@ def agents(ws, ev) -> dict:
     def tally(mine):
         done = [r for r in mine if r["ended"]]
         landed = sum(r["outcome"] == "landed" for r in mine)
+        same = sum(r["outcome"] == "no_change" for r in mine)
         back = [r for r in mine if r["outcome"] == "sent_back"]
         before = [r["before_edit"] for r in done if r["before_edit"]]
         kinds = {k: sum(r["kinds"][k] for r in mine) for k in MEASURE_KINDS}
@@ -146,8 +148,8 @@ def agents(ws, ev) -> dict:
         return {"runs": len(mine), "ended": len(done),
                 "with_edit": sum(r["first_edit_ms"] is not None for r in mine),
                 "no_edit": sum(r["first_edit_ms"] is None for r in done),
-                "landed": landed, "sent_back": len(back), "settled": landed + len(back),
-                "rework_rate": rate(len(back), landed + len(back)),
+                "landed": landed, "no_change": same, "sent_back": len(back), "settled": landed + same + len(back),
+                "rework_rate": rate(len(back), landed + same + len(back)),
                 "sent_back_why": dict(Counter(r["reason"] for r in back)),
                 "pending": sum(r["outcome"] == "pending" for r in mine),
                 "not_handed_in": sum(r["outcome"] == "not_handed_in" for r in mine),
@@ -729,13 +731,15 @@ def ab_block(us, strata_of=None, opened=None, not_settled=None, prereg=True, win
     for key, inside in groups:
         mine = [r for r in us if inside(r)]
         landed = sum(r["outcome"] == "landed" for r in mine)
+        same = sum(r["outcome"] == "no_change" for r in mine)
         back = sum(r["outcome"] == "sent_back" for r in mine)
         before = [r["before_edit"]["read"] for r in mine if r["before_edit"]]
         cells[key] = {"n": len(mine), "first_edit_ms": spread(r["first_edit_ms"] for r in mine
                                                                if r["first_edit_ms"] is not None),
                       "before_edit_read": statistics.median(before) if before else None,
                       "elapsed_ms": spread(r["elapsed_ms"] for r in mine if r["elapsed_ms"] is not None),
-                      "landed": landed, "sent_back": back, "rework_rate": rate(back, landed + back)}
+                      "landed": landed, "no_change": same, "sent_back": back,
+                      "rework_rate": rate(back, landed + same + back)}
     effects = {}
     for f in arms:
         effects[f] = {}
@@ -1041,7 +1045,10 @@ def compute(ws) -> dict:
     duplicate = sum(1 for x in st["items"].values() if x["state"] == "completed" and x.get("landed")
                     and x["landed"] == x.get("main_at"))
     attempts = n["task_completed"] + len(back)
+    # A task done as no change (T161) completed, but nothing landed: its `task_completed` says `outcome: no change`.
+    same = sum(1 for e in ev if e["event"] == "task_completed" and e.get("outcome") == "no change")
     out["board"] = {"posted": n["task_posted"], "completed": n["task_completed"],
+                    "landed": n["task_completed"] - same, "no_change": same,
                     "waiting_for_a_person": sum(1 for x in st["items"].values() if x["state"] in ("proposed", "input-required")),
                     "sent_back_by_the_hub": dict(why), "rework_rate": rate(len(back), attempts),
                     "duplicate_work": duplicate}
@@ -1159,7 +1166,8 @@ def text(m) -> str:
         f"Leases: {le['granted']} granted, {le['expired']} ran out ({pct(le['expiry_rate'])}), "
         f"{le['of_which_silent_node']} of those because the node went silent, {le['of_which_stalled']} because the "
         "agent's work stopped changing.",
-        f"Board: {b['posted']} posted, {b['completed']} completed, {b['waiting_for_a_person']} waiting for a person. "
+        f"Board: {b['posted']} posted, {b['completed']} completed ({b.get('landed', b['completed'])} landed, "
+        f"{b.get('no_change', 0)} no change), {b['waiting_for_a_person']} waiting for a person. "
         f"Rework rate {pct(b['rework_rate'])}: the hub sent back {sum(b['sent_back_by_the_hub'].values())} "
         f"({', '.join(f'{k} {v}' for k, v in b['sent_back_by_the_hub'].items()) or 'none'}). "
         f"Duplicate work: {b['duplicate_work']}.",
@@ -1217,7 +1225,7 @@ def agent_lines(a) -> list:
                 f"p90 {sec_s(p['elapsed_ms']['p90'])}, calls median {num(p['calls']['median'])}; "
                 f"before first edit median {num(be['read'])} reads, {num(be['search'])} searches "
                 f"(n={be['n']}); unknown {pct(p['unknown_share'])}; sent back {p['sent_back']} of {p['settled']} "
-                f"settled ({pct(p['rework_rate'])})")
+                f"settled ({pct(p['rework_rate'])}), {p['landed']} landed, {p['no_change']} no change")
 
     def per_version(by):
         return [(f"{prog} {v}", p) for prog, vs in by.items() for v, p in vs.items() if v != "versions"]
@@ -1239,6 +1247,9 @@ def agent_lines(a) -> list:
         tag = "" if b.get("prereg", True) else " (not pre-registered)"
         out = [f"  {name}{tag} A/B cells (first settled attempts): "
                + ", ".join(f"{k} {c['n']}" for k, c in b["cells"].items())]
+        out.append("    outcomes (landed/no change/sent back): "
+                   + ", ".join(f"{k} {c['landed']}/{c.get('no_change', 0)}/{c['sent_back']}"
+                               for k, c in b["cells"].items()))
         excl = b.get("excluded") or {}
         out.append("    excluded: " + ", ".join(f"{k} {excl.get(k, 0)}" for k in EXCLUDE_REASONS))
         out += [effect_line(f, m, b["effects"][f][m]) for f in b["effects"] for m in METRICS]
