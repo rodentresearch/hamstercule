@@ -162,7 +162,7 @@
     "cpus": 8,
     "gpus": []
    },
-   "load": 3.61,
+   "load": 3.12,
    "quick_releases": [],
    "release_backoffs": 0
   },
