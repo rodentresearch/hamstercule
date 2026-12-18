@@ -3961,3 +3961,4 @@
 {"t": 1797554570, "event": "checked", "task": "T181", "name": "tests", "ok": true, "seconds": 385.9}
 {"t": 1797554570, "event": "task_completed", "task": "T181", "by": "Pommedeterre08314-dc730941", "commit": "4ca8311f79eea586445c54ee06196aa4f202f4e5"}
 {"t": 1797554570, "event": "seed_scored", "task": "T181", "files": ["hamstercule/seed.py", "tests/test_seed.py", "hamstercule/prompts/board_do.md", "hamstercule/census.py", "hamstercule/board.py"], "changed": ["hamstercule/prompts/board_do.md", "hamstercule/seed.py", "tests/test_seed.py"], "recall5": 1.0, "hit": true, "off": false}
+{"t": 1797554589, "event": "node_stale", "node": "Pommedeterre08314-dc730941", "commit": "b1fdcfd65560a1380ac5e146a072d548f81904a8", "offer": "4ca8311f79eea586445c54ee06196aa4f202f4e5", "why": "running b1fdcfd655, hub runs 4ca8311f79"}
