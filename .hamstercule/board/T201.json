@@ -1,0 +1,22 @@
+{
+ "id": "T201",
+ "title": "A cluster check records its run time apart from its queue time",
+ "body": "Goal: a check run on the cluster records how long the check ran and, apart from it, how long it waited in the queue.\n\nWhy (T174 report, Worth knowing): \"The `seconds` field in a check's `check.N.json` includes time in the queue. T162 shows 487 s for a 49 s suite.\" Anyone reading check times (or tuning timeouts) is misled.\n\nWhere: hamstercule/board.py `run_check` (~line 2040): for an offloaded check, `seconds` is `time.time() - t0` around `run_remote` (~line 2022), which submits a compute job and waits for it. The job record has when it started on an executor and when it ended. Make `seconds` the run time from the job record (started to ended), and add `queued` (submitted to started). A local check keeps `seconds` as today and has no `queued`. Pass `queued` on where `seconds` is copied (~lines 2237, 2268, 2460). Tests in tests/test_board_more.py, with a fake compute job that waits before it starts.\n\nMust not change: how checks are run, their timeouts, or pass/fail.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T196"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797571400,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/board.py",
+  "tests/test_board_more.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "An offloaded check that waited in the queue records seconds as run time and queued as the wait",
+  "A local check's seconds is unchanged and has no queued"
+ ]
+}
