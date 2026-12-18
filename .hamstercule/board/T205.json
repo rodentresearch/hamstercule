@@ -1,0 +1,24 @@
+{
+ "id": "T205",
+ "title": "The context selector shows only items that concern the task, and a short or empty section when few do",
+ "body": "Goal: the context selector (hamstercule/context.py, T184) shows a task only items that concern it, and a short or empty section when few do, instead of filling most of its budget with items that share a few common words.\n\nSeen (2026-12-18, run on a copy of the hub's real board, library and notes with ham/main's code, as `board.issue` calls `seed.choose` then `context.pick`): T200 (executor kills orphaned jobs), T202 (pinned compute jobs after a hub restart) and T204 (context replay) each got 8 items, 3.8-4.0K chars of the 6,000 budget. K009, \"INFO.md and `ham task add --help` say things the code no longer does\", came first or second for all three; K007 (plan.md's non-goals) and the same two team notes (team#1, team#3) were in most of them. None of these concerns those tasks. That is the cost T180 measured for the old pushes (lessons: about 15.6K chars handed per item an agent used).\n\nCauses, in `select()` and `relevance()`:\n1. `relevance()` divides each candidate's BM25 by the best candidate's, so for every task some candidate has relevance 1.0 however weak the match, and any threshold on it (TEAM_MIN, the `r > 0` gate, a score floor) is relative to the best candidate, not to the task.\n2. Library entries and lessons pass with `r > 0`: one shared word is enough, and on this project words such as task, ham, hub, node, agent, test and code occur in nearly every entry.\n3. Nothing stops the greedy fill when the remaining candidates are weak: it keeps adding by score per character until the budget or the per-source cap stops it.\n\nChange, in hamstercule/context.py only:\n- Make relevance absolute: a candidate's relevance must mean the same across tasks. For example, BM25 against the query divided by the query's own BM25 against itself in the same index, or the idf-weighted share of the task's distinctive query words the candidate contains; choose one, say why in the report, and keep it in [0, 1].\n- Words that occur in most candidates carry almost no relevance (BM25's idf already does part of this; make sure a candidate that matches only such words scores near 0).\n- Library entries, lessons and team notes need a minimum absolute relevance (or a seed-file hit) to be shown; anchors and the task's own thread keep their current rules.\n- Stop the fill below a minimum score, so a task with few relevant candidates gets a short section, and none when nothing passes (the task then gets no \"## Context picked for this task\" section, as the off arm does).\n- Set the new thresholds from T204's replay (`python3 -m hamstercule.context replay`): report precision (used/picked), used-chars share and recall per source before and after on the same landed tasks, with n. Pick thresholds that raise precision without lowering recall; if n is too small to choose, say so and choose conservatively (lower thresholds).\n\nMust not change: the off arm's byte-identical prompt, the A/B bit layout, the sources and how candidates are gathered, `ham recall` (library.recall), or T204's replay beyond what is needed to compare before and after.\n\nTests in tests/test_context.py: on a tiny fixture, a library entry that shares only common words with a task is not picked; a task whose candidates are all unrelated gets an empty section; a clearly relevant entry is still picked first; relevance of the same entry against the same task does not change when an unrelated, better-matching candidate is added.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T204"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797573238,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/context.py",
+  "tests/test_context.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A library entry that shares only common words (task, hub, node) with a task is not picked",
+  "A task whose candidates are all unrelated gets no context section",
+  "An entry's relevance to a task does not change when an unrelated better-matching candidate is added",
+  "The report gives replay precision and recall before and after, with n"
+ ]
+}
