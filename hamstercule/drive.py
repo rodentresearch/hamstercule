@@ -948,6 +948,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
         if box is not None:
             cmd = [*boxed(ws, h, base, box, copy, cache, task, [pool.directory.name] if pool else [], scratch),
                    *cmd]
+        keep_handed(log, ws.root, prompt)
         # The agent's report goes to files, not pipes: a process it leaves running (`server &`) would hold a pipe
         # open long after the agent is done, and a long report would sit in memory as it came. A streaming one is
         # read back from its file as it grows.
@@ -1216,6 +1217,19 @@ def new_log(d, stem) -> Path:
         if not (os.path.lexists(log) or os.path.lexists(log.with_suffix(".err"))):
             return log
         k += 1
+
+
+def keep_handed(log, root, prompt) -> None:
+    """Beside `log` (<task>.<attempt>.json), what its agent is handed as it starts: the worktree's AGENTS.md as it
+    is now (<task>.<attempt>.AGENTS.md) and the prompt (<task>.<attempt>.prompt.md), for `census context --agents`
+    to measure. Not keeping them never stops the run."""
+    stem = log.name[:-len(".json")] if log.name.endswith(".json") else log.name
+    with contextlib.suppress(OSError):
+        src = Path(root) / "AGENTS.md"
+        if src.is_file():
+            shutil.copyfile(src, log.with_name(stem + ".AGENTS.md"))
+    with contextlib.suppress(OSError):
+        log.with_name(stem + ".prompt.md").write_text(prompt or "")
 
 
 HOUSEKEEPING = {"keep_alive", "system", "rate_limit_event"}

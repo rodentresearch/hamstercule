@@ -1136,8 +1136,9 @@ Parts and their sizes, in characters (a section counts its heading line; one lin
 - agents_other: the rest of the harness's AGENTS.md section (its title and preamble): size only.
 A '## ' heading inside <task-text> is the task's own words, not a section.
 
-Where AGENTS.md comes from, in order: --agents DIR (DIR/<tid>.do.AGENTS.md, DIR/<tid>.AGENTS.md or
-DIR/<tid>/AGENTS.md: the file as the task had it); else the harness's section as a read of the root's AGENTS.md,
+Where AGENTS.md comes from, in order: --agents DIR (a node's logs folder: <log stem>.AGENTS.md or
+<tid>.do.<attempt>.AGENTS.md, kept beside the log as the agent started, then DIR/<tid>.do.AGENTS.md,
+DIR/<tid>.AGENTS.md or DIR/<tid>/AGENTS.md: the file as the task had it); else the harness's section as a read of the root's AGENTS.md,
 CLAUDE.md or GEMINI.md in the log returned it; else only the map, rebuilt at the task's base with that commit's
 codemap.py (--repo and --state, Repo.code_map) when the task's arms say map on or, with no arms, the base has
 codemap.py. Then
@@ -1374,10 +1375,24 @@ def used(part, item, t) -> bool:
 INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
 
 
-def _agents_text(task, agents_dir, calls, root):
-    """(source, section text) of a task's AGENTS.md section: from --agents, else from a tool result in the log."""
+def _handed(log, task, agents_dir, kind):
+    """The file in --agents DIR a node kept beside this log (drive.keep_handed): <log stem>.<kind>, else
+    <task>.do.<attempt>.<kind> by the attempt in the log's name; None when there is none."""
+    if not agents_dir:
+        return None
+    name = Path(log).name
+    stem = name[:-len(".json")] if name.endswith(".json") else name
+    m = re.match(r"(T\d+)(?:\.do)?\.(\d+)(?:\.\d+)?$", stem)
+    names = [f"{stem}.{kind}"] + ([f"{m.group(1)}.do.{m.group(2)}.{kind}"] if m and m.group(1) == task else [])
+    return next((Path(agents_dir) / n for n in names if (Path(agents_dir) / n).is_file()), None)
+
+
+def _agents_text(task, agents_dir, calls, root, log=None):
+    """(source, section text) of a task's AGENTS.md section: from --agents (the file kept beside this log, else
+    the task's), else from a tool result in the log."""
     if agents_dir:
-        for name in (f"{task}.do.AGENTS.md", f"{task}.AGENTS.md", f"{task}/AGENTS.md"):
+        kept = _handed(log, task, agents_dir, "AGENTS.md") if log is not None else None
+        for name in ([kept] if kept else []) + [f"{task}.do.AGENTS.md", f"{task}.AGENTS.md", f"{task}/AGENTS.md"]:
             f = Path(agents_dir) / name
             if f.is_file():
                 sec = agents_section(f.read_text(errors="replace"))
@@ -1394,17 +1409,21 @@ def _agents_text(task, agents_dir, calls, root):
 
 def context_row(task, log, root=None, src=None, program="claude", agents_dir=None) -> dict:
     """One task's context census: per part its chars (None: not known), the items it names and those the agent
-    used. Without the task's prompt (src.prompts/<tid>.do.md) the prompt parts are unknown."""
+    used. Without the task's prompt (src.prompts/<tid>.do.md, else the one kept beside the log in agents_dir) the
+    prompt parts are unknown."""
     found, calls = (_agy_calls if program == "agy" else _calls)(log)
     root = str(root) if root is not None else found
     t = touched(calls, root) if root is not None else None
     prompt = None
     if src is not None and src.prompts is not None and (src.prompts / f"{task}.do.md").is_file():
         prompt = (src.prompts / f"{task}.do.md").read_text(errors="replace")
+    kept = _handed(log, task, agents_dir, "prompt.md") if prompt is None else None
+    if kept is not None:
+        prompt = kept.read_text(errors="replace")
     parts = {k: {"chars": None, "items": []} for k in CTX_PARTS}
     if prompt is not None:
         parts.update(prompt_parts(prompt))
-    source, sec = _agents_text(task, agents_dir, calls, root)
+    source, sec = _agents_text(task, agents_dir, calls, root, log)
     base = None
     if sec is not None:
         parts.update(agents_parts(sec))
@@ -1520,7 +1539,8 @@ def context_main(argv=None, out=sys.stdout) -> int:
     p.add_argument("--prompts", metavar="DIR", help="the tasks' prompts, DIR/<tid>.do.md (default "
                                                     ".hamstercule/prompts when it exists)")
     p.add_argument("--events", metavar="PATH", help="an events.jsonl: the task_open arms (map on or off)")
-    p.add_argument("--agents", metavar="DIR", help="each task's AGENTS.md as handed: DIR/<tid>.do.AGENTS.md")
+    p.add_argument("--agents", metavar="DIR", help="each task's AGENTS.md as handed: a node's logs folder "
+                                                  "(<tid>.do.<attempt>.AGENTS.md) or DIR/<tid>.do.AGENTS.md")
     p.add_argument("--json", action="store_true", help="one JSON line per task and one of the summary, not a table")
     p.add_argument("--by-arm", action="store_true", help="also the per-part table split by each arm key of the "
                                                          "tasks' task_open (--events), with n per cell")
