@@ -132,8 +132,35 @@ def said(text) -> str:
     return re.sub(r"<(/?)(member-notes|task-text)", r"&lt;\1\2", str(text), flags=re.I)
 
 
-def render(ws, thread, title="Notes on this task") -> str:
+AUTO = object()
+TITLE = "Notes on this task"
+
+
+def picked(ws, thread):
+    """What the context selector (context.py) picked for a board task's `do` part, as the board state in `ws` has
+    it, or None: a task in the selector's off arm, or none to read."""
+    if not re.fullmatch(r"T\d+", str(thread)):
+        return None
+    try:
+        st = ws.read_json(ws.p("board", "state.json")) or {}
+        got = ((st.get("tasks") or {}).get(f"{thread}.do") or {}).get("context")
+    except Exception:                   # noqa: BLE001  anything unreadable: the notes as they always were
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def render(ws, thread, title=TITLE, context=AUTO) -> str:
+    """The notes of a thread for a prompt. A task the context selector picked for (`context`, the task record's
+    `context`; by default looked up in the board state, for a node that rewrites a prompt's notes) shows the
+    hub's and people's notes and those left after the pick; the agents' notes before it were candidates, and those
+    picked are in the prompt's `## Context picked for this task`. `context=None`: every note, as always."""
     notes = read(ws, thread)
+    if context is AUTO:
+        context = picked(ws, thread) if title == TITLE else None
+    if context:
+        since = float(context.get("t") or 0)
+        notes = [m for m in notes if isinstance(m, dict) and (m.get("from") in ("hub", "human")
+                                                                or float(m.get("t") or 0) > since)]
     if not notes:
         return ""
     lines = [f"## {title}", "",

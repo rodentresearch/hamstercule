@@ -770,9 +770,15 @@ def cmd_resume(args):
 
 
 def cmd_metrics(args):
-    from . import metrics
-    m = metrics.compute(_ws(args))
-    print(json.dumps(m, indent=1) if args.json else metrics.text(m))
+    from . import context, metrics
+    ws = _ws(args)
+    m = metrics.compute(ws)
+    try:
+        m["context_ab"] = context.ab(ws)        # the context selector's arms (context.py)
+    except Exception as e:                      # noqa: BLE001  never in the way of the rest
+        m["context_ab"] = {"error": str(e)[:200]}
+    extra = context.ab_text(m["context_ab"]) if "error" not in m["context_ab"] else ""
+    print(json.dumps(m, indent=1) if args.json else metrics.text(m) + (f"\n\n{extra}" if extra else ""))
 
 
 def cmd_hub(args):
@@ -2021,8 +2027,15 @@ def cmd_recall(args):
         raise HamError("--all reads the library itself: run it on the hub machine (`ham -C <hub workspace> recall "
                        "--all ...`); from a node, a superseded entry shows as the newer one, which names it under "
                        "`replaces`, and `ham read <id>` reads either")
-    found = (x.recall(q, args.kind, args.where, args.n) if where == "node"
-             else library.recall(x, q, args.kind, args.where, args.n, every=args.all))
+    # From a task's worktree, the hits are ranked as the context selector ranks what it pushes (context.rerank):
+    # the same scorer, with the task's seed files, over more hits than are shown.
+    from . import context
+    here = ((args.task, None) if args.task else None) or context.task_here(args.C)
+    n = args.n * 4 if here else args.n
+    found = (x.recall(q, args.kind, args.where, n) if where == "node"
+             else library.recall(x, q, args.kind, args.where, n, every=args.all))
+    if here:
+        found = context.rerank(found, context.task_files(here[1] or Path.cwd(), here[0]), args.n)
     if args.json:
         print(json.dumps(found))
         return 0
@@ -2800,6 +2813,8 @@ def main(argv=None) -> int:
     p.add_argument("--where", choices=("library", "ledger", "board"))
     p.add_argument("-n", type=int, default=5, help="at most this many, the best first (default %(default)s)")
     p.add_argument("--all", action="store_true", help="superseded entries and retired lessons too (on the hub machine)")
+    p.add_argument("--task", help="rank for this task (T012.do) as its prompt's context was ranked; by default the "
+                   "task whose worktree this is, if any")
     p.add_argument("--json", action="store_true")
     p = add("read", cmd_read, "print a library entry in full")
     p.add_argument("id")
