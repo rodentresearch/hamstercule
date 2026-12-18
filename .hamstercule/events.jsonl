@@ -5036,3 +5036,4 @@
 {"t": 1797637046, "event": "submitted", "task": "T213.do", "node": "Pommedeterre08314-dc730941", "sha": "c491644c3ff3f3c1fa59910ad42e3211623151e6"}
 {"t": 1797637046, "event": "task_outside_scope", "task": "T213", "files": ["hamstercule/hub.py"]}
 {"t": 1797637046, "event": "compute_job", "job": "Ja26995129836", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1797637083, "event": "compute_done", "job": "Jfdbd93221225", "executor": "pve1-cpu", "exit": 0}
