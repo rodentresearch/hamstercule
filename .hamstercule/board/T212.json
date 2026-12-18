@@ -1,0 +1,28 @@
+{
+ "id": "T212",
+ "title": "An agent that runs long, reads a huge output or wanders off its task gets a short refocus note mid-run, as an A/B arm",
+ "body": "Goal: an agent that has gone a long way, taken in a lot of output, or wandered off its task is reminded of its task mid-run, through the channel the node already uses to deliver urgent notes, and the reminder is an A/B arm so its effect is measured.\n\nWhy: the run's owner wants agents not to lose focus or drift from their original task when they take in a lot of new information. The node can already give a running Claude Code agent a user message (node.py `Steer`, drive.run_task feeds `stream.user_message`, at most STEER_MAX). Nothing uses it to re-anchor an agent on its task.\n\nBuild:\n1. In hamstercule/node.py / hamstercule/drive.py: a refocus trigger, checked after each tool call from the run's activity (stream.Activity): (a) every `[drive] refocus_every` tool calls (default 40); (b) right after a single tool result over `[drive] refocus_chars` characters (default 20000); (c) after `[drive] refocus_off_task` consecutive read/search/edit calls (default 8) whose paths are outside the task's footprint, by the same rule as `census focus` (T210) (scope, seed files, files edited so far, paths of the picked context items).\n2. When one fires, give the agent one short note (at most 600 characters, built from the task, not written by a model): the task title, its behaviours, its scope, and \"Re-read .hamstercule/progress.md. If what you are doing now does not serve one of these, stop it and go back to the task.\" At most `[drive] refocus_max` notes per attempt (default 4), counted apart from urgent notes, at least 10 calls apart.\n3. A/B arm `refocus`: the next free bit in metrics.ARM_BITS, set at issue in board.issue like the others; off-arm runs get no note and are otherwise byte-identical. Log each note as event `refocus` {task, trigger, call}. Add the arm to metrics ARMS so its effect on landing, rework and first-edit time, and on `census focus` numbers, is reported.\n\nMust not change: delivery of urgent notes, loop detection, what an off-arm task is shown or given, programs that cannot read messages mid-run (they simply get no refocus).\n\nTests (tests/test_refocus.py): a fake run of 41 calls gets one note at call 40 with the title and behaviours in it; a 25,000-char tool result triggers one; 8 consecutive off-footprint reads trigger one; no more than refocus_max notes; an off-arm task gets none; the `refocus` event is logged.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T210"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797605313,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/node.py",
+  "hamstercule/drive.py",
+  "hamstercule/board.py",
+  "hamstercule/metrics.py",
+  "tests/test_refocus.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "A run of 41 tool calls gets one refocus note at call 40 naming the task title and behaviours",
+  "A tool result over 20,000 characters triggers one refocus note",
+  "8 consecutive reads outside the task footprint trigger one refocus note",
+  "No attempt gets more than refocus_max notes, and an off-arm task gets none",
+  "Each note is logged as a refocus event with its trigger"
+ ]
+}
