@@ -1,0 +1,29 @@
+Jbc495bb34d47: queued, next to start
+Jbc495bb34d47: placed on pve1-gpu
++ python3 tests/run.py -j 4 test_census
+...........
+11 tests in 0s on 4 workers; slowest: test_cli_is_repeatable_and_fails_on_disagreement 0s, test_bytes_at_base_count_shared_lines_once 0s, test_heredoc_edit_is_first_and_agrees_with_replay 0s, test_a_call_is_answered_only_whole 0s, test_seed_file_read_is_used_and_cli_table 0s
+OK
++ echo census exit 0
+census exit 0
++ python3 -m unittest tests.test_board.StandingAgent.test_a_slot_that_frees_up_is_filled_while_the_other_agent_still_works
++ tail -3
+Jbc495bb34d47: running on pve1-gpu
+Ran 1 test in 3.615s
+
+OK
++ python3 -m unittest tests.test_board.StandingAgent.test_a_slot_that_frees_up_is_filled_while_the_other_agent_still_works
++ tail -3
+Ran 1 test in 3.613s
+
+OK
++ python3 -m unittest tests.test_board.StandingAgent.test_a_slot_that_frees_up_is_filled_while_the_other_agent_still_works
++ tail -3
+Ran 1 test in 3.609s
+
+OK
++ python3 -m unittest tests.test_board.StandingAgent
++ tail -3
+Ran 3 tests in 12.241s
+
+OK
