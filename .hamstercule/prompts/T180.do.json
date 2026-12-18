@@ -1,0 +1,15 @@
+{
+ "id": "T180.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T180/report.md"
+ },
+ "ctx": {
+  "item": "T180",
+  "part": "do",
+  "kind": "do",
+  "title": "The census reports, per part of a do task's context, how much was handed and how often the agent used it",
+  "difficulty": "medium"
+ }
+}

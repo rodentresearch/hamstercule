@@ -1,0 +1,21 @@
+{
+ "id": "T180",
+ "title": "The census reports, per part of a do task's context, how much was handed and how often the agent used it",
+ "body": "Goal: one baseline number set for \"how much context each do task is handed, and how much of it the agent uses\", so that later changes to what goes into a task's prompt (anchor notes, a context skill in AGENTS.md, capped recall; posted after this task) can each be judged against it.\n\nBuild on what exists, do not redo it: hamstercule/census.py (T131) already reads agent logs and tells, per module read, whether the seed or the code map had named it, and counts read bytes. hamstercule/seed.py writes the `## Where to start` section (`text()`), including earlier tasks' notes (\"Worth knowing: ...\"). hamstercule/instructions.py `write()` writes AGENTS.md (code map, library INDEX pointer, lessons). Read census.py, tests/test_census.py and seed.py first.\n\nAdd to hamstercule/census.py a per-section account of a task's context:\n1. For each landed do task the census can read: the size in characters of each part of what the agent was handed: the task text, `## Where to start` (seed: files/defs), the earlier-task notes inside it, the code map, the lessons, and anything else instructions.write puts in AGENTS.md.\n2. For each part, whether the agent used it: a seed or map file it then read; an earlier note whose file or symbol it then read or edited; a library entry it ran `ham read`/`ham recall` on. Keep the rule simple and write it down in the docstring.\n3. A summary line per part over all tasks: median chars, share of tasks where it was used, and chars per used item.\n4. A CLI: `python3 -m hamstercule.census context LOG... [--root DIR]`, same inputs as the existing census CLI.\n\nThen run it on the landed tasks the hub has logs for and write the table into your report under `## Baseline`, with n and the commit range, so later tasks can quote it. If too few logs exist to say anything, say so and give n.\n\nDo not change hamstercule/stream.py, the seed's ranking, or what goes into prompts: this task only measures. Stdlib only. Background (why measuring first): CoReMem, arXiv 2611.17316, found that most of what memory layers pass to the next coding task costs more tokens than it saves; only measured value should decide what is kept.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797552903,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/census.py",
+  "tests/test_census.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "python3 -m hamstercule.census context LOG... prints one row per context part with median chars, share of tasks that used it, and chars per used item",
+  "A seed file the agent then read counts as used; a seed file it never opened counts as unused",
+  "The report has a ## Baseline table with n and the commit range"
+ ]
+}
