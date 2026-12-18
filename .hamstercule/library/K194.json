@@ -1,0 +1,31 @@
+{
+ "id": "K194",
+ "kind": "lesson",
+ "title": "python3 script.py on ham compute imports the wrong hamstercule",
+ "summary": "Run job scripts that import hamstercule with PYTHONPATH=. (or python3 -m / -c) so they load the worktree's code.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T203.do"
+ ],
+ "by": "Pommedeterre08314-dc730941",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1797570819,
+ "status": "open",
+ "chars": 176,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-dc730941",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "claude",
+  "family": "claude",
+  "task": "T203.do",
+  "commit": "294899ad0d4e66b74e60a0a7bd646b872322957d"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}

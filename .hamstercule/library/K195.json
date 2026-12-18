@@ -1,0 +1,29 @@
+{
+ "id": "K195",
+ "kind": "lesson",
+ "title": "Replay the context selector at issue time before tuning it live",
+ "summary": "To tune context.py's settings, run `python3 -m hamstercule.context replay` on the node's landed do-task logs with a mini workspace copied into files/in, not the live A/B.",
+ "tags": [],
+ "links": [
+  "T204.do"
+ ],
+ "by": "Pommedeterre08314-dc730941",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1797570819,
+ "status": "open",
+ "chars": 304,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-dc730941",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "claude",
+  "family": "claude",
+  "task": "T204.do",
+  "commit": "294899ad0d4e66b74e60a0a7bd646b872322957d"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}

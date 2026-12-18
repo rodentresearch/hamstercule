@@ -1,0 +1,15 @@
+{
+ "id": "T205.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T205/report.md"
+ },
+ "ctx": {
+  "item": "T205",
+  "part": "do",
+  "kind": "do",
+  "title": "The context selector shows only items that concern the task, and a short or empty section when few do",
+  "difficulty": "medium"
+ }
+}

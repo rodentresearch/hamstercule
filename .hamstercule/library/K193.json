@@ -1,0 +1,30 @@
+{
+ "id": "K193",
+ "kind": "lesson",
+ "title": "Library adoptions record when they happened, so citation weights date them right: failed its check `tests`",
+ "summary": "The check `tests` failed (exit 1) on the change merged onto the integration branch.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T197.do"
+ ],
+ "by": "hub",
+ "owner": "hub",
+ "t": 1797570819,
+ "status": "open",
+ "chars": 130,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "hub",
+  "owner": "hub",
+  "hub": true,
+  "task": "T197.do",
+  "commit": "294899ad0d4e66b74e60a0a7bd646b872322957d"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
