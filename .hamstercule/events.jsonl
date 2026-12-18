@@ -4468,3 +4468,4 @@
 {"t": 1797571516, "event": "agent_measure", "task": "T196.do", "node": "Pommedeterre08314-dc730941", "v": 3, "run": "b13cd909982d", "seq": 3, "program": "claude", "elapsed_ms": 178532, "ended": true, "status": "success", "calls": 10, "child": 0, "failed": 0, "kinds": {"read": 1, "search": 2, "edit": 0, "run": 0, "other": 0, "unknown": 1, "mixed": 6}, "contains": {"read": 4, "search": 6, "edit": 4, "run": 1}, "first_edit_attempt_ms": 10521, "first_edit_ms": 12188, "before_edit": {"calls": 1, "read": 1, "search": 1, "run": 0}}
 {"t": 1797571517, "event": "submitted", "task": "T196.do", "node": "Pommedeterre08314-dc730941", "sha": "0b5236961cb7f10e6b8bf6a15a86733131e3c357"}
 {"t": 1797571519, "event": "compute_job", "job": "J6b434fa25142", "by": "Pommedeterre08314-dc730941", "gpu": false, "heavy": false, "task": "T193.do"}
+{"t": 1797571525, "event": "compute_done", "job": "J6b434fa25142", "executor": "pve1-cpu", "exit": 0}
