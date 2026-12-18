@@ -1,0 +1,12 @@
+test_nothing_to_give (tests.test_seed.Seed.test_nothing_to_give) ... ok
+test_replay (tests.test_seed.Seed.test_replay) ... ok
+test_nothing_an_agent_reads_tells_it_to_ask_or_wait_for_a_person (tests.test_prompts.NoPersonInTheLoop.test_nothing_an_agent_reads_tells_it_to_ask_or_wait_for_a_person) ... ok
+test_a_known_program_is_given_the_text_and_a_command_of_ones_own_the_pointer (tests.test_prompts.Openings.test_a_known_program_is_given_the_text_and_a_command_of_ones_own_the_pointer) ... ok
+test_two_board_tasks_are_told_the_same_first (tests.test_prompts.Openings.test_two_board_tasks_are_told_the_same_first) ... ok
+test_two_provers_on_two_machines_are_told_the_same_first (tests.test_prompts.Openings.test_two_provers_on_two_machines_are_told_the_same_first) ... 
+ok
+
+----------------------------------------------------------------------
+Ran 28 tests in 16.984s
+
+OK
