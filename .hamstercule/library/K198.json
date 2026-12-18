@@ -1,0 +1,29 @@
+{
+ "id": "K198",
+ "kind": "lesson",
+ "title": "Score a long task query by the candidate's share, not the query's",
+ "summary": "When matching short notes against a long task body, measure the idf-weighted share of the note's words found in the task, not the share of the task's words found in the note.",
+ "tags": [],
+ "links": [
+  "T205.do"
+ ],
+ "by": "Pommedeterre08314-dc730941",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1797637639,
+ "status": "open",
+ "chars": 260,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-dc730941",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "claude",
+  "family": "claude",
+  "task": "T205.do",
+  "commit": "c159970217068a93f1fbca5b81900a1a5e21bd22"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}

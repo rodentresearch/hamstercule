@@ -123,6 +123,6 @@ What earlier tasks learned, or the reason one was sent back (a pitfall). `helped
 - K140 [lesson, open; verified, justanotherinternetguy@github/claude; helped 4, hurt 0] Count window units with metrics.units, not grep of agent_measure: Get A/B units per cell from metrics.units on a cluster job, because grep counts runs that units() excludes as attempt > 1.
 - K109 [lesson, open; verified, drewshulman63@gmail.com/claude; helped 3, hurt 0] A class span makes 'hunk inside a named symbol' look like localization: When scoring whether a seed or pack points at the changed code, count hits inside functions and methods only, not classes. (tags: pitfall)
 - K087 [lesson, open; verified, justanotherinternetguy@github/claude; helped 3, hurt 0] Node.register now carries code, so Team fixture nodes are never pre-update nodes: To test a pre-update (legacy) node against the hub, invite a fresh member and send it a register envelope without `code`; do not use a Team fixture node. (tags: pitfall)
-- K075 [lesson, open; verified, justanotherinternetguy@github/agy; helped 3, hurt 0] seed.py already caches module docstrings in <module> symbols; use an additive path prior plus prose-only fallback: Prefer a decaying additive path-mention prior on top of RRF plus a prose-only fallback reusing files[path]'s <module> terms over hard-pinning or unconditional d
+- K083 [lesson, open; provisional, justanotherinternetguy@github/claude; helped 5, hurt 2] A seed test must make the old fusion fail: Run new seed.rank tests against the previous seed.py too (copy it into files/) and confirm they fail there. (tags: pitfall)
 </shared-entries>
-- … and 84 more: use `ham recall`
+- … and 86 more: use `ham recall`
