@@ -29,15 +29,24 @@ while it runs, and a hub that is down is said once and tried again every few sec
 others. Where the root is a hub itself, or not an index, it serves the address it was given, as one run. The hubs
 of one machine place on one shared record (compute.py: `Machine`), so its slots and its hosts' limits hold across
 runs.
+
+An executor that dies while jobs run (killed, or restarted outside systemd) leaves them running with nobody
+tracking them. So each executor holds a lock of its own in its work folder while it lives (`owners/<token>.lock`),
+labels the containers of its jobs with its token, and keeps a record of each running job's process groups
+(`jobs/<job>.json`) until the job ends. A starting executor (`reap`) kills what such a record or label names when
+its owner's lock is free, its owner dead, and says each; what a live executor of the same work folder runs is
+left alone, as is anything not started for a job.
 """
 from __future__ import annotations
 
 import contextlib
 import errno
+import fcntl
 import hashlib
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import signal
@@ -48,6 +57,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import weakref
 from pathlib import Path
 
 from . import compute, gate, selfupdate
@@ -196,6 +206,142 @@ class Executor:
             if not self.version:
                 self.out(f"{self.runtime} does not answer `--version`: jobs here run without containers")
                 self.runtime = None
+        self.token, self.lockf = self.own()
+
+    # ---- what an earlier executor of this work folder left running ----------------
+    def own(self):
+        """Take this executor's lock (`owners/<token>.lock`), held while the process lives: an executor that finds
+        it free knows its owner has died. Checked to still be the file at that path once locked, since a reaper
+        removes the lock files of the dead."""
+        d = self.dir / "owners"
+        d.mkdir(exist_ok=True)
+        while True:
+            token = f"{os.getpid()}-{secrets.token_hex(4)}"
+            fd = os.open(d / f"{token}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with contextlib.suppress(OSError):
+                if os.stat(d / f"{token}.lock").st_ino == os.fstat(fd).st_ino:
+                    weakref.finalize(self, os.close, fd)       # held until this executor (or its process) ends
+                    return token, fd
+            os.close(fd)
+
+    def alive(self, token) -> bool:
+        """Whether the executor `token` still runs: its lock is held (by it, or this is it). A missing lock file is
+        an owner long gone."""
+        if not isinstance(token, str) or not re.fullmatch(r"[0-9]+-[0-9a-f]+", token):
+            return False
+        if token == self.token:
+            return True
+        try:
+            f = open(self.dir / "owners" / f"{token}.lock", "r")
+        except OSError:
+            return False
+        with f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return True
+            fcntl.flock(f, fcntl.LOCK_UN)
+            return False
+
+    @staticmethod
+    def born(pid) -> str | None:
+        """When a process started, to tell it apart from a later one given the same pid; None: it does not run."""
+        try:
+            fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+            return None if fields[0] in ("Z", "X") else "proc:" + fields[19]
+        except (OSError, IndexError):
+            pass
+        if Path("/proc/self/stat").exists():            # a /proc where the pid has none: it does not run
+            return None
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            got = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
+            return "ps:" + got.stdout.strip() if got.returncode == 0 and got.stdout.strip() else None
+        return None
+
+    def record(self, jid, pids, boxed):
+        """Keep, while job `jid` runs, which process groups it runs as (`pids`, the group leaders) and its
+        container, so that an executor started after this one died can end them (`reap`)."""
+        d = self.dir / "jobs"
+        with contextlib.suppress(OSError):
+            d.mkdir(exist_ok=True)
+            got = {"owner": self.token, "job": jid, "container": f"ham-{jid}" if boxed else None,
+                   "groups": [[pid, self.born(pid)] for pid in dict.fromkeys(pids)]}
+            tmp = d / f".{jid}.{os.getpid()}.tmp"
+            tmp.write_text(json.dumps(got))
+            os.replace(tmp, d / f"{jid}.json")
+
+    def unrecord(self, jid):
+        with contextlib.suppress(OSError):
+            (self.dir / "jobs" / f"{jid}.json").unlink()
+
+    def reap(self) -> int:
+        """Kill what an executor of this work folder that has died left running: the process groups its job
+        records name, and the containers labelled with its token; each said. A group whose leader's pid now
+        belongs to another process (started at another time) is not touched. Returns how many were killed."""
+        n = 0
+        for f in sorted((self.dir / "jobs").glob("*.json")) if (self.dir / "jobs").is_dir() else []:
+            try:
+                rec = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            if not isinstance(rec, dict) or self.alive(rec.get("owner")):
+                continue
+            jid = str(rec.get("job") or f.stem)
+            for g in rec.get("groups") or []:
+                try:
+                    pid, when = int(g[0]), g[1]
+                except (TypeError, ValueError, IndexError):
+                    continue
+                now = self.born(pid)
+                if pid <= 1 or pid == os.getpid() or (now is not None and when is not None and now != when):
+                    continue
+                try:
+                    os.killpg(pid, signal.SIGKILL)
+                except OSError:
+                    continue
+                n += 1
+                self.out(f"{jid}: killed process group {pid}, left running by an executor here that has died")
+            if rec.get("container") and self.runtime:
+                if self.unbox(str(rec["container"])):
+                    n += 1
+                    self.out(f"{jid}: removed its container {rec['container']}, left by an executor here that has died")
+            with contextlib.suppress(OSError):
+                f.unlink()
+        n += self.reap_containers()
+        for f in (self.dir / "owners").glob("*.lock"):     # the locks of the dead: nothing names them any more
+            if not self.alive(f.stem):
+                with contextlib.suppress(OSError):
+                    f.unlink()
+        return n
+
+    def reap_containers(self) -> int:
+        """The containers labelled as jobs of an executor of this work folder that has died: removed."""
+        if not self.runtime:
+            return 0
+        n = 0
+        with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError):
+            ids = subprocess.run([self.runtime, "ps", "-a", "-q", "--no-trunc", "--filter", f"label=ham.dir={self.dir_id}"],
+                                 capture_output=True, text=True, timeout=60, env=self.env).stdout.split()
+            if not ids:
+                return 0
+            got = subprocess.run([self.runtime, "inspect", *ids], capture_output=True, text=True, timeout=60,
+                                 env=self.env)
+            for info in json.loads(got.stdout or "[]"):
+                labels = ((info or {}).get("Config") or {}).get("Labels") or {}
+                name = str(info.get("Name") or "").lstrip("/")
+                if labels.get("ham.dir") != self.dir_id or not labels.get("ham.job") or not name \
+                        or self.alive(labels.get("ham.owner")):
+                    continue
+                if self.unbox(name):
+                    n += 1
+                    self.out(f"{labels['ham.job']}: removed its container {name}, left by an executor here that has died")
+        return n
+
+    @property
+    def dir_id(self) -> str:
+        """This work folder, as the label of its jobs' containers says it."""
+        return hashlib.sha256(str(self.dir.resolve()).encode()).hexdigest()[:16]
 
     # ---- the hub -----------------------------------------------------------
     def http(self, method, path, body=None, raw=None, timeout=60, hub=None):
@@ -287,6 +433,7 @@ class Executor:
         """Serve the runs at the address until `stop`: a `link` for each, started as a run appears there and
         ended once it has gone and none of its jobs runs here. Returns how many jobs it started."""
         stop = stop or threading.Event()
+        self.reap()                     # before any job: what an executor here that died left running
         links, hubs, asked, said = {}, [self.hub], None, [self.hub]
         while not stop.is_set():
             if asked is None or time.monotonic() - asked >= self.discover_every:
@@ -410,24 +557,31 @@ class Executor:
         container (`jid`), which runs under the runtime's own processes, not under the job's. The container goes
         first, while the runtime's client still runs: killed first, it can leave the container locked."""
         if jid and self.runtime:
-            rm = [self.runtime, "rm", "-f", *([] if self.docker else ["-t", "0"]), f"ham-{jid}"]
-            with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError):
-                got = subprocess.run(rm, capture_output=True, text=True, timeout=60, env=self.env)
-                if got.returncode and "no such container" not in got.stderr.lower():
-                    # The runtime could not stop it: its first process is ham's (rootless), so ended here, by
-                    # its pid, and the container removed again.
-                    pid = subprocess.run([self.runtime, "inspect", "--format", "{{.State.Pid}}", f"ham-{jid}"],
-                                         capture_output=True, text=True, timeout=60, env=self.env).stdout.strip()
-                    if pid.isdigit() and int(pid) > 1:
-                        with contextlib.suppress(OSError):
-                            os.kill(int(pid), signal.SIGKILL)
-                        time.sleep(1)
-                    got = subprocess.run(rm, capture_output=True, text=True, timeout=60, env=self.env)
-                    if got.returncode and "no such container" not in got.stderr.lower():
-                        self.out(f"{jid}: its container was not removed: {got.stderr.strip()[-300:]}")
+            self.unbox(f"ham-{jid}", jid)
         for pid in {*kids, *self.kids(p), p.pid}:
             with contextlib.suppress(OSError):
                 os.killpg(pid, signal.SIGKILL)
+
+    def unbox(self, name, jid=None) -> bool:
+        """Remove the container `name`; whether there was one, and it is gone."""
+        rm = [self.runtime, "rm", "-f", *([] if self.docker else ["-t", "0"]), name]
+        with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError):
+            got = subprocess.run(rm, capture_output=True, text=True, timeout=60, env=self.env)
+            if got.returncode and "no such container" not in got.stderr.lower():
+                # The runtime could not stop it: its first process is ham's (rootless), so ended here, by
+                # its pid, and the container removed again.
+                pid = subprocess.run([self.runtime, "inspect", "--format", "{{.State.Pid}}", name],
+                                     capture_output=True, text=True, timeout=60, env=self.env).stdout.strip()
+                if pid.isdigit() and int(pid) > 1:
+                    with contextlib.suppress(OSError):
+                        os.kill(int(pid), signal.SIGKILL)
+                    time.sleep(1)
+                got = subprocess.run(rm, capture_output=True, text=True, timeout=60, env=self.env)
+                if got.returncode and "no such container" not in got.stderr.lower():
+                    self.out(f"{jid or name}: its container was not removed: {got.stderr.strip()[-300:]}")
+                    return False
+            return got.returncode == 0
+        return False
 
     # ---- images ------------------------------------------------------------
     def images(self) -> list:
@@ -473,6 +627,7 @@ class Executor:
             lock = self.dir / "images" / (hashlib.sha256(ref.encode()).hexdigest()[:24] + ".lock")
             make = f"flock {q(str(lock))} sh -c {q(make)}"
         run = [rt, "run", "--rm", "--name", f"ham-{jid}", "--pull", "never", "--network", "host",
+               "--label", f"ham.job={jid}", "--label", f"ham.owner={self.token}", "--label", f"ham.dir={self.dir_id}",
                "-v", f"{wt}:{wt}", "-w", str(wt), "-e", f"HAM_JOB={jid}", "-e", "TMPDIR=/tmp"]
         run += ["-e", "CARGO_BUILD_JOBS"]               # as CARGO_JOBS set it outside (unset: not passed)
         if data and data.is_dir():                     # where the links to the run's data lead, as they name it
@@ -532,6 +687,7 @@ class Executor:
                 p = subprocess.Popen(cmd, shell=isinstance(cmd, str), cwd=wt, env=env, stdout=log,
                                      stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
                 started = True
+                self.record(jid, [p.pid], boxed)
                 with self.mu:
                     self.running[jid]["proc"] = p
                     stopped = self.running[jid]["stopped"]
@@ -541,6 +697,7 @@ class Executor:
                 while p.poll() is None:
                     if end is None and (self.wrap or (tmp / "started").exists()):     # out of the queue: it runs
                         end, kids = time.time() + job["timeout"], self.kids(p)
+                        self.record(jid, [p.pid, *kids], boxed)
                         with self.mu:
                             self.running[jid]["kids"] = kids
                     if end and time.time() > end:
@@ -582,6 +739,8 @@ class Executor:
         finally:
             if tmp is not None:
                 shutil.rmtree(tmp, ignore_errors=True)
+            if started:
+                self.unrecord(jid)
             with self.mu:
                 self.running.pop(jid, None)
                 self.finished.setdefault(hub, []).append(result)

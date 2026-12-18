@@ -534,6 +534,65 @@ class Cluster(unittest.TestCase):
         self.assertTrue(ex.disk()["nospace"])
         self.assertIn("just now", compute.low_disk({"disk": ex.disk()}))
 
+    def test_a_starting_executor_kills_the_jobs_a_dead_one_left_and_leaves_a_live_ones_alone(self):
+        import signal
+        import subprocess
+        work, marks = tmpdir(self), tmpdir(self)
+        # an executor in a process of its own runs one job (a shell and a child it started), then waits
+        script = (
+            "import sys, threading, time\n"
+            "from hamstercule import compute, executor\n"
+            "work, jid, marks = sys.argv[1:4]\n"
+            "ex = executor.Executor('http://127.0.0.1:9', 'k', work, wrap='sh -c {cmd}', out=print)\n"
+            "tar = compute.tar_files(marks, [])\n"
+            "ex.http = lambda m, path, *a, **kw: tar if path.startswith('/v1/blob/') else {}\n"
+            "ex.running[jid] = {'proc': None, 'stopped': False, 'hub': ex.hub}\n"
+            "cmd = f'sleep 120 & echo $! > {marks}/{jid}.kid; echo $$ > {marks}/{jid}.sh; wait'\n"
+            "threading.Thread(target=ex.run, args=({'id': jid, 'tar': '0' * 64, 'cmd': cmd, 'timeout': 300},),"
+            " daemon=True).start()\n"
+            "time.sleep(600)\n")
+        env = {**os.environ, "PYTHONPATH": str(HERE.parent)}
+
+        def executor_with_a_job(jid):
+            proc = subprocess.Popen([sys.executable, "-c", script, str(work), jid, str(marks)], env=env,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.addCleanup(lambda: proc.poll() is None and (proc.kill(), proc.wait()))
+            files = [marks / f"{jid}.{k}" for k in ("sh", "kid")]
+            end = time.monotonic() + 30
+            while time.monotonic() < end and not (all(f.exists() and f.read_text().strip() for f in files)
+                                                  and (work / "jobs" / f"{jid}.json").exists()):
+                time.sleep(.05)
+            pids = [int(f.read_text()) for f in files]
+            for x in pids:
+                self.addCleanup(lambda x=x: executor.Executor.born(x) and os.kill(x, signal.SIGKILL))
+            return proc, pids
+
+        def running(pids, within=0.0):
+            end = time.monotonic() + within
+            while time.monotonic() < end and not all(executor.Executor.born(x) is None for x in pids):
+                time.sleep(.05)
+            return [x for x in pids if executor.Executor.born(x) is not None]
+
+        dead, left = executor_with_a_job("J0000000000d1")
+        dead.kill()
+        dead.wait()
+        time.sleep(0.5)
+        self.assertEqual(running(left), left)          # the executor died; its job runs on, untracked
+        live, kept = executor_with_a_job("J0000000000l1")
+        said = []
+        new = executor.Executor("http://127.0.0.1:9", "k", work, wrap="sh -c {cmd}", out=said.append)
+        stop = threading.Event()
+        stop.set()
+        new.serve(stop)                                # starting, before it takes any job
+        self.assertEqual(running(left, within=10), [], said)
+        self.assertTrue(any("J0000000000d1: killed process group" in x for x in said), said)
+        self.assertFalse((work / "jobs" / "J0000000000d1.json").exists())
+        # the live executor's job is left alone, and its record kept
+        self.assertEqual(running(kept), kept, said)
+        self.assertTrue((work / "jobs" / "J0000000000l1.json").exists())
+        self.assertIsNone(live.poll())
+        self.assertFalse(any("J0000000000l1" in x for x in said), said)
+
     def test_a_full_image_store_gets_no_job_and_a_beat_without_one_is_judged_as_before(self):
         roomy = {"path": "/home/ham/.cache/hamstercule/executor", "free_gb": 30.0, "total_gb": 40.0, "used_pct": 25.0}
         store = {"path": "/var/lib/containers/storage", "free_gb": 2.0, "total_gb": 100.0, "used_pct": 98.0}
