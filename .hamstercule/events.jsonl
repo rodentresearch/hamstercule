@@ -4615,3 +4615,4 @@
 {"t": 1797573565, "event": "leased", "task": "T207.do", "node": "Pommedeterre08314-dc730941"}
 {"t": 1797573567, "event": "task_posted", "task": "T208", "by": "Pommedeterre08314-dc730941", "approved": true}
 {"t": 1797573567, "event": "task_open", "task": "T208.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
+{"t": 1797573571, "event": "leased", "task": "T208.do", "node": "Pommedeterre08314-dc730941"}
