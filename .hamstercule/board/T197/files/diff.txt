@@ -1,0 +1,49 @@
+diff --git a/hamstercule/library.py b/hamstercule/library.py
+index ef9d38bf..db0a6063 100644
+--- a/hamstercule/library.py
++++ b/hamstercule/library.py
+@@ -32,6 +32,7 @@ import math
+ import os
+ import re
+ import tempfile
++import time
+ from collections import Counter
+ 
+ from .engine import next_id
+@@ -213,7 +214,9 @@ def mark(ws, entry_id, status, **more):
+         raise HamError(f"{', '.join(sorted(set(more) & set(PROVENANCE)))}: only `share` and `confirm` write these")
+     e = get(ws, entry_id)
+     if status == "adopted":
+-        e.setdefault("adopted_by", []).append(dict(more))
++        # When it was adopted, so its citation weight is dated then and not at the entry's own `t`. Only the
++        # record gets it: the entry's own `t` stays when it was shared.
++        e.setdefault("adopted_by", []).append({"t": int(time.time()), **more})
+         if e["status"] == "open":
+             e["status"] = "adopted"
+         e.update(more)                      # the latest, where older readers look for it
+diff --git a/tests/test_recall.py b/tests/test_recall.py
+index 5c0f6409..f89b624d 100644
+--- a/tests/test_recall.py
++++ b/tests/test_recall.py
+@@ -52,6 +52,21 @@ class Recall(unittest.TestCase):
+         library.mark(self.ws, a, "adopted", task="T004")             # a task that took it up cites it too
+         self.assertGreater(library.weights(self.ws)[a], library.ALPHA * library.GAMMA)
+ 
++    def test_adoption_is_dated_when_it_happened_and_old_records_at_the_entry(self):
++        a = self.share("first", now=1)
++        b = self.share("second", now=2)
++        library.mark(self.ws, a, "adopted", task="T004")
++        rec = library.get(self.ws, a)["adopted_by"][0]
++        self.assertGreater(rec["t"], 2)
++        self.assertEqual(library.get(self.ws, a)["t"], 1)                # the entry's own t is untouched
++        self.share("cites b", now=4, links=[b])
++        w = library.weights(self.ws)
++        self.assertAlmostEqual(w[a], library.ALPHA)                      # adopted now: the latest event, no decay
++        e = library.get(self.ws, a)                                      # an old record without t: at the entry's t
++        e["adopted_by"] = [{"task": "T004"}]
++        self.ws.write_json(library.path(self.ws, a), e)
++        self.assertAlmostEqual(library.weights(self.ws)[a], library.ALPHA * library.GAMMA)   # then "cites b"
++
+     def test_superseded_entry_is_replaced_by_its_successor_unless_all(self):
+         old = self.share("gear ratio estimate", "the gear ratio is 3.1", now=1)
+         new = self.share("revised drive numbers", "corrected after the bench run", now=2, supersedes=[old])
