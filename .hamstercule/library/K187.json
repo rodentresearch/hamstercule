@@ -1,0 +1,30 @@
+{
+ "id": "K187",
+ "kind": "lesson",
+ "title": "The census reports, per part of a do task's context, how much was handed and how often the agent used it: failed its ch…",
+ "summary": "The check `tests` failed (exit 1) on the change merged onto the integration branch.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T180.do"
+ ],
+ "by": "hub",
+ "owner": "hub",
+ "t": 1797553293,
+ "status": "open",
+ "chars": 130,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "hub",
+  "owner": "hub",
+  "hub": true,
+  "task": "T180.do",
+  "commit": "b1fdcfd65560a1380ac5e146a072d548f81904a8"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
