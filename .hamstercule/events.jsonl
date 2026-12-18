@@ -4406,3 +4406,6 @@
 {"t": 1797562151, "event": "agent_measure", "task": "T191.do", "node": "Pommedeterre08314-dc730941", "v": 3, "run": "98b47bdba4f2", "seq": 1, "program": "claude", "elapsed_ms": 1584, "ended": true, "status": "success", "calls": 0, "child": 0, "failed": 0, "kinds": {"read": 0, "search": 0, "edit": 0, "run": 0, "other": 0, "unknown": 0, "mixed": 0}, "contains": {"read": 0, "search": 0, "edit": 0, "run": 0}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}
 {"t": 1797562151, "event": "lease_released", "task": "T191.do", "node": "Pommedeterre08314-dc730941", "given_back": 54}
 {"t": 1797562151, "event": "task_failed", "task": "T191.do", "problems": ["its agents gave it back without handing anything in too many times"]}
+{"t": 1797570615, "event": "task_posted", "task": "T192", "by": "Pommedeterre08314-dc730941", "approved": true}
+{"t": 1797570615, "event": "task_open", "task": "T192.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
+{"t": 1797570615, "event": "leased", "task": "T192.do", "node": "Pommedeterre08314-dc730941"}

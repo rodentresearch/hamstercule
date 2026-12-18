@@ -1,0 +1,21 @@
+{
+ "id": "T192",
+ "title": "The context census reads the selector section, anchor paths and every A/B arm, and splits its table by arm",
+ "body": "Goal: `python3 -m hamstercule.census context` can judge the context selector (T184) and the context skill (T182) against T180's baseline, task by task and arm by arm.\n\nToday (from the T180, T181 and T184 reports' Worth knowing): the census counts T184's `## Context picked for this task` section as `prompt_other`; it does not read the `context` or `skill` arms from `task_open`; T181's anchor WHERE paths are counted in `seed_notes` chars but are not items it can mark used; and the older `census.where_to_start` still matches a `## Where to start` inside `<task-text>` (it marks T060 as seeded).\n\nChange hamstercule/census.py:\n1. A `PROMPT_PART` for \"Context picked for this task\" whose items are the ids in it (K###, T###, T###/#n notes) and the paths they name; an item is used when the agent ran `ham read`/`ham recall`/`ham task show` on its id, or read, searched or edited a path it names (same rule as notes in CONTEXT_DOC).\n2. WHERE paths of anchors as items of `seed_notes`.\n3. Read `arms` from each task's `task_open` event (seed, map, skill, context, whatever keys it has) and add `--by-arm` to `census context`: the same per-part table split by each arm key, with n per cell.\n4. Fix `where_to_start` to ignore headings inside `<task-text>`, as the context census already does.\nTests in tests/test_census.py for each. Measure only: do not change prompts, the seed, the selector or stream.py.\n\nReposts T186, which failed only because the node hit its usage limit; nothing in its text was at fault.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797570615,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/census.py",
+  "tests/test_census.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "census context counts the ## Context picked for this task section as its own part, with its K/T ids as items",
+  "census context --by-arm prints the per-part table split by each arm key from task_open, with n per cell",
+  "A ## Where to start heading inside <task-text> is not counted as a seed by where_to_start"
+ ]
+}
