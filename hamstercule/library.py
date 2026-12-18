@@ -493,16 +493,21 @@ def bag(ws, e) -> Counter:
     return hit[1]
 
 
-def documents(ws, kind=None, where=None) -> list:
+def _doc(ws, e) -> dict:
+    return {"id": e["id"], "where": "library", "kind": e["kind"], "title": e["title"], "summary": e["summary"],
+            "status": e["status"], "bag": bag(ws, e), "from": author(e), "trust": tier(e),
+            **({"superseded_by": e["superseded_by"]} if e.get("superseded_by") else {})}
+
+
+def documents(ws, kind=None, where=None, every=False) -> list:
     """Everything worth finding: library entries with their words counted, ledger entries, board tasks. `kind`
-    and `where` narrow it before anything is read: a lesson search reads no paper, ledger or board."""
+    and `where` narrow it before anything is read: a lesson search reads no paper, ledger or board. Superseded
+    library entries only with `every`."""
     from . import board
     docs = []
     for e in entries(ws) if where in (None, "library") else []:
-        if e["status"] != "superseded" and (not kind or e["kind"] == kind):
-            docs.append({"id": e["id"], "where": "library", "kind": e["kind"], "title": e["title"],
-                         "summary": e["summary"], "status": e["status"], "bag": bag(ws, e),
-                         "from": author(e), "trust": tier(e)})
+        if (every or e["status"] != "superseded") and (not kind or e["kind"] == kind):
+            docs.append(_doc(ws, e))
     for e in ws.ledger() if where in (None, "ledger") else []:
         docs.append({"id": e["id"], "where": "ledger", "kind": e["kind"], "title": e["statement"][:120],
                      "summary": e["statement"], "status": e.get("claim_type", "verified"),
@@ -516,29 +521,119 @@ def documents(ws, kind=None, where=None) -> list:
     return docs
 
 
-def recall(ws, query, kind=None, where=None, n=10, with_excerpts=True) -> list:
-    """The entries that best match the words of a query, across library, ledger and board. Plain term weighting:
-    a word counts for more the rarer it is, and a match in a title counts for more than one in a body. A word
-    said twice in the query counts once. `with_excerpts` adds where in a long body the words are, for people."""
+# How much later work built on each entry, after ScaleMAS (arXiv 2610.16120): every time something cites entry m,
+# s_m <- s_m + ALPHA * (1 - s_m), and between one citing event and the next every weight is multiplied by GAMMA.
+# A weight stays below 1. With ALPHA 0.3 one citation is worth 0.3, three about 0.66; with GAMMA 0.98 a citation
+# loses half its weight after about 34 later citations anywhere in the run, so what is built on now counts most.
+ALPHA, GAMMA = 0.3, 0.98
+_NOTES: dict = {}
+
+
+def _note_refs(ws) -> list:
+    """(t, entry id) for every library id a member's note on any thread names; the hub's own notes do not count
+    (they say where it kept something, not that anyone built on it). A thread is read again only when it changed."""
+    d, out = ws.p("messages"), []
+    for f in sorted(d.glob("*.jsonl")) if d.exists() else []:
+        try:
+            st = os.stat(f)
+        except OSError:
+            continue
+        mark_ = (st.st_mtime_ns, st.st_size, st.st_ino)
+        hit = _NOTES.get(str(f))
+        if hit is None or hit[0] != mark_:
+            refs = [(float(m.get("t") or 0), k) for m in ws.read_jsonl(f)
+                    if isinstance(m, dict) and m.get("from") != "hub"
+                    for k in dict.fromkeys(ID.findall(str(m.get("text") or "")))]
+            hit = _NOTES[str(f)] = (mark_, refs)
+        out += hit[1]
+    return out
+
+
+def weights(ws, every=None) -> dict:
+    """Each library entry's citation weight in [0, 1): what later entries link to or supersede, what tasks and
+    directions adopted (`adopted_by`), and what members' notes name, in time order, with the update and decay
+    above. An entry citing itself does not count."""
+    every = entries(ws) if every is None else every
+    known = {e["id"] for e in every}
+    events = []                                 # (t, order, cited id, citing id)
+    for e in every:
+        t = float(e.get("t") or 0)
+        for k in dict.fromkeys([*(x for x in e.get("links") or [] if ID.fullmatch(str(x))), *(e.get("supersedes") or [])]):
+            events.append((t, 0, k, e["id"]))
+        for a in e.get("adopted_by") or []:
+            events.append((float(a.get("t") or t), 1, e["id"], None))
+    events += [(t, 2, k, None) for t, k in _note_refs(ws)]
+    s, step = {k: (0.0, 0) for k in known}, 0         # (weight, step it was last brought up to date at)
+    for _, _, m, by in sorted(events, key=lambda x: (x[0], x[1])):
+        if m not in s or m == by:
+            continue
+        step += 1                                       # every weight decays once per citing event; kept lazily
+        v = s[m][0] * GAMMA ** (step - s[m][1])
+        s[m] = (v + ALPHA * (1 - v), step)
+    return {k: v * GAMMA ** (step - at) for k, (v, at) in s.items()}
+
+
+def newest(e, by_id) -> dict:
+    """The entry that stands in for `e` now: its successor's successor, and so on, as far as the library has them."""
+    seen = {e["id"]}
+    while e.get("status") == "superseded" and e.get("superseded_by") in by_id and e["superseded_by"] not in seen:
+        e = by_id[e["superseded_by"]]
+        seen.add(e["id"])
+    return e
+
+
+def recall(ws, query, kind=None, where=None, n=5, with_excerpts=True, every=False) -> list:
+    """At most `n` entries that match the words of a query, across library, ledger and board. Relevance is plain
+    term weighting (a word counts for more the rarer it is, a match in a title for more than one in a body, a word
+    said twice in the query once), divided by the best match's so that it lies in [0, 1]; a library entry adds its
+    citation weight (`weights`). Only an entry with a word of the query in it is ever returned: the weight reorders
+    relevant entries and never brings in an unrelated one. A superseded entry is replaced by its newest successor
+    (which says what it `replaces`) and a retired lesson is left out, unless `every`. `with_excerpts` adds where in
+    a long body the words are, for people."""
     words = list(dict.fromkeys(WORD.findall(str(query).lower())))
-    if not words:
+    if not words or n <= 0:
         return []
-    docs = [d for d in documents(ws, kind, where) if (not kind or d["kind"] == kind) and (not where or d["where"] == where)]
+    docs = [d for d in documents(ws, kind, where, every=True)
+            if (not kind or d["kind"] == kind) and (not where or d["where"] == where)]
     bags = [d["bag"] if "bag" in d else Counter(WORD.findall(d["text"].lower())) for d in docs]
-    seen = Counter(w for bag in bags for w in set(bag))
-    scored = []
+    live = [bag for d, bag in zip(docs, bags) if every or d.get("status") != "superseded"]   # sets word rarity
+    rare, total = Counter(w for bag in live for w in set(bag)), len(live)
+    rel = {}
     for d, bag in zip(docs, bags):
         size = sum(bag.values()) or 1
-        score = sum((bag[w] / (bag[w] + 1.2 * (0.25 + 0.75 * size / 400))) * math.log(1 + len(docs) / seen[w])
+        score = sum((bag[w] / (bag[w] + 1.2 * (0.25 + 0.75 * size / 400))) * math.log(1 + total / max(1, rare[w]))
                     for w in words if bag[w])
         if score > 0:
-            scored.append((score, d))
-    scored.sort(key=lambda x: -x[0])
+            rel[(d["where"], d["id"])] = (score, d)
+    lib = [d for d in docs if d["where"] == "library"]
+    if lib and not every:
+        by_id = {e["id"]: e for e in entries(ws)}
+        for key, (score, d) in list(rel.items()):
+            if d["status"] == "retired":
+                del rel[key]
+            elif d["status"] == "superseded":
+                del rel[key]
+                e = newest(by_id[d["id"]], by_id)
+                if e["status"] == "superseded" or (kind and e["kind"] != kind):
+                    continue
+                k2 = ("library", e["id"])
+                old_score, nd = rel.get(k2, (0.0, None))
+                nd = dict(nd or _doc(ws, e))
+                nd["replaces"] = sorted(set(nd.get("replaces", [])) | {d["id"]})
+                rel[k2] = (max(old_score, score), nd)
+    if not rel:
+        return []
+    top = max(s for s, _ in rel.values())
+    w = weights(ws) if lib else {}
+    scored = sorted(((s / top + (w.get(d["id"], 0.0) if d["where"] == "library" else 0.0), s / top, d)
+                     for s, d in rel.values()), key=lambda x: (-x[0], -x[1], x[2]["id"]))
     text = lambda d: body(ws, d["id"]) if d["where"] == "library" and with_excerpts else ""   # for what is shown
-    return [{k: d[k] for k in ("id", "where", "kind", "title", "summary", "status", "from", "trust") if k in d}
-            | {"score": round(s, 2)}
+    return [{k: d[k] for k in ("id", "where", "kind", "title", "summary", "status", "from", "trust", "replaces",
+                               "superseded_by") if k in d}
+            | {"score": round(total_, 3), "relevance": round(r, 3)}
+            | ({"weight": round(w.get(d["id"], 0.0), 3)} if d["where"] == "library" else {})
             | ({"excerpts": excerpts(t, words)} if (t := text(d)) else {})
-            for s, d in scored[:n]]
+            for total_, r, d in scored[:n]]
 
 
 def excerpts(text, words, n=3, span=110) -> list:

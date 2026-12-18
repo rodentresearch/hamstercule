@@ -2017,14 +2017,22 @@ def cmd_fetch(args):
 def cmd_recall(args):
     where, x = _memory(args)
     q = " ".join(args.words)
-    found = x.recall(q, args.kind, args.where, args.n) if where == "node" else library.recall(x, q, args.kind, args.where, args.n)
+    if args.all and where == "node":
+        raise HamError("--all reads the library itself: run it on the hub machine (`ham -C <hub workspace> recall "
+                       "--all ...`); from a node, a superseded entry shows as the newer one, which names it under "
+                       "`replaces`, and `ham read <id>` reads either")
+    found = (x.recall(q, args.kind, args.where, args.n) if where == "node"
+             else library.recall(x, q, args.kind, args.where, args.n, every=args.all))
     if args.json:
         print(json.dumps(found))
         return 0
     if not found:
         print("nothing found")
     for f in found:
-        line = (f"{f['id']} [{f['where']}: {f['kind']}, {f['status']}] {f['title']}\n    {f['summary'][:240]}"
+        line = (f"{f['id']} [{f['where']}: {f['kind']}, {f['status']}"
+                + (f", replaces {', '.join(f['replaces'])}" if f.get("replaces") else "")
+                + (f", superseded by {f['superseded_by']}" if f.get("superseded_by") else "")
+                + f"] {f['title']}\n    {f['summary'][:240]}"
                 + "".join(f"\n    at {x['at']}: {x['text']}" for x in f.get("excerpts", [])))
         print(library.fence(f, line) if f["where"] == "library" else line)
     if found:
@@ -2790,7 +2798,8 @@ def main(argv=None) -> int:
     p.add_argument("words", nargs="+")
     p.add_argument("--kind")
     p.add_argument("--where", choices=("library", "ledger", "board"))
-    p.add_argument("-n", type=int, default=10)
+    p.add_argument("-n", type=int, default=5, help="at most this many, the best first (default %(default)s)")
+    p.add_argument("--all", action="store_true", help="superseded entries and retired lessons too (on the hub machine)")
     p.add_argument("--json", action="store_true")
     p = add("read", cmd_read, "print a library entry in full")
     p.add_argument("id")
