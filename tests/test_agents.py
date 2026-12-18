@@ -451,6 +451,28 @@ class Programs(unittest.TestCase):
         self.assertIsNone(drive.usage_limit(fine, "", 0, now=now))
         self.assertIsNone(drive.usage_limit("", "Traceback: KeyError", 1, now=now))
 
+    def test_claude_codes_structured_usage_limit_is_a_limit_until_its_reset(self):
+        now, reset = 1_797_560_000, 1_797_569_400
+        info = {"status": "rejected", "resetsAt": reset, "rateLimitType": "five_hour"}
+        run = [{"type": "rate_limit_event", "rate_limit_info": info},
+               {"type": "assistant", "error": "rate_limit", "api_error": "usage_limit_reached", "api_error_status": 429,
+                "api_error_params": {"rate_limit_info": info}},
+               {"type": "result", "subtype": "success", "is_error": True,
+                "result": "You've hit your 5-hour limit · resets 10:50pm (America/Chicago)",
+                "api_error_status": 429, "api_error_type": "rate_limit_error", "api_error": "usage_limit_reached",
+                "num_turns": 1, "terminal_reason": "api_error"}]
+        out = "\n".join(json.dumps(e) for e in run)
+        for code in (1, 0):
+            self.assertEqual(drive.usage_limit(out, "", code, now=now)["until"], reset)
+        self.assertEqual(drive.usage_limit(json.dumps(run[-1]), "", 1, now=now)["until"], now + 1800)
+        ms = json.dumps({**run[0], "rate_limit_info": {**info, "resetsAt": reset * 1000}})
+        self.assertEqual(drive.usage_limit(ms + "\n" + json.dumps(run[-1]), "", 1, now=now)["until"], reset)
+        old = json.dumps({"is_error": True, "result": f"Claude AI usage limit reached|{now + 600}"})
+        self.assertEqual(drive.usage_limit(old, "", 1, now=now)["until"], now + 600)
+        talk = json.dumps({"type": "result", "is_error": False,
+                           "result": "Handled rate_limit and usage_limit_reached errors; hit your weekly limit path"})
+        self.assertIsNone(drive.usage_limit(talk, "", 0, now=now))
+
     def test_a_node_out_of_usage_hands_its_task_back_and_takes_no_more_until_the_reset(self):
         from hamstercule import node as nodemod
         n = nodemod.Node.__new__(nodemod.Node)

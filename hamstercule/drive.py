@@ -1289,7 +1289,7 @@ class Done(str):
         return s
 
 
-LIMIT = re.compile(r"usage limit|hit your (usage )?limit|out of (usage|credits)|quota (exceeded|exhausted)|"
+LIMIT = re.compile(r"usage[ _]limit|hit your ([\w-]+ ){0,2}limit|out of (usage|credits)|quota (exceeded|exhausted)|"
                    r"RESOURCE_EXHAUSTED|rate[- ]limit(ed)? (reached|exceeded)|exceeded your current quota", re.I)
 
 
@@ -1407,8 +1407,10 @@ def usage_limit(out, err, code, now=None) -> dict | None:
     """Did the agent stop because its account ran out of usage? Only a run that failed is asked, so a task that
     is about rate limits is not mistaken for one, and only where a program says how it ended: its stderr and its
     final, result and error reports, never the transcript of its work (code that mentions "quota exceeded").
-    Returns when to try again: the reset time the program gave (Claude Code reports `usage limit reached|<unix
-    time>`, in seconds or milliseconds), or half an hour from now; never more than LIMIT_WAIT away."""
+    Claude Code also says so in structured fields of any event (see _limit_marked).
+    Returns when to try again: the reset time the program gave (Claude Code's `rate_limit_info.resetsAt`, else
+    `usage limit reached|<unix time>`, in seconds or milliseconds), or half an hour from now; never more than
+    LIMIT_WAIT away."""
     now = now or time.time()
     evs = events(out)
     failed = code != 0
@@ -1422,12 +1424,32 @@ def usage_limit(out, err, code, now=None) -> dict | None:
             or "error" in e or e is evs[-1]]
     tail = "" if evs or not isinstance(out, str) else out[-2000:]     # a program that writes no JSON: its last words
     text = "\n".join([err or "", tail, *(json.dumps(e)[-4000:] for e in said[-5:])])
-    if not LIMIT.search(text):
+    marked = [e for e in evs if _limit_marked(e)]
+    if not marked and not LIMIT.search(text):
         return None
+    resets = [_num(i.get("resetsAt")) for e in evs for i in _rate_limit_infos(e) if _num(i.get("resetsAt")) > 0]
     m = re.search(r"limit[^|\n]{0,40}\|(\d{13}|\d{10})\b", text, re.I)
-    until = int(m.group(1)) / (1000 if len(m.group(1)) == 13 else 1) if m else 0
+    until = resets[-1] if resets else int(m.group(1)) if m else 0
+    until = until / 1000 if until > 1e12 else until
     until = int(min(until, now + LIMIT_WAIT)) if until > now else int(now + 1800)
     return {"until": until, "say": "taking no task until " + time.strftime("%H:%M", time.localtime(until))}
+
+
+def _rate_limit_infos(e) -> list:
+    """The `rate_limit_info` objects an event carries: at its top (Claude Code's `rate_limit_event`) or under
+    `api_error_params` (its assistant event for a refused request)."""
+    params = e.get("api_error_params")
+    found = [e.get("rate_limit_info"), params.get("rate_limit_info") if isinstance(params, dict) else None]
+    return [i for i in found if isinstance(i, dict)]
+
+
+def _limit_marked(e) -> bool:
+    """Does the event say in structured fields that the account is out of usage? Claude Code (2.x) sets
+    `api_error: "usage_limit_reached"`, `error: "rate_limit"` with `api_error_status: 429`, or a
+    `rate_limit_info` whose `status` is "rejected"."""
+    return (e.get("api_error") == "usage_limit_reached"
+            or e.get("error") == "rate_limit" and str(e.get("api_error_status")) == "429"
+            or any(i.get("status") == "rejected" for i in _rate_limit_infos(e)))
 
 
 LIMIT_WAIT = 6 * 3600       # seconds: the longest a reset time a program reports is believed
