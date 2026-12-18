@@ -4928,3 +4928,4 @@
 {"t": 1797618618, "event": "task_posted", "task": "T216", "by": "hub", "approved": true}
 {"t": 1797618618, "event": "task_steered", "task": "T213", "by": "T216"}
 {"t": 1797618618, "event": "task_open", "task": "T216.do", "cap": "plan"}
+{"t": 1797618624, "event": "leased", "task": "T211.do", "node": "Pommedeterre08314-dc730941"}
