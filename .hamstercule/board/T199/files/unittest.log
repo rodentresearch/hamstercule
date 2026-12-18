@@ -1,0 +1,33 @@
+Jb7559e3f712f: queued, next to start
+Jb7559e3f712f: running on pve1-cpu
+test_a_full_disk_gets_no_job_and_a_job_that_found_none_waits_in_the_queue (tests.test_compute_cluster.Cluster.test_a_full_disk_gets_no_job_and_a_job_that_found_none_waits_in_the_queue) ... ok
+test_a_full_image_store_gets_no_job_and_a_beat_without_one_is_judged_as_before (tests.test_compute_cluster.Cluster.test_a_full_image_store_gets_no_job_and_a_beat_without_one_is_judged_as_before) ... 
+ok
+test_a_job_runs_on_an_executor_for_a_task_its_node_holds_and_its_files_come_back (tests.test_compute_cluster.Cluster.test_a_job_runs_on_an_executor_for_a_task_its_node_holds_and_its_files_come_back) ... ok
+test_a_job_whose_lease_ends_or_that_the_hub_forgot_is_killed_on_its_executor (tests.test_compute_cluster.Cluster.test_a_job_whose_lease_ends_or_that_the_hub_forgot_is_killed_on_its_executor) ... ok
+test_a_takeover_names_the_ended_leases_finished_jobs_and_the_next_holder_fetches_their_outputs (tests.test_compute_cluster.Cluster.test_a_takeover_names_the_ended_leases_finished_jobs_and_the_next_holder_fetches_their_outputs) ... 
+ok
+test_checks_evaluations_gpu_tasks_and_mcp_agents_use_the_cluster (tests.test_compute_cluster.Cluster.test_checks_evaluations_gpu_tasks_and_mcp_agents_use_the_cluster) ... 
+ok
+test_two_light_jobs_overlap_and_status_shows_slots (tests.test_compute_cluster.Cluster.test_two_light_jobs_overlap_and_status_shows_slots) ... Overlap executor uses: /usr/bin/tsp
+ok
+test_a_job_that_names_its_executor_goes_there_or_nowhere (tests.test_compute_cluster.Placement.test_a_job_that_names_its_executor_goes_there_or_nowhere) ... ok
+test_a_project_image_is_cached_by_its_inputs_and_runs_only_where_a_runtime_is (tests.test_compute_cluster.Placement.test_a_project_image_is_cached_by_its_inputs_and_runs_only_where_a_runtime_is) ... ok
+test_each_job_goes_where_the_rules_say (tests.test_compute_cluster.Placement.test_each_job_goes_where_the_rules_say) ... ok
+test_light_slots_host_exclusion_and_one_job_per_card (tests.test_compute_cluster.Placement.test_light_slots_host_exclusion_and_one_job_per_card) ... ok
+test_landed_work_reaches_the_hub_and_an_executor_and_a_failed_start_goes_back (tests.test_compute_cluster.SelfUpdate.test_landed_work_reaches_the_hub_and_an_executor_and_a_failed_start_goes_back) ... 
+ok
+test_unmovable_names_every_uncommitted_path_whole (tests.test_compute_cluster.SelfUpdate.test_unmovable_names_every_uncommitted_path_whole) ... ok
+test_a_heavy_cpu_job_of_one_run_and_a_gpu_job_of_another_never_share_the_host (tests.test_compute_cluster.SeveralRuns.test_a_heavy_cpu_job_of_one_run_and_a_gpu_job_of_another_never_share_the_host) ... 
+ok
+test_one_executor_runs_the_jobs_of_both_runs_and_a_down_hub_holds_nobody_up (tests.test_compute_cluster.SeveralRuns.test_one_executor_runs_the_jobs_of_both_runs_and_a_down_hub_holds_nobody_up) ... 
+ok
+test_a_job_that_names_an_executor_is_refused_or_fails_when_it_is_not_there (tests.test_compute_cluster.SharedPlacement.test_a_job_that_names_an_executor_is_refused_or_fails_when_it_is_not_there) ... 
+ok
+test_a_long_host_wait_queues_pinned_jobs_through_an_outage_and_a_silent_executor_loses_its_jobs (tests.test_compute_cluster.SharedPlacement.test_a_long_host_wait_queues_pinned_jobs_through_an_outage_and_a_silent_executor_loses_its_jobs) ... ok
+test_rules_and_priority_hold_across_runs (tests.test_compute_cluster.SharedPlacement.test_rules_and_priority_hold_across_runs) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 30.701s
+
+OK
