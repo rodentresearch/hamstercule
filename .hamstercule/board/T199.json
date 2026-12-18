@@ -1,0 +1,23 @@
+{
+ "id": "T199",
+ "title": "An executor whose image storage disk is full gets no new job",
+ "body": "Goal: an executor whose container image storage is too full gets no new job, as one whose work folder is too full already gets none.\n\nWhy (T158 report, Worth knowing): \"The disk measured is the executor's work folder only. Podman image storage on another filesystem is not checked.\" A job then fails pulling or building its image with no space left, after the broker placed it there.\n\nWhere: hamstercule/executor.py reports its work folder's disk in its beat; hamstercule/compute.py decides with `too_full` (~line 312) from `min_free_gb` / `full_pct` (~line 143). Have the executor also report the filesystem of its container runtime's image storage (podman: `podman info --format '{{.Store.GraphRoot}}'`; if no runtime or the call fails, report nothing) and only when it is a different filesystem from the work folder. `too_full` applies the same `min_free_gb` / `full_pct` to it and names which disk is full in its reason. A beat without the new field behaves as today. Tests in tests/test_compute_cluster.py beside the T158 disk tests.\n\nMust not change: the thresholds, the ENOSPC handling, or placement when both disks have room.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T196"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797571396,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/executor.py",
+  "hamstercule/compute.py",
+  "tests/test_compute_cluster.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A beat whose image store is under min_free_gb makes too_full name the image disk",
+  "A beat without the image-store field is judged as today"
+ ]
+}
