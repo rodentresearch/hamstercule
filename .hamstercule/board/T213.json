@@ -1,0 +1,24 @@
+{
+ "id": "T213",
+ "title": "Every task a node hands back says why, and ham metrics shows give-backs by reason and node",
+ "body": "Goal: every time a node hands a task back, the hub knows why, and `ham metrics` shows give-backs by reason and by node, so wasted agent runs can be traced and fixed.\n\nWhy: on this run the hub handed tasks out 473 times and got 213 results; 145 times a task came back with nothing, and 100 of those 145 `lease_released` events carry no `why` (91 from one node). T046 was leased 70 times and T191 54 times before anyone could see the cause (an account out of usage). Without reasons, the biggest loss on the run cannot be measured.\n\nWhere:\n- hamstercule/node.py: the two releases that send no reason, `self.release(t[\"id\"])` after \"could not be handed in\" (~line 1367) and after \"failed on this node\" (~line 1373). Give each a `why`: for the first, the validation problems in one line (e.g. \"its output was not valid: missing file .hamstercule/board/T191/decision.json\") plus how long the agent ran and how many calls it made; for the second, the exception's type and message. Clip to 400 chars as the other releases do. Also classify a run that ended in under 10 s with no tool calls as \"its agent quit at once\" and say so in the why, including the last line of the program's output if it names an error (rate limit, auth, crash).\n- hamstercule/metrics.py: a \"Give-backs\" block: count of `lease_released` per reason class (out of usage, quit at once, output not valid, could not be set up, stopping, stuck, refused, blocked, no slot, other, no reason given) and per node, over the whole run and the last 7 days, and the ratio of leases to hand-ins per node.\n\nMust not change: how the hub counts or backs off releases (hub.py release handling), what gets reported as `stuck`/`refused`/`blocked`, the hand-in validation itself.\n\nTests: a node test where a task's output is invalid twice releases it with a `why` naming the missing file; a node test where the task raises releases it with the exception in its `why`; tests/test_metrics.py: a fixture event log with releases of several kinds prints the block with the right counts, including \"no reason given\" for old events.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797605652,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/node.py",
+  "hamstercule/metrics.py",
+  "tests/test_metrics.py",
+  "tests/test_node.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A task whose output is invalid twice is released with a why naming the missing or invalid file",
+  "A task that raises on the node is released with the exception in its why",
+  "A run that ends in under 10 s with no tool calls is released as its agent quit at once",
+  "ham metrics prints give-backs by reason class and by node, counting old events as no reason given"
+ ]
+}

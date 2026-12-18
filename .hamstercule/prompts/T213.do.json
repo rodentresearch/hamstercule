@@ -1,0 +1,15 @@
+{
+ "id": "T213.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T213/report.md"
+ },
+ "ctx": {
+  "item": "T213",
+  "part": "do",
+  "kind": "do",
+  "title": "Every task a node hands back says why, and ham metrics shows give-backs by reason and node",
+  "difficulty": "medium"
+ }
+}
