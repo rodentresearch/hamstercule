@@ -1,0 +1,26 @@
+{
+ "id": "T214",
+ "title": "An agent whose check passed after its last edit is told to finish and hand in, and ham metrics measures termination lag",
+ "body": "Goal: an agent whose task's check has passed after its last edit is told, once, to finish its report and hand in, and `ham metrics` measures how long agents keep working after their check first passed.\n\nWhy: Termination Lag (arXiv 2611.14960) finds coding agents often reach a correct patch well before they stop. On this run every extra call costs the members' usage, and running out of usage is the run's main cause of lost work. Nothing today tells an agent its check already passes.\n\nWhere:\n- hamstercule/node.py / hamstercule/drive.py, alongside the mid-run note channel (`Steer`, `stream.user_message`) and the refocus notes of T212: watch the run's tool calls (stream.Activity) for the task's own check (`board.check_cmd` of the task's check, as run through `ham compute run -- ...` or directly) finishing with success after the agent's last edit. When it does, give the agent one note (at most 400 characters, built from the task, not by a model): \"Your task's check `<name>` passed after your last edit. If every behaviour below is met, write the report and stop now; do not polish or widen the change.\" followed by the task's behaviours. At most once per attempt; a later edit and a later passing check may trigger it once more, at most twice in all.\n- Log event `check_passed_in_run` {task, attempt, call, calls_total_at_end, seconds_after} when the run ends, giving the first call at which the check passed after the last edit and how many calls and seconds came after it.\n- hamstercule/metrics.py: \"Termination lag\": per program, median and p90 of calls and minutes between the first passing check and the end of the run, before and after this change landed (by the run's code commit), with n.\n- `[drive] stop_note` (default on) turns the note off; the measurement is logged either way.\n\nMust not change: the hub's own check (it still decides landing), urgent notes and refocus notes, programs that cannot read messages mid-run (they get no note, but the event is still logged from their log).\n\nTests: a fake run where the check passes at call 20 and the run goes to call 50 gets one note after call 20 and logs lag 30 calls; a run that edits after the passing check and passes again gets a second note, never a third; with stop_note off, no note but the event is logged; metrics prints the lag block.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T212"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797605657,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/node.py",
+  "hamstercule/drive.py",
+  "hamstercule/metrics.py",
+  "tests/test_stopnote.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A run whose check passes at call 20 and ends at call 50 gets one note after call 20 and logs a lag of 30 calls",
+  "A run that edits after a passing check and passes again gets a second note, never a third",
+  "With [drive] stop_note off there is no note but check_passed_in_run is still logged",
+  "ham metrics prints termination lag per program with n"
+ ]
+}
