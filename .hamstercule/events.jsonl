@@ -3995,3 +3995,4 @@
 {"t": 1797555075, "event": "lesson", "id": "K188", "what": "lesson", "title": "ham recall's line format is pinned by test_provenance", "summary": "Do not add an always-present field to the `K### [library: kind, status]` bracket of ham recall output; add only conditional ones, or test_provenance fails.", "node": "Pommedeterre08314-dc730941"}
 {"t": 1797555076, "event": "task_open", "task": "T184.do", "cap": "build", "arms": {"seed": true, "map": true}}
 {"t": 1797555101, "event": "node_stale", "node": "Pommedeterre08314-dc730941", "commit": "b1fdcfd65560a1380ac5e146a072d548f81904a8", "offer": "e29c0ea0dfaa97046e83f5d4a7c9aa659207417d", "why": "running b1fdcfd655, hub runs e29c0ea0df"}
+{"t": 1797555245, "event": "compute_done", "job": "J52fa7dfd5896", "executor": "pve1-gpu", "exit": 0}
