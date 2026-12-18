@@ -1,0 +1,14 @@
+{
+ "id": "T216.do",
+ "role": "orchestrator",
+ "attempt": 1,
+ "outputs": {
+  "decision": ".hamstercule/board/T216/decision.json"
+ },
+ "ctx": {
+  "item": "T216",
+  "part": "do",
+  "kind": "steer",
+  "title": "Decide for T213: Every task a node hands back says why, and ham metrics shows give-backs by reason and node"
+ }
+}
