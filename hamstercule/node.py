@@ -1144,9 +1144,9 @@ class Node:
     def prompt(ws, st, task, rec, errors) -> str:
         return (board.prompt if "item" in rec else render.prompt)(ws, st, task, errors)
 
-    def submit(self, tid, used=None) -> dict:
+    def submit(self, tid, used=None, scored=None) -> dict:
         """Validate locally, commit exactly what the task may write, push it, and tell the hub. `used` is what
-        `context_used` found its agent used, sent along when there is one."""
+        `context_used` found its agent used, sent along when there is one; `scored` is `context_scored`'s summary."""
         lease = self.cfg["leases"].get(tid)
         if not lease:
             raise HamError(f"this node holds no lease on {tid}")
@@ -1174,7 +1174,8 @@ class Node:
         ref = f"refs/heads/ham/sub/{self.cfg['name']}/{tid}.{lease['attempt']}"
         git(wt, "push", "-q", "--force", self.push_remote(), f"{commit}:{ref}", timeout=NET, env=self.net())
         reply = self.send("submit", {"task": tid, "lease": lease["lease"], "sha": commit,
-                                     "attempt": lease["attempt"], **(used or {})})
+                                     "attempt": lease["attempt"], **(used or {}),
+                                     **({"scored": scored} if scored else {})})
         if reply.get("ok") or "not leased" in reply.get("error", ""):
             self.drop(tid)
         elif reply.get("problems"):     # the hub's own checks refused it, and the lease stands: an agent that
@@ -1256,6 +1257,43 @@ class Node:
             shown, used = census.used_ids(log, wt, prompt, agents, program)
             return {"shown": shown[:400], "used": used[:400]}
         except Exception:
+            return {}
+
+    def context_scored(self, tid, ran, out=print) -> dict:
+        """A do task's attempt scored at hand-in (T211): of its prompt's "Context picked for this task" part
+        (census.context_row) the items and chars handed and those its agent used, and its focus (census.focus_row):
+        the off-task share of its placed calls and its longest off-task run. {} when it cannot be told (a log this
+        node cannot read, or any failure), said in the node log; never raises, so a hand-in never fails on it."""
+        if not str(tid).endswith(".do"):
+            return {}
+        try:
+            import types
+            from . import census
+            h = getattr(self, "harness", None)
+            log, program = getattr(ran, "log", None), getattr(h, "stream", None)
+            if program not in ("claude", "agy"):        # a program whose log the census cannot read: nothing to say
+                return {}
+            if not log or not Path(log).is_file():
+                raise ValueError("its log cannot be read")
+            wt = self.dir / "wt" / tid
+            item = tid.split(".")[0]
+            prompts = wt / WS / "prompts"
+            src = types.SimpleNamespace(prompts=prompts, repo=None, items=None, arms=None)
+            if not (prompts / f"{tid}.md").is_file():
+                raise ValueError("its prompt cannot be read")
+            ctx = census.context_row(item, log, wt, src, program)["parts"]["context"]
+            foc = census.focus_row(item, log, wt, src, program, board=wt / WS / "board")
+            prompt = read_plain(prompts / f"{tid}.md") or ""
+            got = set(ctx.get("used_items") or [])
+            body = "".join(b for head, b in census._sections(prompt) if head == "Context picked for this task")
+            lines = [ln for ln in body.split("\n") if ln.startswith("- ")]
+            named = lambda ln: ({m.group(1)} if (m := census.CONTEXT_ID.match(ln)) else set()) \
+                | set(census._paths_in(ln))      # noqa: E731
+            return {"handed": ctx.get("items") or 0, "used": ctx.get("used") or 0, "chars": ctx.get("chars") or 0,
+                    "used_chars": sum(len(ln) + 1 for ln in lines if named(ln) & got),
+                    "off_task": foc.get("off_share"), "longest_off": foc.get("longest_off_run") or 0}
+        except Exception as e:
+            out(f"{tid}: context and focus not scored: {type(e).__name__}: {e}")
             return {}
 
     def drop(self, tid, why=None):
@@ -1407,7 +1445,8 @@ class Node:
                                                   "another node", blocked=True, **told())
                         return
                     denied = list(getattr(ran, "denied", None) or [])
-                    res = self.submit(t["id"], **told())      # a refusal's problems go to the end of the prompt file
+                    scored = self.context_scored(t["id"], ran, out)     # this attempt's context use and focus
+                    res = self.submit(t["id"], **told(), **({"scored": scored} if scored else {}))      # a refusal's problems go to the end of the prompt file
                     if not res.get("ok") and not res.get("jobs") and res.get("problems") and waits < self.JOB_WAITS:
                         # refused here, before the hub saw it (no report yet), while the task's own job is queued or
                         # running: released now, that job would be canceled unrun (T176). The agent ended to wait

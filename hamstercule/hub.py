@@ -1312,6 +1312,26 @@ class Hub:
             pass
         return used
 
+    SCORED = ("handed", "used", "chars", "used_chars", "longest_off")
+
+    def context_scored(self, tid, attempt, rec, body):
+        """A do task's attempt scored at hand-in by its node (node.context_scored): logged as `context_scored` with
+        the task's A/B arms (board.issue), or nothing when the node says nothing or what it says is not whole
+        counts and an off-task share in [0, 1] (or null). Never refuses a hand-in."""
+        s = body.get("scored")
+        if not isinstance(s, dict):
+            return None
+        count = lambda x: isinstance(x, int) and not isinstance(x, bool) and 0 <= x < 10 ** 9      # noqa: E731
+        off = s.get("off_task")
+        if not all(count(s.get(k)) for k in self.SCORED) or not (
+                off is None or isinstance(off, (int, float)) and not isinstance(off, bool) and 0 <= off <= 1):
+            return None
+        arms = rec.get("arms") if isinstance(rec.get("arms"), dict) else None
+        row = {"task": tid, "attempt": attempt, "arms": arms, "handed": s["handed"], "used": s["used"],
+               "chars": s["chars"], "used_chars": s["used_chars"], "off_task": off, "longest_off": s["longest_off"]}
+        self.ws.event("context_scored", **row)
+        return row
+
     def on_submit(self, turn, node, body, now):
         tid, sha = body.get("task"), body.get("sha")
         rec = turn.tasks.get(tid)
@@ -1359,6 +1379,7 @@ class Hub:
             rec.pop("used", None)
         else:
             rec["used"] = used
+        self.context_scored(tid, attempt, rec, body)
         if task.role == "prover":       # published so that a verifier on another machine can start from it
             git(self.root, "update-ref", f"refs/heads/ham/draft/{tid[:4]}-{task.ctx['slot']['slot']}", sha)
         self.ws.event("submitted", task=tid, node=node, sha=sha)

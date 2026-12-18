@@ -1079,5 +1079,52 @@ class Baseline(unittest.TestCase):
                          ["T009.do.1.json", "T046.do.1.json"])
 
 
+class ContextFocus(unittest.TestCase):
+    """Each do task's hand-in as its node scored it (context_scored), by week and by A/B arm (T211)."""
+
+    def scored(self, task, t, ctx, handed, used, chars, used_chars, off, attempt=1, arms=True):
+        return {"t": t, "event": "context_scored", "task": task, "attempt": attempt,
+                "arms": {"context": ctx, "skill": True, "seed": True, "map": True} if arms else None,
+                "handed": handed, "used": used, "chars": chars, "used_chars": used_chars, "off_task": off,
+                "longest_off": 2}
+
+    def test_block_by_week_and_arm_masked_while_the_window_is_open(self):
+        week = 7 * 86400
+        ev = [{"event": "task_open", "task": "T3.do", "arms": {"context": False, "seed": False, "map": True}},
+              self.scored("T1.do", 1796000000, True, 4, 1, 1000, 200, 0.1),
+              self.scored("T1.do", 1796000001, True, 5, 2, 1000, 400, 0.2),      # the same attempt: the latest
+              self.scored("T2.do", 1796000000 + week, True, 5, 3, 600, 600, 0.0),
+              self.scored("T3.do", 1796000000 + week, None, 0, 0, 0, 0, None, arms=False)]
+        cf = metrics.context_focus(ev, ended=True)
+        self.assertEqual(cf["n"], 3)
+        self.assertEqual(cf["all"]["precision"], 0.5)                          # (2 + 3) / (5 + 5)
+        self.assertEqual(cf["all"]["unused_chars_per_task"], 200)              # (600 + 0 + 0) / 3
+        self.assertEqual(cf["all"]["off_task_median"], 0.1)                    # T3's unknown share is left out
+        self.assertEqual([c["n"] for c in cf["by_week"].values()], [1, 2])
+        on, off = cf["by_arm"]["context"]["on"], cf["by_arm"]["context"]["off"]   # T3 by its task_open
+        self.assertEqual((on["n"], on["precision"], on["unused_chars_per_task"]), (2, 0.5, 300))
+        self.assertEqual((off["n"], off["precision"]), (1, None))
+        out = "\n".join(metrics.context_focus_lines(cf))
+        self.assertIn("Context and focus", out)
+        self.assertIn("arm context: context=on precision 0.50, unused chars/task 300, off-task share median 0.10, n=2",
+                      out)
+        masked = metrics.context_focus(ev, ended=False)
+        self.assertEqual(masked["by_arm"]["context"]["on"]["n"], 2)
+        self.assertEqual(masked["by_arm"]["context"]["on"]["precision"], metrics.MASKED2)
+        self.assertEqual(masked["all"]["precision"], 0.5)                       # pooled over arms: no effect to hide
+        self.assertIn(f"context=on n=2 ({metrics.MASKED2})", "\n".join(metrics.context_focus_lines(masked)))
+
+    def test_ham_metrics_prints_the_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws, _ = board_project(Path(tmp), board={"triage": False})
+            ws.append_jsonl(ws.p("events.jsonl"), self.scored("T1.do", 1796000000, True, 4, 1, 1000, 200, 0.25))
+            m = metrics.compute(ws)
+            json.dumps(m)
+            out = metrics.text(m)
+            self.assertIn("Context and focus", out)
+            self.assertIn("precision 0.25, unused chars/task 800", out)
+            self.assertIn("arm context: context=on n=1", out)
+
+
 if __name__ == "__main__":
     unittest.main()

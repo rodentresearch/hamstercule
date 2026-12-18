@@ -1491,6 +1491,7 @@ def issue(ws, st, item_id, part, now, errors=()):
                     except Exception:   # a selector that fails leaves the task today's prompt
                         rec.pop("context", None)
                 arms["context"] = "context" in rec
+            rec["arms"] = dict(arms)    # the hub logs them with the hand-in's context_scored (T211)
     st["tasks"][tid] = rec
     if d["kind"] == "do":
         ws.event("task_open", task=tid, cap=rec["cap"], arms=arms)

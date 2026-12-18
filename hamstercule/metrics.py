@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import bisect
 import copy
+import datetime
 import functools
 import hashlib
 import itertools
@@ -1026,6 +1027,88 @@ def before_after(programs, by_program, runs=(), base_units=None) -> dict:
     return out
 
 
+def _week(t) -> str:
+    """The ISO week of a Unix time, '2026-W51'; 'unknown' without one."""
+    if not isinstance(t, (int, float)) or isinstance(t, bool):
+        return "unknown"
+    y, w, _ = datetime.datetime.fromtimestamp(t, datetime.timezone.utc).isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def _cf_cell(rows) -> dict:
+    """One cell of the context and focus block: n tasks, precision (items used / handed, over the tasks handed
+    any), unused chars per task (chars handed less chars of used items, mean over n) and the off-task share's
+    median (over the tasks with placed calls)."""
+    handed = sum(r["handed"] for r in rows)
+    offs = [r["off_task"] for r in rows if r["off_task"] is not None]
+    return {"n": len(rows), "handed": handed, "used": sum(r["used"] for r in rows),
+            "precision": round(sum(r["used"] for r in rows) / handed, 3) if handed else None,
+            "unused_chars_per_task": round(sum(max(0, r["chars"] - r["used_chars"]) for r in rows) / len(rows))
+            if rows else None,
+            "off_task_median": round(statistics.median(offs), 3) if offs else None,
+            "longest_off_median": statistics.median([r["longest_off"] for r in rows]) if rows else None}
+
+
+CF_NUMS = ("precision", "unused_chars_per_task", "off_task_median", "longest_off_median")
+
+
+def context_focus(ev, ended=False) -> dict:
+    """The "Context and focus" block (T211): every do task's hand-in as its node scored it (`context_scored`,
+    the latest per task and attempt), per ISO week and per A/B arm (context, skill, seed, map: the event's arms,
+    else its task's latest task_open arms before it). While the A/B window is open (not `ended`) every per-arm
+    cell's numbers are masked as AMEND-2 masks the A/B blocks; n stays."""
+    opened, rows = {}, {}
+    for e in ev:
+        if e["event"] == "task_open" and isinstance(e.get("arms"), dict):
+            opened[e.get("task")] = e["arms"]
+        elif e["event"] == "context_scored" and isinstance(e.get("task"), str):
+            arms = e.get("arms") if isinstance(e.get("arms"), dict) else opened.get(e["task"]) or {}
+            try:
+                rows[(e["task"], e.get("attempt"))] = {
+                    "week": _week(e.get("t")), "arms": arms, "handed": int(e["handed"]), "used": int(e["used"]),
+                    "chars": int(e["chars"]), "used_chars": int(e["used_chars"]),
+                    "off_task": None if e.get("off_task") is None else float(e["off_task"]),
+                    "longest_off": int(e.get("longest_off") or 0)}
+            except (KeyError, TypeError, ValueError):
+                continue
+    rows = list(rows.values())
+    weeks = {}
+    for r in rows:
+        weeks.setdefault(r["week"], []).append(r)
+    by_arm = {}
+    for a in ("context", "skill", "seed", "map"):
+        cells = {}
+        for r in rows:
+            v = r["arms"].get(a)
+            if isinstance(v, bool):
+                cells.setdefault("on" if v else "off", []).append(r)
+        if cells:
+            by_arm[a] = {v: _cf_cell(cells[v]) for v in ("on", "off") if v in cells}
+    if not ended:
+        for cells in by_arm.values():
+            for c in cells.values():
+                c.update({k: MASKED2 for k in CF_NUMS + ("handed", "used")})
+    return {"n": len(rows), "all": _cf_cell(rows), "by_week": {w: _cf_cell(weeks[w]) for w in sorted(weeks)},
+            "by_arm": by_arm, "masked": not ended}
+
+
+def context_focus_lines(cf) -> list:
+    """The 'Context and focus' lines of `text`."""
+    if not cf or not cf.get("n"):
+        return ["Context and focus: no do task scored at hand-in yet (context_scored)."]
+    f = lambda x: "n/a" if x is None else x if isinstance(x, str) else f"{x:.2f}" if isinstance(x, float) \
+        else str(x)     # noqa: E731
+    cell = lambda c: (f"precision {f(c['precision'])}, unused chars/task {f(c['unused_chars_per_task'])}, "
+                      f"off-task share median {f(c['off_task_median'])}, n={c['n']}")     # noqa: E731
+    out = ["Context and focus (each do task scored at hand-in: precision = context items used / handed):",
+           f"  all: {cell(cf['all'])}"]
+    out += [f"  week {w}: {cell(c)}" for w, c in cf["by_week"].items()]
+    for a, cells in cf["by_arm"].items():
+        out.append(f"  arm {a}: " + "; ".join(f"{a}={v} " + (f"n={c['n']} ({MASKED2})" if cf["masked"] else cell(c))
+                                             for v, c in cells.items()))
+    return out
+
+
 def compute(ws) -> dict:
     ev = [e for e in ws.read_jsonl(ws.p("events.jsonl")) if isinstance(e, dict) and isinstance(e.get("event"), str)]
     n = Counter(e["event"] for e in ev)
@@ -1153,6 +1236,7 @@ def compute(ws) -> dict:
     out["owners"] = {o: dict(c) for o, c in sorted(who.items())}
     out["agents"] = agents(ws, ev)
     out["agents"]["baseline"] = baseline(ws, out["agents"])
+    out["context_focus"] = context_focus(ev, bool(out["agents"].get("ab_window_ended")))
     out["agents"] = mask(out["agents"])     # last: baseline read the unmasked blocks; text and --json see these
     out["not_measured"] = NOT_MEASURED
     return out
@@ -1204,6 +1288,7 @@ def text(m) -> str:
                      f"{c['reverted']} reverted, {c['accepted']} accepted ({pct(c['rate'])}); quota "
                      f"{c['quota']['per_day']} a day, {c['quota']['open_at_once']} open at once")
     lines += agent_lines(m.get("agents"))
+    lines += context_focus_lines(m.get("context_focus"))
     lines.append("Not measured here:")
     lines += [f"  - {x}" for x in m["not_measured"]]
     return "\n".join(lines)
