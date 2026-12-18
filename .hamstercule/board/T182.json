@@ -1,0 +1,23 @@
+{
+ "id": "T182",
+ "title": "AGENTS.md carries a short context-management skill, switched on for half the do tasks",
+ "body": "Goal: every task agent gets a short, concrete skill section in AGENTS.md on managing its own context during the task: what to keep, what to drop, and when to write things down. It costs nothing to run and is measured with T180's census.\n\nWhy: Context Language Models (arXiv 2609.37725, UW / Meta Superintelligence Labs / MIT, Sep 2026; code at github.com/facebookresearch/context-language-models) show that models given control of their own context beat fixed harness strategies (summarise at a threshold, fold, offload), and that a plain-language skill document steers that behaviour: instructions such as \"compact only at subtask boundaries, throw out the finished subtask's material, keep a progress note\" were followed, and an evolved skill document raised held-out accuracy by up to 35.9 points at lower compute. Hamstercule's agents (claude -p, codex exec, ...) cannot edit their live context as a file, so the paper's mechanism does not carry over, but the skill document does.\n\nChange hamstercule/instructions.py (`write()`, where AGENTS.md is written) to add a `## Managing your context` section, under 1,200 characters, written for any agent program. Content to cover, in your own words:\n- Keep a running progress note in the task's workspace (what is verified, what is ruled out, what is next) and re-read it rather than scrolling back.\n- Read the seed's files and anchors first; open more only when they do not answer the question.\n- Do not paste whole files or long logs into the conversation: grep or read the lines you need, and summarise a long output to the part that matters before moving on.\n- At a subtask boundary, write down its result and drop its details.\n- Prefer `ham recall` with a precise query over reading the library index top to bottom.\nMake it switchable like the code map (an arm flag in board.issue, off for half the tasks, as T089 did for seed_off/codemap_off) so its effect can be measured; record the arm on task_open. Add tests next to the existing instructions/arm tests. Report: say which T180 baseline numbers this should move.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T180"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797552918,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/instructions.py",
+  "hamstercule/board.py",
+  "tests/test_seed.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "AGENTS.md of a task in the skill-on arm has a ## Managing your context section under 1,200 characters; one in the off arm has none",
+  "task_open records which arm the task is in"
+ ]
+}
