@@ -1,0 +1,3 @@
+PASS: old removal fails; strip_workspace succeeds without touching working file or normal index
+PASS: track_upstream lands differing workspace tree and preserves hub checkout
+PASS: board submission with differing files/check.sh completes and code lands

@@ -1,0 +1,22 @@
+Ja068eee8d464: queued, next to start
+1
+Ja4f66101ff57: queued, next to start
+Ja4f66101ff57: out.txt -> /home/ham/.cache/hamstercule/executor/ham-job-Jf63de1400ddb-nsk1m6j7/home/tmpclcudwbt/alice/sub/compute-out/Ja4f66101ff57/out.txt
+J34a0f8ca22cc: queued, next to start
+pve1-cpu (pve1): not heard from, load ?, ? GB RAM free, no GPU; slots: 0/2 used; jobs: none
+pve1-gpu (pve1): online, load 0.38671875, 16.7 GB RAM free, RTX 3080 10 GB; slots: 0/1 used; jobs: none
+pve2-cpu (pve2): not heard from, load ?, ? GB RAM free, no GPU; slots: 0/2 used; jobs: none
+pve2-gpu (pve2): not heard from, load ?, ? GB RAM free, RTX 5070 12 GB; slots: 0/1 used; jobs: none
+queued: J34a0f8ca22cc
+J34a0f8ca22cc: placed, by alice, task none, priority speculative, timeout 20s
+
+J34a0f8ca22cc: running on pve1-gpu
+test_each_job_goes_where_the_rules_say (test_compute_cluster.Placement.test_each_job_goes_where_the_rules_say) ... ok
+test_light_slots_host_exclusion_and_one_job_per_card (test_compute_cluster.Placement.test_light_slots_host_exclusion_and_one_job_per_card) ... ok
+test_a_job_runs_on_an_executor_for_a_task_its_node_holds_and_its_files_come_back (test_compute_cluster.Cluster.test_a_job_runs_on_an_executor_for_a_task_its_node_holds_and_its_files_come_back) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 1.863s
+
+OK
+PASS: no-lease root command, folder via -C, filtered upload, returned output, ownership/status, timeout, lowest priority, invalid task rejected
