@@ -1,0 +1,4 @@
+[{"title": "Replay the context selector at issue time before tuning it live",
+  "sentence": "To tune context.py's settings, run `python3 -m hamstercule.context replay` on the node's landed do-task logs with a mini workspace copied into files/in, not the live A/B.",
+  "content": "T204: library entries, notes and citation weights are cut at each task's task_open time, and picks are scored by census.used. On 17 tasks the sweep ran in seconds on one CPU job. The repo tracks compute-out/*/probe.log, so remove only your own job's compute-out/<job>/ folder, not the whole compute-out/.",
+  "pitfall": false}]

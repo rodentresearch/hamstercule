@@ -1,0 +1,7 @@
+Jobs J22d44cf75220 (sweep, --base 6000,3,0,add: replay.txt, replay.jsonl) and J49e2c5b5079f (defaults after the
+change) ran files/job.sh's replay from this worktree. The inputs, in files/in/, were deleted after the jobs (17 MB).
+Rebuild them from a node's checkout (2026-12-17 copies):
+- in/ws/.hamstercule/: config.toml, team.json, library/K*.json, messages/*.jsonl, prompts/<tid>.do.md and
+  board/<tid>.json for each log below, board/state.json = {"items": state.json's items}, events.jsonl = the
+  task_open lines of .hamstercule/events.jsonl
+- in/streams/: <node>/.ham-node/logs/T*.do.1.json on node Pommedeterre08314-dc730941 (38 logs; 17 landed)
