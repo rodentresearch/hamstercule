@@ -1,0 +1,23 @@
+{
+ "id": "T189",
+ "title": "context replay scores the selector's picks against what agents used on landed tasks, and its defaults are set from the sweep",
+ "body": "Goal: tune the context selector (hamstercule/context.py, T184) offline on landed tasks now, instead of waiting weeks for the live A/B: a `python3 -m hamstercule.context replay` that scores what the selector would have picked against what each agent actually used, and a recommended BUDGET, per-source cap and weight handling from that sweep.\n\nWhy (T184 and T183 reports): the greedy fills the whole 6,000-char budget (4.4K on T184, more than today's ~3K of per-source pushes); T180 found lessons cost ~15.6K chars per use; the citation weight is uncapped relative to relevance, so heavily adopted entries (K016, K009) get in at relevance ~0.26–0.29.\n\nBuild: for each landed do task with a log the census can read, rebuild the candidates the selector would have seen at that task's issue time (entries and notes that existed then, by time), run `select()`, and count: items picked, chars, and picked items the agent used (census context's used rule, via its per-task output). Report precision (used/picked), used-chars share, and recall against all used items, per source. Sweep BUDGET (2,000–6,000), PER_SOURCE (1–3), a score floor (0, 0.3, 0.5), and weight handling (as now; weight × relevance; weight capped at relevance). Pick the setting with the best precision at no lower recall than today and set it as the default; state n and say plainly if n is too small to choose. Keep the off arm byte-identical. Tests in tests/test_context.py for the replay on a tiny fixture.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T186"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797557512,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/context.py",
+  "tests/test_context.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "python3 -m hamstercule.context replay prints precision, used-chars share and recall per source for each setting swept",
+  "The selector's default BUDGET, PER_SOURCE, floor and weight handling are the replay's chosen setting, with n stated in the report",
+  "A task in the off arm still gets exactly the old prompt"
+ ]
+}
