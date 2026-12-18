@@ -1,0 +1,24 @@
+{
+ "id": "T181",
+ "title": "A finished do task leaves DID/WHERE/VERIFY anchors, and later tasks' seeds show them",
+ "body": "Goal: the note a finished do task leaves for later tasks on the same files becomes a short list of anchors (what was done, where, and the command that checks it) instead of free text, and later tasks' seeds carry those anchors.\n\nWhy: CoReMem (arXiv 2611.17316, Yale, Nov 2026) cut one segment at a time out of what a coding task hands the next task on the same repository and measured the next task's steps. Nearly all the value was in anchors: repository locations (file:line, a function) and executable checks (the exact test command). Reasoning text, summaries and diffs saved nothing or cost tokens. Their compact anchor memory was the only form that lowered both steps and total tokens (Mem0, ReasoningBank and full history all cost more than they saved), Claude Opus included.\n\nToday: hamstercule/prompts/board_do.md asks for an optional `## Worth knowing` section in the report, and hamstercule/seed.py `worth_knowing()` keeps only its first bullet (NOTE_CHARS=240) and `text()` shows it as \"Worth knowing: ...\" beside the files that task changed.\n\nChange:\n1. board_do.md: ask for a `## Anchors` section of at most 5 lines, each one of\n   `DID <one clause>`, `WHERE <path>:<line or line-line> <symbol>`, `VERIFY <exact command>`.\n   Keep `## Worth knowing` readable for older reports.\n2. seed.py: parse `## Anchors` (fall back to the old first bullet of `## Worth knowing` when there are none), keep at most 5 anchor lines per earlier task, and show them in `## Where to start` under the earlier task they came from. Drop a WHERE anchor whose file no longer exists at the task's base commit. Keep the seed within its current size budget.\n3. tests/test_seed.py: a report with anchors, one with only Worth knowing, one with a WHERE to a deleted file.\n\nAfter T180 lands, quote its `## Baseline` numbers for the notes part in your report and say what you expect to move. Do not change seed ranking or the A/B arms.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T180"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797552915,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/prompts/board_do.md",
+  "hamstercule/seed.py",
+  "tests/test_seed.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A report with ## Anchors lines DID/WHERE/VERIFY gives the next task on those files up to 5 of those lines in its ## Where to start",
+  "A report with only ## Worth knowing still gives its first bullet, as today",
+  "A WHERE anchor to a file deleted by the task's base commit is left out"
+ ]
+}
