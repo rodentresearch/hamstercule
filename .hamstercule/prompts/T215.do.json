@@ -1,0 +1,15 @@
+{
+ "id": "T215.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T215/report.md"
+ },
+ "ctx": {
+  "item": "T215",
+  "part": "do",
+  "kind": "do",
+  "title": "A task sent back for a merge conflict starts its next attempt from ham/main with its earlier change applied, and only resolves the conflicts",
+  "difficulty": "hard"
+ }
+}

@@ -1,0 +1,25 @@
+{
+ "id": "T215",
+ "title": "A task sent back for a merge conflict starts its next attempt from ham/main with its earlier change applied, and only resolves the conflicts",
+ "body": "Goal: when a finished do task no longer merges because ham/main moved while it worked, its next attempt starts from the current ham/main with the previous attempt's change already applied, and the agent only resolves the conflicts, instead of redoing the whole task from scratch.\n\nWhy: on this run 21 of 22 send-backs were merge conflicts (\"it no longer merges onto the integration branch, which moved while you worked: conflicts in ...\"). Each throws away a whole agent run that had passed nothing wrong, and the redo can conflict again. Research on parallel coding agents (e.g. Claim Plane, arXiv 2607.21909; Passes Alone, Fails Together, arXiv 2609.25396) points the same way: integration is where parallel agents lose work.\n\nWhere:\n- hamstercule/board.py: the conflict send-back (`merge` returns \"conflict\", ~line 2174; send-back handling ~line 2300, `item[\"conflicts\"]`). Keep the previous attempt's submitted commit (`item[\"sub\"]`) and the list of conflicting files on the item for the next attempt, marked as a rebase attempt.\n- The next attempt's worktree (node side, where a do task's worktree is prepared from its base): start from the current ham/main and apply the previous attempt's change with `git merge` / `cherry-pick` of that commit, leaving conflict markers in the conflicting files and the rest of the change applied.\n- The do-task prompt's rework part (hamstercule/prompts/board_frame.md `{{rework}}`, and the code that fills it): for a rebase attempt, say plainly: your earlier attempt's change is already in this worktree on top of the new ham/main; resolve the conflicts in <files>, keep the earlier intent, rerun the task's check, update the report, and do not redo work that is already there.\n- If the previous commit cannot be fetched or applied at all, fall back to today's behaviour (a plain rework) and say so in the task's thread.\n\nMust not change: the merge and check on the hub (the result is still merged onto ham/main and checked as today), `item[\"conflicts\"]` counting and its limit, non-conflict send-backs.\n\nTests: on a fixture repo, a task whose change conflicts with a later landing gets a rebase attempt whose worktree has the earlier change applied and conflict markers only in the conflicting file; its prompt names that file and says the change is already there; when the earlier commit is missing, the attempt is a plain rework and the thread says why.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797605670,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/board.py",
+  "hamstercule/node.py",
+  "hamstercule/prompts/board_frame.md",
+  "hamstercule/render.py",
+  "tests/test_board.py",
+  "tests/test_rebase.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "A task whose change conflicts with a later landing gets a rebase attempt whose worktree has the earlier change applied and conflict markers only in the conflicting files",
+  "The rebase attempt prompt names the conflicting files and says the earlier change is already there",
+  "When the earlier commit cannot be applied, the attempt is a plain rework and the task thread says why"
+ ]
+}
