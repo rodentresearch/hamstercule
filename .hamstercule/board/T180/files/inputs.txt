@@ -1,0 +1,7 @@
+Job J2884efe89533 (pve1-gpu) ran files/job.sh from the worktree at b1fdcfd6 plus this change. Its inputs, in files/in/,
+were deleted after the job to keep the hand-in small. Rebuild them with:
+- in/repo.bundle: git bundle create in/repo.bundle HEAD (at b1fdcfd6)
+- in/state.json: .hamstercule/board/state.json; in/events.jsonl: .hamstercule/events.jsonl (copied 2026-12-17)
+- in/prompts/: .hamstercule/prompts/<tid>.do.md for each task below
+- in/streams/: <node>/.ham-node/logs/<tid>.do.1.json on node Pommedeterre08314-dc730941, for the landed do tasks
+  T057 T060 T061 T074 T075 T077 T081 T153 (all of this node's landed do-task logs; the hub owner's logs are not here)

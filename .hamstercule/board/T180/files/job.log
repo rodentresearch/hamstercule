@@ -1,0 +1,47 @@
+J2884efe89533: queued, next to start
+J2884efe89533: placed on pve1-gpu
+...........
+11 tests in 0s on 4 workers; slowest: test_cli_is_repeatable_and_fails_on_disagreement 0s, test_bytes_at_base_count_shared_lines_once 0s, test_heredoc_edit_is_first_and_agrees_with_replay 0s, test_agy_log_first_edit_and_units 0s, test_bash_segments_by_class 0s
+OK
+J2884efe89533: running on pve1-gpu
+context census over 8 task(s)
+part            handed/known  median chars  used share  items  used items  chars/used item
+task                     8/8          3952  1.00 (8/8)     73          29             1348
+seed_files               5/8           679  1.00 (5/5)     25           9              386
+seed_notes               5/8           682  0.80 (4/5)     10           8              398
+seed_pack                0/8             -           -      0           0                -
+prompt_lessons           8/8          1904  0.12 (1/8)     27           1            15624
+prompt_other             8/8          3896           -      0           0                -
+map                      6/8          6000  1.00 (6/6)    402          20             1799
+agents_library           0/0             -           -      0           0                -
+agents_ledger            0/0             -           -      0           0                -
+agents_skills            0/0             -           -      0           0                -
+agents_other             0/0             -           -      0           0                -
+table exit 0
+json exit 0
+context census over 8 task(s)
+part            handed/known  median chars  used share  items  used items  chars/used item
+task                     8/8          3952  1.00 (8/8)     73          29             1348
+seed_files               5/8           679  1.00 (5/5)     25           9              386
+seed_notes               5/8           682  0.80 (4/5)     10           8              398
+seed_pack                0/8             -           -      0           0                -
+prompt_lessons           8/8          1904  0.12 (1/8)     27           1            15624
+prompt_other             8/8          3896           -      0           0                -
+map                      0/0             -           -      0           0                -
+agents_library           0/0             -           -      0           0                -
+agents_ledger            0/0             -           -      0           0                -
+agents_skills            0/0             -           -      0           0                -
+agents_other             0/0             -           -      0           0                -
+no-repo exit 0
+T057 c5798a09 base {'agents_ledger': (None, None, None), 'agents_library': (None, None, None), 'agents_other': (None, None, None), 'agents_skills': (None, None, None), 'map': (0, 0, None), 'prompt_lessons': (1904, 3, 0), 'prompt_other': (3620, 0, None), 'seed_files': (0, 0, None), 'seed_notes': (0, 0, None), 'seed_pack': (0, 0, None), 'task': (760, 3, 1)}
+T060 49a0e4e4 base {'agents_ledger': (None, None, None), 'agents_library': (None, None, None), 'agents_other': (None, None, None), 'agents_skills': (None, None, None), 'map': (5999, 65, 4), 'prompt_lessons': (1844, 3, 0), 'prompt_other': (3911, 0, None), 'seed_files': (0, 0, None), 'seed_notes': (0, 0, None), 'seed_pack': (0, 0, None), 'task': (4110, 14, 6)}
+T061 f4179fb4 base {'agents_ledger': (None, None, None), 'agents_library': (None, None, None), 'agents_other': (None, None, None), 'agents_skills': (None, None, None), 'map': (0, 0, None), 'prompt_lessons': (1904, 3, 0), 'prompt_other': (3922, 0, None), 'seed_files': (0, 0, None), 'seed_notes': (0, 0, None), 'seed_pack': (0, 0, None), 'task': (12534, 26, 6)}
+T074 a92090f6 base {'agents_ledger': (None, None, None), 'agents_library': (None, None, None), 'agents_other': (None, None, None), 'agents_skills': (None, None, None), 'map': (6000, 66, 2), 'prompt_lessons': (1884, 3, 0), 'prompt_other': (3891, 0, None), 'seed_files': (675, 5, 2), 'seed_notes': (762, 2, 2), 'seed_pack': (0, 0, None), 'task': (3684, 5, 2)}
+T075 45036398 base {'agents_ledger': (None, None, None), 'agents_library': (None, None, None), 'agents_other': (None, None, None), 'agents_skills': (None, None, None), 'map': (6000, 66, 3), 'prompt_lessons': (2008, 3, 0), 'prompt_other': (3891, 0, None), 'seed_files': (749, 5, 2), 'seed_notes': (669, 2, 2), 'seed_pack': (0, 0, None), 'task': (5444, 7, 4)}
+T077 a92090f6 base {'agents_ledger': (None, None, None), 'agents_library': (None, None, None), 'agents_other': (None, None, None), 'agents_skills': (None, None, None), 'map': (6000, 66, 3), 'prompt_lessons': (1894, 3, 0), 'prompt_other': (3893, 0, None), 'seed_files': (679, 5, 3), 'seed_notes': (381, 2, 2), 'seed_pack': (0, 0, None), 'task': (3795, 5, 4)}
+T081 6f24ee75 base {'agents_ledger': (None, None, None), 'agents_library': (None, None, None), 'agents_other': (None, None, None), 'agents_skills': (None, None, None), 'map': (6001, 66, 6), 'prompt_lessons': (2163, 6, 0), 'prompt_other': (3900, 0, None), 'seed_files': (668, 5, 1), 'seed_notes': (691, 2, 0), 'seed_pack': (0, 0, None), 'task': (7117, 9, 5)}
+T153 97b71aff base {'agents_ledger': (None, None, None), 'agents_library': (None, None, None), 'agents_other': (None, None, None), 'agents_skills': (None, None, None), 'map': (5987, 73, 2), 'prompt_lessons': (2023, 3, 1), 'prompt_other': (4197, 0, None), 'seed_files': (706, 5, 1), 'seed_notes': (682, 2, 2), 'seed_pack': (0, 0, None), 'task': (1660, 4, 1)}
+fatal: not a git repository (or any of the parent directories): .git
+0
+0
+J2884efe89533: .hamstercule/board/T180/files/context.jsonl -> /Users/andrew/Rodent Research/hamstercule/.ham-node/wt/T180.do/compute-out/J2884efe89533/.hamstercule/board/T180/files/context.jsonl

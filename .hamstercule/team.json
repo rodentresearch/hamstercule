@@ -162,7 +162,9 @@
     "cpus": 8,
     "gpus": []
    },
-   "load": 3.46
+   "load": 3.46,
+   "quick_releases": [],
+   "release_backoffs": 0
   },
   "CrippledJevil-fe6bf337": {
    "roles": [
