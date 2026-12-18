@@ -1,0 +1,24 @@
+{
+ "id": "T183",
+ "title": "ham recall returns at most k entries ranked by relevance plus citation weight, without superseded ones",
+ "body": "Goal: `ham recall` returns a small, bounded set of library entries ranked by relevance plus how much later work built on each one, and leaves out superseded or stale entries, so that an agent's reads stay small however large the library grows.\n\nWhy: ScaleMAS (arXiv 2610.16120, Meta FAIR / Harvard, Oct 2026) put agents on a shared store of messages that link to what they built on. Search returns at most k messages ranked by BM25 relevance (normalised to [0,1]) plus a citation weight s: each time a new message references m, s_m <- s_m + alpha*(1 - s_m), and all weights decay by gamma per step. The weight only reorders relevant results; it cannot surface an unrelated one. Most-cited messages were on the evidence chain of correct answers 85% of the time versus 29% for the least cited, removing the weight hurt every benchmark, and it kept scaling to 128 agents because reads were bounded. CoMemBench (arXiv 2609.32192) adds the warning: broader shared retrieval raised progress but let inapplicable records (a sibling's result, unverified or superseded versions) change agents' work, so filtering matters as much as ranking.\n\nToday: hamstercule/library.py has `recall(ws, query, kind, where, n=10, ...)` (bag-of-words), entries with `links`, `supersedes`, a trust tier (confirmed/provisional), and `tally(...)`. Read library.py, the recall CLI in cli.py and their tests first.\n\nChange:\n1. A citation weight per entry, computed from links and supersedes of later entries and from tasks that adopted or cited it (`adopted_by`, notes naming K###), with the ScaleMAS update and decay (choose alpha and gamma, state them, keep them as constants).\n2. recall ranks by normalised relevance + weight, returns at most n (default 5 for agents), and only entries with positive relevance.\n3. Exclude entries superseded by a newer entry unless asked (`--all`); show the newer one instead. Keep the confirmed/provisional label in the output.\n4. Tests: an often-cited entry outranks an equally relevant uncited one; an unrelated cited entry does not appear; a superseded entry is replaced by its successor.\nAfter T180 lands, quote its baseline for library use in your report.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T180"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797552920,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/library.py",
+  "hamstercule/cli.py",
+  "tests/test_recall.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "Of two equally relevant entries, the one later entries link to ranks first",
+  "An entry with no word in common with the query never appears, however often cited",
+  "A superseded entry is replaced by its successor unless --all is given"
+ ]
+}
