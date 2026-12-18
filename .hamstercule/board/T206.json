@@ -1,0 +1,28 @@
+{
+ "id": "T206",
+ "title": "A lesson is credited only when its agent used it, and every item an agent used counts as a citation",
+ "body": "Goal: a lesson is credited (helped) or blamed (hurt) for an attempt only when that attempt's agent actually used it, and every library entry, lesson or anchor an agent used counts as a citation for T183's weights. Today both signals are mostly noise.\n\nWhy:\n- `board.learned` (hamstercule/board.py ~1758) calls `library.tally(ws, item.pop(\"briefed\"), landed, ...)` on every lesson the task was shown (`rec[\"lessons\"]`, ~1486, 1672), used or not. T180's baseline: agents looked up 1 of 27 lessons shown. So nearly all helped/hurt counts, which retire lessons and feed the selector's lesson prior (context.py: 2·(helped+1)/(helped+hurt+2)), say nothing about the lesson.\n- CoReMem (arXiv 2611.17316, Nov 2026): \"provenance-gated value credit\" gives memory-value credit only to steps that used memory-supplied anchors; outcome credit alone does not tell good memory from bad.\n- ScaleMAS (arXiv 2610.16120): citation counts are a good proxy for quality only when citing is what builds on an item. T183's weights today come from explicit links, `adopted_by` and notes naming a K-id: the highest weight on the run is 0.43 (K016) and most entries are 0.\n\nChange:\n1. Node: when an attempt's agent has ended and the node hands the attempt in (or gives it back), compute which shown items the agent used from that attempt's log, with the census rule (hamstercule/census.py `prompt_parts`, `context_items`, `used(part, item, t)`; CONTEXT_DOC), and send them with the submit/release as `used: [ids]` (K### library entries and lessons, T### anchors/notes, T###/#n notes). A failure to compute sends nothing; never block a hand-in on it.\n2. Hub: keep `used` on the item with `briefed`. In `learned`, tally only `briefed ∩ used`; lessons shown but not used get their `seen` count raised and no helped/hurt. An attempt from a node that sent no `used` field (older code) is tallied as today, so a mixed fleet keeps working.\n3. Library: each used id is a citing event for `library.weights` (hamstercule/library.py ~524/554), timed at the hand-in, attributed to the task; an entry citing itself still does not count.\n4. Log one event per attempt, `context_used` {task, attempt, shown, used}, so the census and T204's replay can read it.\nTests: tests/test_board.py or tests/test_recall.py beside the existing tally/weights tests, and tests/test_census.py if the census helper changes: a lesson shown but unused is not helped when the task lands; a used one is; an attempt with no `used` field tallies as before; a used K-id raises that entry's weight.\n\nMust not change: what agents are shown, the A/B arms, the retire margin, or the census's own rule for \"used\".\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797573562,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/node.py",
+  "hamstercule/hub.py",
+  "hamstercule/board.py",
+  "hamstercule/library.py",
+  "hamstercule/census.py",
+  "tests/test_board.py",
+  "tests/test_recall.py",
+  "tests/test_census.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A lesson shown but not used is not counted as helped when the task lands",
+  "A lesson the agent used is counted as helped when the task lands",
+  "An attempt from a node that sends no used field is tallied as before",
+  "A K-id the agent used raises that entry's citation weight"
+ ]
+}

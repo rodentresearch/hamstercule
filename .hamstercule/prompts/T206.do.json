@@ -1,0 +1,15 @@
+{
+ "id": "T206.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T206/report.md"
+ },
+ "ctx": {
+  "item": "T206",
+  "part": "do",
+  "kind": "do",
+  "title": "A lesson is credited only when its agent used it, and every item an agent used counts as a citation",
+  "difficulty": "medium"
+ }
+}
