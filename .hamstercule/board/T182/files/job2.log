@@ -1,0 +1,12 @@
+J8f89f348aa60: placed on pve1-cpu
+J8f89f348aa60: running on pve1-cpu
+............................../usr/lib/python3.12/contextlib.py:475: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/ham/.cache/hamstercule/executor/ham-job-J8f89f348aa60-6oe352ux/home/tmpc5k90g2c/hub/.hamstercule/local/serving.lock' mode='w' encoding='UTF-8'>
+  @staticmethod
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+............................................
+----------------------------------------------------------------------
+Ran 119 tests in 694.572s
+
+OK
+
+[exited with code 0]
