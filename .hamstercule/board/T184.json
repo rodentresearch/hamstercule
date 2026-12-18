@@ -1,0 +1,31 @@
+{
+ "id": "T184",
+ "title": "One context selector picks, per do task, the most useful items from every team source within a fixed budget",
+ "body": "Goal: one context selector. For each do task, the hub picks the items most worth this agent's attention from every source the team writes to, within a fixed budget, instead of each source pushing its own share by its own rule. This is the run's \"recommendation algorithm\" for context: agents connected through Hamstercule lose track among all the messages they hand one another, and should receive only curated, important, useful context.\n\nToday, at issue (hamstercule/board.py, around the `rec[\"lessons\"] = library.pick(...)` and `rec[\"seed\"] = seed.choose(...)` lines) and in the prompt:\n- the task's thread notes go in verbatim by recency: hamstercule/messages.py `render()` keeps the last KEEP=30 (messages.py:15, 145);\n- lessons are picked by library.pick, and are already credited or blamed when an attempt ends (board.py, \"briefed\"; library.tally);\n- the seed (seed.choose / seed.text) carries files, defs and earlier tasks' notes (anchors after T181);\n- AGENTS.md (instructions.write) names library/INDEX.md and carries the code map.\nRead these, and T180's `## Baseline` (hamstercule/census.py `context`), T181's anchors and T183's recall weight, before starting.\n\nBuild `hamstercule/context.py`, stdlib only:\n1. Candidates: thread notes, notes on the team/owner threads that concern this task's files or words, library entries (with T183's citation weight), earlier tasks' anchors, lessons. Each candidate has a source, text, age, author kind (person / hub / agent) and the files or symbols it names.\n2. Score = relevance to the task's title, body and seed files (BM25, normalised to [0,1], as seed.py does) + citation weight (T183) + a usage prior per source from T180's census and the lessons tally + a small recency term. Drop superseded entries, notes about files deleted at the task's base commit, and other tasks' unverified results unless they name this task's files (CoMemBench, arXiv 2609.32192). A person's or the hub's notes on this task's own thread are always kept, as today.\n3. Selection: fill one character budget (a constant, e.g. 6,000, stated in the code) greedily by score per character, at most a few items per source so no single source crowds out the rest.\n4. Prompt: one `## Context picked for this task` section in place of the per-source pushes it replaces (thread notes beyond the always-kept ones, lessons, seed notes). Each item keeps its source id (T###, K###, a note) so the agent can open it in full with `ham read` / `ham task show`.\n5. A/B: an arm flag set in board.issue like T089's seed_off/codemap_off (half the do tasks get today's prompt), recorded on task_open, and reported by `ham metrics` and the census so the selector can be judged against T180's baseline.\n6. `ham recall` uses the same scorer when called from a task, so push and pull rank alike.\nTests in tests/test_context.py: the budget is never exceeded; a person's note on the task's own thread is always kept; a superseded entry never appears; an item naming one of the task's seed files outranks an equally old one that does not; the off arm's prompt is byte-for-byte today's.\n\nBackground: ScaleMAS (arXiv 2610.16120): bounded reads ranked by relevance plus citation weight let agent groups scale to 128 agents where broadcast and shared-context designs stalled. CoReMem (arXiv 2611.17316): pass on what measurably saves the next task effort. In your report, give the A/B numbers you can and say how many tasks are needed for a verdict.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T180",
+  "T181",
+  "T183"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797553250,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/context.py",
+  "hamstercule/board.py",
+  "hamstercule/messages.py",
+  "hamstercule/library.py",
+  "hamstercule/cli.py",
+  "tests/test_context.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "A do task's prompt in the selector arm has one ## Context picked for this task section within the character budget",
+  "A person's note on the task's own thread is always in the prompt",
+  "A superseded library entry is never picked",
+  "A task in the off arm gets exactly today's prompt",
+  "task_open records the selector arm and ham metrics reports it"
+ ]
+}
