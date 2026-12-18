@@ -605,6 +605,7 @@ class Broker:
     def __init__(self, ws, clock=None):
         self.ws = ws
         self.clock = clock or (lambda: int(time.time()))
+        self.started = self.clock()     # a hub that just started has heard no beat yet: silence counts from here
 
     def load(self) -> dict:
         got = self.ws.read_json(self.ws.p("local", "compute.json"), {})
@@ -638,7 +639,7 @@ class Broker:
             raise HamError(why)
         if job["host"]:                                 # it would wait for an executor that is not there
             seen = (self.load()["executors"].get(job["host"]) or {}).get("t") or 0
-            if self.clock() - seen > host_wait(self.ws):
+            if self.clock() - max(seen, self.started) > host_wait(self.ws):
                 raise HostDown(f"{job['host']} has not been heard from "
                                + (f"for {(self.clock() - seen) // 60} minutes" if seen else "yet")
                                + ": a job that names it would wait for it; send it once it is back (`ham compute "

@@ -615,6 +615,7 @@ class SharedPlacement(unittest.TestCase):
         submit = lambda **kw: broker.submit("alice", {"cmd": "true", "tar": "0" * 64, "ram_gb": 1, **kw})["id"]
         with self.assertRaisesRegex(HamError, "no executor named 'pve9-cpu'"):
             submit(heavy=True, host="pve9-cpu")
+        clock[0] += compute.HOST_WAIT + 1                              # the host wait has passed since start
         with self.assertRaisesRegex(HamError, "pve2-cpu has not been heard from yet"):
             submit(heavy=True, host="pve2-cpu")
         for name in NAMES.values():
@@ -633,6 +634,25 @@ class SharedPlacement(unittest.TestCase):
         self.assertIn("pve2-cpu, the executor it named, has not been heard from", broker.get(late)["error"])
         with self.assertRaisesRegex(HamError, "pve2-cpu has not been heard from for 5 minutes"):
             submit(heavy=True, host="pve2-cpu")
+
+    def test_a_hub_that_just_started_queues_a_pinned_job_until_the_host_wait_has_passed_since_start(self):
+        t = BoardTeam(tmpdir(self), names=("alice",))
+        self.addCleanup(t.close)
+        ws = t.hub.ws
+        ws.p("local", "cluster.toml").write_text(CLUSTER.format(**{k: k for k in NAMES}))
+        clock = [10_000]
+        broker = compute.Broker(ws, clock=lambda: clock[0])            # the hub restarted: no beat since
+        submit = lambda **kw: broker.submit("alice", {"cmd": "true", "tar": "0" * 64, "ram_gb": 1, **kw})["id"]
+        clock[0] += compute.HOST_WAIT - 1
+        job = submit(heavy=True, host="pve2-cpu")
+        self.assertEqual(broker.get(job)["state"], "queued")
+        self.assertEqual([j["id"] for j in broker.beat("pve2-cpu", {})["start"]], [job])
+        with self.assertRaisesRegex(HamError, "no executor named 'pve9-cpu'"):
+            submit(heavy=True, host="pve9-cpu")
+        fresh = compute.Broker(ws, clock=lambda: clock[0])
+        clock[0] += compute.HOST_WAIT + 1
+        with self.assertRaisesRegex(HamError, "pve2-gpu has not been heard from yet"):
+            fresh.submit("alice", {"cmd": "true", "tar": "0" * 64, "ram_gb": 1, "heavy": True, "host": "pve2-gpu"})
 
     def test_a_long_host_wait_queues_pinned_jobs_through_an_outage_and_a_silent_executor_loses_its_jobs(self):
         from hamstercule import messages
