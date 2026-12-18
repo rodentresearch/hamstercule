@@ -4864,3 +4864,4 @@
 {"t": 1797605930, "event": "seed_scored", "task": "T210", "files": ["hamstercule/census.py", "tests/test_census.py", "hamstercule/stream.py", "hamstercule/board.py", "hamstercule/node.py"], "changed": ["hamstercule/census.py", "tests/test_census.py"], "recall5": 1.0, "hit": true, "off": false}
 {"t": 1797605931, "event": "task_open", "task": "T211.do", "cap": "build", "arms": {"seed": false, "map": false, "skill": true, "context": true}}
 {"t": 1797605931, "event": "task_open", "task": "T212.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": false, "context": true}}
+{"t": 1797605960, "event": "node_stale", "node": "Pommedeterre08314-dc730941", "commit": "7e1a65719c8dc25533bdcbb4cb012494f057748b", "offer": "355bd51c76b0fe7ba8ab3a11391f90690364fa2d", "why": "running 7e1a65719c, hub runs 355bd51c76"}
