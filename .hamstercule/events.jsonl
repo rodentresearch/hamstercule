@@ -4678,3 +4678,14 @@
 {"t": 1797574398, "event": "compute_job", "job": "J6c97b9f16222", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1797574399, "event": "task_open", "task": "T197.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
 {"t": 1797574399, "event": "task_open", "task": "T205.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
+{"t": 1797574719, "event": "compute_done", "job": "J6c97b9f16222", "executor": "pve1-gpu", "exit": 0}
+{"t": 1797574719, "event": "checked", "task": "T193", "name": "tests", "ok": true, "seconds": 321.1, "batch": ["T193", "T201", "T208"]}
+{"t": 1797574719, "event": "task_completed", "task": "T193", "by": "Pommedeterre08314-dc730941", "commit": "75baa94adec2717a61853383154b55a182efa13a"}
+{"t": 1797574719, "event": "seed_scored", "task": "T193", "files": ["hamstercule/metrics.py", "hamstercule/templates/config.toml", "tests/test_metrics.py", "hamstercule/census.py", "hamstercule/cli.py"], "changed": ["hamstercule/metrics.py", "hamstercule/templates/config.toml", "hamstercule/ws.py", "tests/test_metrics.py"], "recall5": 0.75, "hit": true, "off": false}
+{"t": 1797574719, "event": "checked", "task": "T201", "name": "tests", "ok": true, "seconds": 321.1, "batch": ["T193", "T201", "T208"]}
+{"t": 1797574719, "event": "task_completed", "task": "T201", "by": "Pommedeterre08314-dc730941", "commit": "6606918d36c96ff870a393dde1a370ed7b2a9ce9"}
+{"t": 1797574719, "event": "seed_scored", "task": "T201", "files": ["hamstercule/board.py", "INFO.md", "tests/test_board_more.py", "hamstercule/discord.py", "hamstercule/node.py"], "changed": ["hamstercule/board.py", "tests/test_board_more.py"], "recall5": 1.0, "hit": true, "off": false}
+{"t": 1797574719, "event": "checked", "task": "T208", "name": "tests", "ok": true, "seconds": 321.1, "batch": ["T193", "T201", "T208"]}
+{"t": 1797574719, "event": "task_completed", "task": "T208", "by": "Pommedeterre08314-dc730941", "commit": "7e1a65719c8dc25533bdcbb4cb012494f057748b"}
+{"t": 1797574719, "event": "seed_scored", "task": "T208", "files": ["hamstercule/seed.py", "tests/test_seed.py", "hamstercule/context.py", "hamstercule/board.py", "hamstercule/stream.py"], "changed": ["hamstercule/seed.py", "tests/test_seed.py"], "recall5": 1.0, "hit": true, "off": false}
+{"t": 1797574720, "event": "task_open", "task": "T198.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
