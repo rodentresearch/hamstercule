@@ -4725,3 +4725,4 @@
 {"t": 1797604381, "event": "task_steered", "task": "T197", "by": "T209"}
 {"t": 1797604381, "event": "task_open", "task": "T209.do", "cap": "plan"}
 {"t": 1797604387, "event": "leased", "task": "T205.do", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797604388, "event": "compute_job", "job": "J3e09791b2b09", "by": "Pommedeterre08314-dc730941", "gpu": false, "heavy": false, "task": "T207.do"}
