@@ -1,0 +1,15 @@
+{
+ "id": "T184.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T184/report.md"
+ },
+ "ctx": {
+  "item": "T184",
+  "part": "do",
+  "kind": "do",
+  "title": "One context selector picks, per do task, the most useful items from every team source within a fixed budget",
+  "difficulty": "hard"
+ }
+}

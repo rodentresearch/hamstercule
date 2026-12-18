@@ -1,0 +1,29 @@
+{
+ "id": "K188",
+ "kind": "lesson",
+ "title": "ham recall's line format is pinned by test_provenance",
+ "summary": "Do not add an always-present field to the `K### [library: kind, status]` bracket of ham recall output; add only conditional ones, or test_provenance fails.",
+ "tags": [],
+ "links": [
+  "T183.do"
+ ],
+ "by": "Pommedeterre08314-dc730941",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1797554723,
+ "status": "open",
+ "chars": 271,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-dc730941",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "claude",
+  "family": "claude",
+  "task": "T183.do",
+  "commit": "e29c0ea0dfaa97046e83f5d4a7c9aa659207417d"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
