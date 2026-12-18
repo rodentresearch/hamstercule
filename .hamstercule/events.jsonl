@@ -4414,3 +4414,5 @@
 {"t": 1797570619, "event": "task_open", "task": "T193.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
 {"t": 1797570620, "event": "leased", "task": "T192.do", "node": "Pommedeterre08314-dc730941"}
 {"t": 1797570620, "event": "leased", "task": "T193.do", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797570624, "event": "task_posted", "task": "T194", "by": "Pommedeterre08314-dc730941", "approved": true}
+{"t": 1797570624, "event": "task_open", "task": "T194.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}

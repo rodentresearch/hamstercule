@@ -1,0 +1,15 @@
+{
+ "id": "T194.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T194/report.md"
+ },
+ "ctx": {
+  "item": "T194",
+  "part": "do",
+  "kind": "do",
+  "title": "Each task attempt's log folder keeps the AGENTS.md and prompt its agent was handed",
+  "difficulty": "easy"
+ }
+}
