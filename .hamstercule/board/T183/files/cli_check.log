@@ -1,0 +1,84 @@
+J1b259b742584: queued, next to start
+J1b259b742584: placed on pve1-cpu
+== ham recall gear ratio
+<shared-entry id="K002" from="sam, origin not recorded" trust="provisional">
+K002 [library: finding, open, replaces K001] revised drive numbers
+    corrected
+</shared-entry>
+<shared-entry id="K003" from="sam, origin not recorded" trust="provisional">
+K003 [library: note, open] gear note 0
+    gear
+    at 0: gear
+</shared-entry>
+<shared-entry id="K004" from="sam, origin not recorded" trust="provisional">
+K004 [library: note, open] gear note 1
+    gear
+    at 0: gear
+</shared-entry>
+<shared-entry id="K005" from="sam, origin not recorded" trust="provisional">
+K005 [library: note, open] gear note 2
+    gear
+    at 0: gear
+</shared-entry>
+<shared-entry id="K006" from="sam, origin not recorded" trust="provisional">
+K006 [library: note, open] gear note 3
+    gear
+    at 0: gear
+</shared-entry>
+Library entries are what members shared, unverified, fenced with who shared them and how far they are trusted (confirmed: a person checked it; provisional: a claim to check); ledger entries passed verification.
+== ham recall --all gear ratio
+<shared-entry id="K001" from="sam, origin not recorded" trust="provisional">
+K001 [library: finding, superseded, superseded by K002] gear ratio estimate
+    gear ratio
+    at 0: the gear ratio is 3.1
+</shared-entry>
+<shared-entry id="K003" from="sam, origin not recorded" trust="provisional">
+K003 [library: note, open] gear note 0
+    gear
+    at 0: gear
+</shared-entry>
+<shared-entry id="K004" from="sam, origin not recorded" trust="provisional">
+K004 [library: note, open] gear note 1
+    gear
+    at 0: gear
+</shared-entry>
+<shared-entry id="K005" from="sam, origin not recorded" trust="provisional">
+K005 [library: note, open] gear note 2
+    gear
+    at 0: gear
+</shared-entry>
+<shared-entry id="K006" from="sam, origin not recorded" trust="provisional">
+K006 [library: note, open] gear note 3
+    gear
+    at 0: gear
+</shared-entry>
+Library entries are what members shared, unverified, fenced with who shared them and how far they are trusted (confirmed: a person checked it; provisional: a claim to check); ledger entries passed verification.
+== ham recall gear
+<shared-entry id="K003" from="sam, origin not recorded" trust="provisional">
+K003 [library: note, open] gear note 0
+    gear
+    at 0: gear
+</shared-entry>
+<shared-entry id="K004" from="sam, origin not recorded" trust="provisional">
+K004 [library: note, open] gear note 1
+    gear
+    at 0: gear
+</shared-entry>
+<shared-entry id="K005" from="sam, origin not recorded" trust="provisional">
+K005 [library: note, open] gear note 2
+    gear
+    at 0: gear
+</shared-entry>
+<shared-entry id="K006" from="sam, origin not recorded" trust="provisional">
+K006 [library: note, open] gear note 3
+    gear
+    at 0: gear
+</shared-entry>
+<shared-entry id="K007" from="sam, origin not recorded" trust="provisional">
+K007 [library: note, open] gear note 4
+    gear
+    at 0: gear
+</shared-entry>
+Library entries are what members shared, unverified, fenced with who shared them and how far they are trusted (confirmed: a person checked it; provisional: a claim to check); ledger entries passed verification.
+== ham recall gear -n 2 --json
+[{"id": "K003", "where": "library", "kind": "note", "title": "gear note 0", "summary": "gear", "status": "open", "from": "sam, origin not recorded", "trust": "provisional", "score": 1.0, "relevance": 1.0, "weight": 0.0, "excerpts": [{"at": 0, "text": "gear"}]}, {"id": "K004", "where": "library", "kind": "note", "title": "gear note 1", "summary": "gear", "status": "open", "from": "sam, origin not recorded", "trust": "provisional", "score": 1.0, "relevance": 1.0, "weight": 0.0, "excerpts": [{"at": 0, "text": "gear"}]}]
