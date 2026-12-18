@@ -1,0 +1,15 @@
+{
+ "id": "T195.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T195/report.md"
+ },
+ "ctx": {
+  "item": "T195",
+  "part": "do",
+  "kind": "do",
+  "title": "A node refills a freed slot as soon as an agent finishes, not up to 2 s later",
+  "difficulty": "medium"
+ }
+}

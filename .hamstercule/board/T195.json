@@ -1,0 +1,20 @@
+{
+ "id": "T195",
+ "title": "A node refills a freed slot as soon as an agent finishes, not up to 2 s later",
+ "body": "Goal: a node with a full pool starts the next task as soon as one of its agents finishes, not up to ~2 s later.\n\nWhy (T185 report, Worth knowing): \"the serve loop rechecks a full pool only every 2 s (`stop.wait(2)`), so a freed slot is refilled about 2.1–2.3 s later\". It is hamstercule/node.py:1425: `stop.wait(2 if len(busy) >= parallel else 0.3)`. Agents are expensive and tasks queue; idle slots waste the member's time.\n\nChange: wake the serve loop when a worker thread finishes (an Event set by the work thread on its way out, waited on together with stop, e.g. a shared Condition or an Event cleared each loop), keeping the 2 s wait as the upper bound for other projects freeing slots (the comment's case). Keep T185's lock order: every user of the file lock takes `self.mu` first; do not take a lock inside a wait. Measure refill delay before and after with T185's probe (`.hamstercule/board/T185/files/probe.py` on ham/state) and give both in the report. tests/test_board.py: a freed slot is refilled within 0.5 s while the other agent still works.\n\nReposts T190, which failed only because the node hit its usage limit; nothing in its text was at fault.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797570629,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/node.py",
+  "tests/test_board.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A freed slot is refilled within 0.5 s while the other agent still works",
+  "The serve loop still wakes at most every 2 s when nothing finishes"
+ ]
+}
