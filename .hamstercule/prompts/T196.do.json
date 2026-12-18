@@ -1,0 +1,15 @@
+{
+ "id": "T196.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T196/report.md"
+ },
+ "ctx": {
+  "item": "T196",
+  "part": "do",
+  "kind": "do",
+  "title": "On Hamstercule's own run, every do task is split into the seed, map, skill and context A/B arms, loop or no loop",
+  "difficulty": "easy"
+ }
+}

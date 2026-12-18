@@ -1,0 +1,20 @@
+{
+ "id": "T196",
+ "title": "On Hamstercule's own run, every do task is split into the seed, map, skill and context A/B arms, loop or no loop",
+ "body": "Goal: on Hamstercule's own run, every do task the board issues is split into the seed, map, skill and context A/B arms, whether or not an R&D loop is running, so that every landed do task adds a unit to all four experiments.\n\nWhy: `board._ab_on` (hamstercule/board.py:1396) turns a split whose key is unset in config.toml on by itself only while `loop.live(st)` is true. R&D loop 4 is done, so nothing has been split since it ended. T192-T195 were issued with `arms: {seed: true, map: true, skill: true}` and no `context` key at all: the T184 selector is used on no task, and the T182 skill and the seed/map splits get no off-arm units. The owner wants the A/B data to keep building from ordinary board tasks.\n\nChange:\n1. `_ab_on(ws, st, key)`: an unset key is on when the workspace is Hamstercule itself (all of `selfupdate.MARKERS` exist under `ws.root`), with no condition on the loop. Keep the rest exactly as it is: a key set true in config.toml is on anywhere; a key set false (`ws.explicit_key`) is off; a project that is not Hamstercule sees no change. The `st` argument may stay for callers.\n2. Update the docstring and the comment at the context selector in `issue()` (board.py ~1478: \"by default only on Hamstercule's own R&D loop\") to say the new rule.\n3. tests/test_seed.py `test_ab_on_by_itself_only_on_hamsterculess_own_live_loop_and_an_explicit_false_wins`: rename it to say what it now checks, and change the two asserts that expect False with no live loop (`{}` and `{\"loop\": {\"phase\": \"done\"}}`) to expect True on the Hamstercule tree. Keep the asserts for a non-Hamstercule tree (False) and for an explicit false (False). Add one end-to-end check (in ABSplit, as its other tests do) that a do task issued on a Hamstercule tree with no loop in state records all four arm keys, seed, map, skill and context, in `task_open`, and that T008 (bit 3 set) gets no context section.\n\nMust not change: the bit layout of the splits (bit 0 seed, 1 map, 2 skill, 3 context), what any arm hands an agent, `[board] context`, the off arm's byte-identical prompt, or any project other than Hamstercule.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797571331,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/board.py",
+  "tests/test_seed.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "With no R&D loop in state, a do task issued on the Hamstercule tree records seed, map, skill and context in its task_open arms",
+  "A project that is not Hamstercule, or a key set false in config.toml, still gets no split"
+ ]
+}
