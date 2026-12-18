@@ -4451,3 +4451,4 @@
 {"t": 1797571331, "event": "task_posted", "task": "T196", "by": "Pommedeterre08314-dc730941", "approved": true}
 {"t": 1797571332, "event": "task_open", "task": "T196.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
 {"t": 1797571332, "event": "leased", "task": "T196.do", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797571377, "event": "compute_job", "job": "J614dead0079a", "by": "Pommedeterre08314-dc730941", "gpu": false, "heavy": false, "task": "T196.do"}
