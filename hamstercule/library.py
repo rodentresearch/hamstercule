@@ -32,6 +32,7 @@ import math
 import os
 import re
 import tempfile
+import time
 from collections import Counter
 
 from .engine import next_id
@@ -213,7 +214,7 @@ def mark(ws, entry_id, status, **more):
         raise HamError(f"{', '.join(sorted(set(more) & set(PROVENANCE)))}: only `share` and `confirm` write these")
     e = get(ws, entry_id)
     if status == "adopted":
-        e.setdefault("adopted_by", []).append(dict(more))
+        e.setdefault("adopted_by", []).append({"t": int(time.time()), **more})   # when, for citation weights
         if e["status"] == "open":
             e["status"] = "adopted"
         e.update(more)                      # the latest, where older readers look for it

@@ -52,6 +52,22 @@ class Recall(unittest.TestCase):
         library.mark(self.ws, a, "adopted", task="T004")             # a task that took it up cites it too
         self.assertGreater(library.weights(self.ws)[a], library.ALPHA * library.GAMMA)
 
+    def test_an_adoption_is_dated_when_it_happened_and_an_old_one_at_its_entry(self):
+        a = self.share("first", now=1)
+        b = self.share("second", now=2)
+        self.share("cites b", now=3, links=[b])
+        library.mark(self.ws, a, "adopted", task="T004")
+        (rec,) = library.get(self.ws, a)["adopted_by"]
+        self.assertIsInstance(rec["t"], int)
+        self.assertGreater(rec["t"], 3)
+        self.assertEqual(library.get(self.ws, a)["t"], 1)          # the entry's own time is untouched
+        late = library.weights(self.ws)[a]
+        self.assertAlmostEqual(late, library.ALPHA)                 # adopted after the link to b: no decay yet
+        e = library.get(self.ws, a)
+        e["adopted_by"] = [{"task": "T004"}]                        # a record written before adoptions had a time
+        self.ws.write_json(library.path(self.ws, a), e)
+        self.assertAlmostEqual(library.weights(self.ws)[a], library.ALPHA * library.GAMMA)   # timed at the entry's t
+
     def test_superseded_entry_is_replaced_by_its_successor_unless_all(self):
         old = self.share("gear ratio estimate", "the gear ratio is 3.1", now=1)
         new = self.share("revised drive numbers", "corrected after the bench run", now=2, supersedes=[old])

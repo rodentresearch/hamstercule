@@ -732,7 +732,9 @@ class Memory(unittest.TestCase):
         library.mark(self.ws, e["id"], "adopted", task="T004")
         library.mark(self.ws, e["id"], "adopted", direction="D7")       # a round's planner takes it up too
         got = library.get(self.ws, e["id"])
-        self.assertEqual((got["status"], got["adopted_by"]), ("adopted", [{"task": "T004"}, {"direction": "D7"}]))
+        self.assertEqual((got["status"], [{k: v for k, v in a.items() if k != "t"} for a in got["adopted_by"]]),
+                         ("adopted", [{"task": "T004"}, {"direction": "D7"}]))
+        self.assertTrue(all(isinstance(a["t"], int) for a in got["adopted_by"]))
         library.mark(self.ws, e["id"], "resolved", why="E3")
         library.mark(self.ws, e["id"], "adopted", task="T009")
         self.assertEqual(library.get(self.ws, e["id"])["status"], "resolved")   # adopting again reopens nothing
