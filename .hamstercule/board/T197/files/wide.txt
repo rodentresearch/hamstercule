@@ -1,0 +1,1 @@
+ham compute run -- python3 -m unittest tests.test_recall tests.test_agents tests.test_provenance tests.test_handoffs tests.test_context tests.test_board (job J99e94819dfae): Ran 144 tests in 151.307s, OK
