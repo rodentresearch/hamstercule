@@ -1,0 +1,4 @@
+390 tests in 315s on 8 workers (test_node test_metrics test_board test_board_more test_progress test_fix_a test_fix_b test_fix_d test_team test_rounds test_handoffs test_agents test_stream)
+OK
+
+unittest -v tests.test_node: Ran 6 tests in 7.478s OK
