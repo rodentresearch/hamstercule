@@ -393,6 +393,39 @@ class Arms(unittest.TestCase):
         self.assertEqual(mb["verdict"], {"seed": "success", "map": "not shown"})
         self.assertNotIn("masked", a["ab"]["claude"]["v2"])         # a deep copy: the input is untouched
 
+    def test_skill_and_context_arms_beside_seed_and_map(self):
+        # T193: four runs from before the skill and context arms (no such keys), four from after.
+        cells = [{"seed": c.startswith("seed_on"), "map": "map_on" in c} for c in metrics.CELLS]
+        ev = []
+        for k in range(8):
+            arms = dict(cells[k % 4], **({"skill": k % 2 == 0, "context": k == 4} if k >= 4 else {}))
+            ev += self.run_(k + 1, f"T{300 + k}", arms=arms)
+        a = metrics.agents(self.ws, ev)
+        old = {r["item"]: r["arms"] for r in a["runs"]}["T300"]
+        self.assertEqual(old, {"seed": "on", "map": "on"})       # not in the skill or context experiment
+        b = a["ab"]["claude"]["v2"]
+        # The old runs still count in the seed and map comparisons.
+        self.assertEqual((b["summary"]["n"], b["excluded"]["arms unknown"]), (8, 0))
+        self.assertEqual(b["guardrail"]["seed"]["on"]["n"] + b["guardrail"]["seed"]["off"]["n"], 8)
+        self.assertEqual(b["srm"]["units"], {c: 2 for c in metrics.CELLS})
+        # T304: seed on, map on, skill on, context on; T305: seed on, map off, skill off, context off ...
+        n = {k: c["n"] for k, c in b["cells"].items()}
+        self.assertEqual(n, {**{c: 2 for c in metrics.CELLS}, "unknown": 0,
+                             "skill_on": 2, "skill_off": 2, "context_on": 1, "context_off": 3})
+        self.assertEqual(set(b["effects"]), set(metrics.ARMS))
+        self.assertEqual(b["guardrail"]["skill"]["on"]["n"] + b["guardrail"]["skill"]["off"]["n"], 4)
+        self.assertEqual(b["verdict"]["skill"], "not pre-registered")
+        # A run with skill on and context off lands in skill_on and context_off.
+        one = metrics.ab_block([r for r in a["runs"] if r["item"] == "T306"])
+        self.assertEqual({k for k, c in one["cells"].items() if c["n"]},
+                         {"seed_off/map_on", "skill_on", "context_off"})
+        out = "\n".join(metrics.agent_lines(a))
+        for f in ("skill", "context"):
+            self.assertIn(f"{f} guardrail:", out)
+            self.assertIn(f"{f} verdict (first edit):", out)
+        # Without either arm in the data, the block is the seed x map 2x2 it always was.
+        self.assertEqual(set(metrics.ab_block([r for r in a["runs"] if r["item"] < "T304"])["effects"]), {"seed", "map"})
+
     def test_sensitivity_split_by_period_beside_each_block(self):
         # (a) The period of a run comes from its item's first leased t, split at T119's landing (AMEND sensitivity).
         T = metrics.AMEND_SPLIT_T

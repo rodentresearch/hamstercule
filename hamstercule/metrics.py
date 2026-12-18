@@ -115,7 +115,7 @@ def agents(ws, ev) -> dict:
                         + bisect.bisect_left(sent_back.get(f"{item}.do", ()), first[run]))
         r["kind"], r["seq"] = task_kind(ws, r["task"]), best[run][1]["seq"]
         if r["kind"] == "do":
-            r["arms"] = arms_of(opened, scored, r["task"], first[run])
+            r["arms"] = arms_of(opened, scored, r["task"], first[run], ARMS)
         r["outcome"], r["settled_at"] = "not_handed_in", None
         j = after(handed.get((r["task"], r["node"])), last[run])
         if j is not None and ev[j]["event"] == "submitted":
@@ -176,7 +176,7 @@ def agents(ws, ev) -> dict:
         if (wend is not None and i > wend) or item in dropped:
             continue
         arms = e.get("arms")
-        if isinstance(arms, dict) and all(isinstance(arms.get(a), bool) for a in ARMS):
+        if isinstance(arms, dict) and all(isinstance(arms.get(a), bool) for a in CORE_ARMS):
             opened_items[item] = f"seed_{'on' if arms['seed'] else 'off'}/map_{'on' if arms['map'] else 'off'}"
     opened_counts = {c: sum(1 for cell in opened_items.values() if cell == c) for c in CELLS}
 
@@ -232,7 +232,13 @@ def agents(ws, ev) -> dict:
             "legacy": {"tasks": len(legacy), "calls": sum(legacy.values())}}
 
 
-ARMS = ("seed", "map")
+# The A/B arms of a `do` task (board.issue's task_open `arms`): the seed and the code map are the pre-registered
+# 2x2 (CELLS, the count rule, SRM); the context skill (T182) and the context selector (T184) are each reported as
+# their own on/off comparison beside them, never crossed into 16 cells. A task_open without an arm's key was not in
+# that arm's experiment: its runs count for the arms they do have.
+CORE_ARMS = ("seed", "map")
+ARMS = CORE_ARMS + ("skill", "context")
+ARM_BITS = {"seed": 0, "map": 1, "skill": 2, "context": 3}     # board.issue: the task-number bit that turns it off
 CELLS = tuple(f"seed_{s}/map_{m}" for s in ("on", "off") for m in ("on", "off"))
 MIN_SIDE = 5            # units on each side of a factor before its main effect is given
 DIFFICULTIES = ("easy", "medium", "hard")
@@ -454,17 +460,18 @@ def sensitivity(us, prereg=True, window_ended=False) -> dict:
             "effects": b["effects"], "verdict": b["verdict"]}
 
 
-def arms_of(opened, scored, task, upto) -> dict:
-    """Which A/B arm a `do` run was in, for the seed and the code map: from the `arms` of the latest `task_open` or
+def arms_of(opened, scored, task, upto, arms=CORE_ARMS) -> dict:
+    """Which A/B arm a `do` run was in, for each of `arms` (the seed and map by default; agents() asks for all ARMS,
+    the skill or context arm left out where its event does not name it: that run was not in that experiment): from the `arms` of the latest `task_open` or
     `leased` event of its task at or before the run started (`opened`: task -> [(index, arms)]), else (seed only)
     from its item's `seed_scored.off` (`scored`: item -> off), else unknown. Never from the task number: the
     switches can change between loops, and parity would confound the two arms."""
     item = str(task).split(".")[0]
-    out = {a: "unknown" for a in ARMS}
+    out = {a: "unknown" for a in CORE_ARMS}
     seen = sorted(opened.get(task, []) + (opened.get(item, []) if item != task else []))
     k = bisect.bisect_right([i for i, _ in seen], upto)
     if k and isinstance(seen[k - 1][1], dict):
-        for a in ARMS:
+        for a in arms:
             if isinstance(seen[k - 1][1].get(a), bool):
                 out[a] = "on" if seen[k - 1][1][a] else "off"
     if out["seed"] == "unknown" and item in scored:
@@ -490,7 +497,7 @@ def units(runs, program, v, need_arms=True) -> tuple[list, Counter]:
             excl["after window"] += 1
         elif not r.get("started"):
             excl["never started"] += 1
-        elif need_arms and any((r.get("arms") or {}).get(a, "unknown") == "unknown" for a in ARMS):
+        elif need_arms and any((r.get("arms") or {}).get(a, "unknown") == "unknown" for a in CORE_ARMS):
             excl["arms unknown"] += 1
         elif r.get("attempt", 1) > 1:
             excl["attempt > 1"] += 1
@@ -679,7 +686,7 @@ def srm_p(counts) -> float | None:
 
 def _cell_of(r) -> str:
     arms = r.get("arms") or {}
-    return ("unknown" if any(arms.get(a) not in ("on", "off") for a in ARMS)
+    return ("unknown" if any(arms.get(a) not in ("on", "off") for a in CORE_ARMS)
             else f"seed_{arms['seed']}/map_{arms['map']}")
 
 
@@ -705,15 +712,22 @@ def _verdict(e, guardrail_ok: bool, srm_flag: bool, prereg: bool) -> str:
 
 
 def ab_block(us, strata_of=None, opened=None, not_settled=None, prereg=True, window_ended=False) -> dict:
-    """The seed x code-map 2x2 over first settled attempts: the four cells (and unknown), each factor's
+    """The seed x code-map 2x2 over first settled attempts: the four cells (and unknown), plus an on and an off cell
+    for the skill and the context arm where some unit was in their experiment (never crossed with the 2x2), each factor's
     stratified main effect across METRICS when each side has at least MIN_SIDE units in two-sided strata,
     and trust checks (SRM, difficulty balance, unit summary, sent-back guardrail, status and verdict).
     Final (AMEND final_at) by count, or at the end of the A/B window (`window_ended`); `final_by` says which,
     count first when both hold, None while interim."""
     strata_of = strata_of or (lambda r: r.get("difficulty", "unlabelled"))
+    arm = lambda r, f: (r.get("arms") or {}).get(f, "unknown")
+    # The seed and the map always; the skill and the context selector where some unit was in their experiment.
+    arms = [f for f in ARMS if f in CORE_ARMS or any(arm(r, f) in ("on", "off") for r in us)]
+    groups = [(key, lambda r, key=key: key == _cell_of(r)) for key in CELLS + ("unknown",)]
+    groups += [(f"{f}_{s}", lambda r, f=f, s=s: arm(r, f) == s) for f in arms if f not in CORE_ARMS
+               for s in ("on", "off")]
     cells = {}
-    for key in CELLS + ("unknown",):
-        mine = [r for r in us if key == _cell_of(r)]
+    for key, inside in groups:
+        mine = [r for r in us if inside(r)]
         landed = sum(r["outcome"] == "landed" for r in mine)
         back = sum(r["outcome"] == "sent_back" for r in mine)
         before = [r["before_edit"]["read"] for r in mine if r["before_edit"]]
@@ -723,11 +737,11 @@ def ab_block(us, strata_of=None, opened=None, not_settled=None, prereg=True, win
                       "elapsed_ms": spread(r["elapsed_ms"] for r in mine if r["elapsed_ms"] is not None),
                       "landed": landed, "sent_back": back, "rework_rate": rate(back, landed + back)}
     effects = {}
-    for f in ARMS:
+    for f in arms:
         effects[f] = {}
         for m in METRICS:
-            pts = [(v, r["arms"][f] == "on", strata_of(r)) for r in us
-                   if r["arms"][f] in ("on", "off") and (v := value(r, m)) is not None]
+            pts = [(v, arm(r, f) == "on", strata_of(r)) for r in us
+                   if arm(r, f) in ("on", "off") and (v := value(r, m)) is not None]
             ys = [p[0] for p in pts]
             ons = [p[1] for p in pts]
             ss = [p[2] for p in pts]
@@ -774,7 +788,7 @@ def ab_block(us, strata_of=None, opened=None, not_settled=None, prereg=True, win
         "rework_rate": rate(back, len(us)),
     }
     guardrail = {}
-    for f in ARMS:
+    for f in arms:
         on_u = [r for r in us if (r.get("arms") or {}).get(f) == "on"]
         off_u = [r for r in us if (r.get("arms") or {}).get(f) == "off"]
         sb_on = sum(r["outcome"] == "sent_back" for r in on_u)
@@ -786,7 +800,9 @@ def ab_block(us, strata_of=None, opened=None, not_settled=None, prereg=True, win
         }
     final_by = "count" if by_count(us) else "window end" if window_ended else None
     status = "final" if final_by else "interim"
-    verdict = {f: _verdict(effects[f]["first_edit_ms"], guardrail[f]["ok"], srm_flag, prereg) for f in ARMS}
+    # PREREG covers the seed x map 2x2 only: the skill and context arms are never pre-registered.
+    verdict = {f: _verdict(effects[f]["first_edit_ms"], guardrail[f]["ok"], srm_flag, prereg and f in CORE_ARMS)
+               for f in arms}
     return {
         "cells": cells, "effects": effects, "srm": srm, "balance": balance,
         "summary": summary, "guardrail": guardrail, "status": status, "final_by": final_by, "verdict": verdict,
@@ -920,12 +936,12 @@ def historical(live, base) -> dict:
 
 def aa(base) -> dict:
     """The A/A check: baseline units with a first edit, given the arms board.issue would give their task number
-    (bit 0 set: seed off; bit 1 set: map off), and each factor's effect on log first edit within difficulty
+    (bit 0 set: seed off; bit 1 map; bit 2 skill; bit 3 context: ARM_BITS), and each factor's effect on log first edit within difficulty
     strata. No treatment ran, so an interval that excludes 1 says the bits track task size."""
     us = [r for r in base if value(r, "first_edit_ms") is not None]
     num = lambda r: int(re.sub(r"\D", "", r["item"]) or 0)
     out = {"label": AA, "n": len(us)}
-    for f, bit in (("seed", 0), ("map", 1)):
+    for f, bit in ARM_BITS.items():
         e = effect([value(r, "first_edit_ms") for r in us], [not ((num(r) >> bit) & 1) for r in us],
                    [r["difficulty"] for r in us])
         e["excludes_1"] = bool(e["ci"]) and (e["ci"][0] > 1 or e["ci"][1] < 1)
@@ -1225,7 +1241,7 @@ def agent_lines(a) -> list:
                + ", ".join(f"{k} {c['n']}" for k, c in b["cells"].items())]
         excl = b.get("excluded") or {}
         out.append("    excluded: " + ", ".join(f"{k} {excl.get(k, 0)}" for k in EXCLUDE_REASONS))
-        out += [effect_line(f, m, b["effects"][f][m]) for f in ARMS for m in METRICS]
+        out += [effect_line(f, m, b["effects"][f][m]) for f in b["effects"] for m in METRICS]
         s = b["summary"]
         be = s["before_edit"]
         if b.get("label") == "exploratory":
@@ -1253,7 +1269,7 @@ def agent_lines(a) -> list:
                    f"{flag}")
         bal = b["balance"]
         out.append("    by difficulty: " + ", ".join(f"{d} {slash(bal[d])}" for d in DIFFICULTIES + ("unlabelled",)))
-        for f in ARMS:
+        for f in b["guardrail"]:
             g = b["guardrail"][f]
             on_g, off_g = g["on"], g["off"]
             out.append(f"    {f} guardrail: sent back on {on_g['sent_back']} of {on_g['n']} ({pct(on_g['rate'])}), "
@@ -1265,8 +1281,8 @@ def agent_lines(a) -> list:
             n = sens["periods"]
             out.append(f"    sensitivity (AMEND {AMEND_DIGEST}), strata period x difficulty "
                        f"(before n={n.get('before', 0)}, after n={n.get('after', 0)}, unknown n={n.get('unknown', 0)}):")
-            out += ["  " + effect_line(f, m, sens["effects"][f][m]) for f in ARMS for m in METRICS]
-            out += [f"      {f} verdict (first edit): {sens['verdict'][f]}" for f in ARMS]
+            out += ["  " + effect_line(f, m, sens["effects"][f][m]) for f in sens["effects"] for m in METRICS]
+            out += [f"      {f} verdict (first edit): {sens['verdict'][f]}" for f in sens["verdict"]]
         return out
 
     lines = ["Agents (per run, measured on the node):"]
@@ -1342,7 +1358,7 @@ def baseline_lines(a) -> list:
         if not x["n"]:
             return [f"    {prog} {x['label']}: no baseline first edits"]
         out = []
-        for f in ARMS:
+        for f in [f for f in ARMS if f in x]:
             e = x[f]
             if e.get("ratio") is None or not e.get("ci"):
                 r = "n/a" if e.get("ratio") is None else f"{e['ratio']:.2f}"

@@ -185,6 +185,11 @@ verifier_minutes = 20
 # codemap_ab = false           # true: do tasks whose number has bit 1 set (T002, T003, T006 ...) get no code map.
 #                              # Left unset, both splits switch on by themselves only on Hamstercule's own live
 #                              # R&D loop; each do task's task_open event records its arms for `ham metrics`
+# context_skill = true         # a "Managing your context" section in each do task's AGENTS.md; false turns it off
+# context_skill_ab = false     # true: do tasks whose number has bit 2 set get no context section (arm `skill`)
+# context = false              # true: the context selector picks each do task's prompt context (context.py)
+# context_ab = false           # true: the selector runs on do tasks whose number has bit 3 clear (arm `context`).
+#                              # Left unset, these two splits also switch on only on Hamstercule's own R&D loop
 # [board.checks]
 # tests = "python3 -m pytest -q"
 # train = { cmd = "python3 train.py --smoke", compute = "gpu", vram_gb = 6, timeout = 600 }   # on the cluster
