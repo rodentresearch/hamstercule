@@ -42,8 +42,8 @@ with as many jobs at once as cluster.toml gives the executor `slots` (cores/4, a
 So the hub decides which machine a job goes to and when, and the machine never runs more at once than it should, whatever else was put in
 its queue by hand.
 
-An executor whose work folder's filesystem has less than MIN_FREE_GB free (its `min_free_gb` in cluster.toml), or
-is its `full_pct` (FULL_PCT%) full, or that has just failed to write there (ENOSPC), gets no new job until its beat says it has
+An executor whose work folder's filesystem, or the one its container runtime keeps images on (when another), has
+less than MIN_FREE_GB free (its `min_free_gb` in cluster.toml), or is its `full_pct` (FULL_PCT%) full, or that has just failed to write there (ENOSPC), gets no new job until its beat says it has
 space again (`low_disk`); its jobs wait in the queue or go elsewhere. A job that finds no space on its executor
 before it starts goes back to the queue (`Broker.finish`), up to REQUEUE_MAX times, rather than failing.
 
@@ -309,17 +309,29 @@ def container(ws, names) -> dict:
 
 
 def low_disk(beat, ex=None) -> str:
-    """Why an executor's beat says its work disk is too full for a new job, or "": less than its `min_free_gb`
-    free, its `full_pct` (FULL_PCT) full, or a job that found no space there just now (`nospace`). A beat without a disk report
-    (an executor on older code) is taken as having space."""
-    d = (beat or {}).get("disk")
-    if not isinstance(d, dict):
-        return ""
-    where = f" at {d['path']}" if d.get("path") else ""
-    if d.get("nospace"):
-        return f"a job found no space left on the device{where} just now"
-    free, pct = d.get("free_gb"), d.get("used_pct")
+    """Why an executor's beat says its work disk, or the disk its container runtime keeps images on
+    (`image_disk`, reported only when another filesystem), is too full for a new job, or "": less than its
+    `min_free_gb` free, its `full_pct` (FULL_PCT) full, or a job that found no space on the work disk just now
+    (`nospace`). A beat without a disk report (an executor on older code) is taken as having space."""
+    beat = beat or {}
     least, most = (ex or {}).get("min_free_gb", MIN_FREE_GB), (ex or {}).get("full_pct", FULL_PCT)
+    d = beat.get("disk")
+    if isinstance(d, dict):
+        if d.get("nospace"):
+            return "a job found no space left on the device" + (f" at {d['path']}" if d.get("path") else "") \
+                   + " just now"
+        why = _too_full(d, least, most)
+        if why:
+            return why
+    d = beat.get("image_disk")
+    why = _too_full(d, least, most) if isinstance(d, dict) else ""
+    return f"image storage: {why}" if why else ""
+
+
+def _too_full(d, least, most) -> str:
+    """Why one reported disk (disk_here) is too full by these thresholds, or ""."""
+    where = f" at {d['path']}" if d.get("path") else ""
+    free, pct = d.get("free_gb"), d.get("used_pct")
     if isinstance(free, (int, float)) and free < least:
         return f"{free:g} GB free{where}, under {least:g} GB" + (f" ({pct:g}% full)" if isinstance(pct, (int, float))
                                                                    else "")
@@ -691,7 +703,7 @@ class Broker:
         with self.ws.lock():
             st = self.load()
             st["executors"][name] = {**{k: seen.get(k) for k in ("load", "free_ram_gb", "gpus", "cpus", "code", "draining",
-                                                                  "runtime", "images", "disk")
+                                                                  "runtime", "images", "disk", "image_disk")
                                         if k in seen}, "t": now}
             if now - (st.get("heard") or 0) > STALE:    # it heard no executor before this one: silence counts from now
                 st["resumed"] = now

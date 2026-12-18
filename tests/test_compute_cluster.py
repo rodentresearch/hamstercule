@@ -534,6 +534,40 @@ class Cluster(unittest.TestCase):
         self.assertTrue(ex.disk()["nospace"])
         self.assertIn("just now", compute.low_disk({"disk": ex.disk()}))
 
+    def test_a_full_image_store_gets_no_job_and_a_beat_without_one_is_judged_as_before(self):
+        roomy = {"path": "/home/ham/.cache/hamstercule/executor", "free_gb": 30.0, "total_gb": 40.0, "used_pct": 25.0}
+        store = {"path": "/var/lib/containers/storage", "free_gb": 2.0, "total_gb": 100.0, "used_pct": 98.0}
+        why = compute.low_disk({"disk": roomy, "image_disk": store}, {"min_free_gb": 5, "full_pct": 99.5})
+        self.assertTrue(why.startswith("image storage: 2 GB free at /var/lib/containers/storage, under 5 GB"), why)
+        self.assertIn("image storage: 98% full", compute.low_disk({"disk": roomy, "image_disk": store},
+                                                                  {"min_free_gb": 1, "full_pct": 95}))
+        self.assertEqual(compute.low_disk({"disk": roomy, "image_disk": {**store, "free_gb": 50.0, "used_pct": 50.0}}),
+                         "")
+        self.assertEqual(compute.low_disk({"disk": roomy}), "")                      # no image report: as before
+        self.assertIn("1 GB free at", compute.low_disk({"disk": {**roomy, "free_gb": 1.0}}))
+        # the broker: a full image store keeps the job off that executor, and the hub keeps the field
+        t = BoardTeam(tmpdir(self), names=("alice",))
+        self.addCleanup(t.close)
+        t.hub.ws.p("local", "cluster.toml").write_text(CLUSTER.format(**{k: k for k in NAMES}))
+        broker = compute.Broker(t.hub.ws)
+        started = lambda name, seen: [j["id"] for j in broker.beat(name, seen)["start"]]
+        a = broker.submit("alice", {"cmd": "true", "tar": "0" * 64, "ram_gb": 1})["id"]
+        self.assertEqual(started("pve2-cpu", {"disk": roomy, "image_disk": store}), [])
+        self.assertTrue([1 for lv, ln in compute.doctor(t.hub.ws, broker)
+                         if lv == "WARN" and ln.startswith("pve2-cpu: low disk: image storage: 2 GB free")])
+        self.assertEqual(started("pve1-gpu", {"disk": roomy}), [a])
+        # on the executor: a store on the work folder's own filesystem, or none the runtime names, is not reported
+        ex = executor.Executor("http://127.0.0.1:9", "k", tmpdir(self), wrap="sh -c {cmd}", out=lambda *x: None)
+        self.assertIsNone(ex.image_disk())                                          # no runtime
+        ex.runtime, ex.store = "podman", str(ex.dir)
+        self.assertIsNone(ex.image_disk())                                          # same filesystem
+        ex.store = None
+        with patch("subprocess.run", side_effect=OSError("no podman")):
+            self.assertIsNone(ex.image_disk())                                      # the call fails
+        ex.store = "/"
+        with patch("os.stat", side_effect=lambda p: SimpleNamespace(st_dev=1 if str(p) == "/" else 2)):
+            self.assertEqual(ex.image_disk()["path"], "/")                          # another filesystem: reported
+
 
 ONE_HOST = """
 [hosts.box]

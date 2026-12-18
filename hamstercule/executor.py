@@ -9,7 +9,8 @@ not from when it joins the queue. Its whole process group is ended at its time l
 Each beat to a run's hub names the jobs it runs for that run (`own`); the hub says stop for each one it does not
 have live there (canceled, its task's lease ended, or unknown to it), again at every beat while it still runs.
 Its output streams to the hub as it comes; the files it declared come back as blobs. Each beat says how much space
-the filesystem of its work folder has (`disk`), and for NOSPACE_HOLD seconds after a job found none there, that it
+the filesystem of its work folder has (`disk`), and that of its container runtime's image storage where it is
+another filesystem (`image_disk`), and for NOSPACE_HOLD seconds after a job found none there, that it
 has none: the hub places nothing here meanwhile, and such a job, which never started, goes back to its queue. The executor logs in with a
 key of its own (`ham cluster keys`), whose sha256 the hub's cluster.toml keeps.
 
@@ -178,6 +179,7 @@ class Executor:
         self.draining, self.tried = False, 0.0  # on other code than the hub: no new job, then move to its code
         self.well = False
         self.nospace_t = 0.0            # when a job last found no space in self.dir
+        self.store = None               # where the runtime keeps its images: None not asked yet, "" unknown
         # The container runtime: given, else the first of RUNTIMES installed (none under a test's wrap).
         found = runtime if runtime is not None else "" if wrap else next(filter(None, map(shutil.which, RUNTIMES)), "")
         self.runtime = found or None
@@ -243,6 +245,7 @@ class Executor:
                                                            "finished": done,
                                                            "code": self.keep.report(), "draining": self.draining,
                                                            "disk": self.disk(),
+                                                           **({"image_disk": d} if (d := self.image_disk()) else {}),
                                                            **({"runtime": self.version, "images": self.images()}
                                                               if self.runtime else {})}, hub=hub)
         except HamError:
@@ -257,6 +260,28 @@ class Executor:
         if time.time() - self.nospace_t < NOSPACE_HOLD:
             got = {**(got or {"path": str(self.dir)}), "nospace": True}
         return got
+
+    def image_disk(self) -> dict | None:
+        """The space of the filesystem the container runtime keeps its images on (podman's GraphRoot, docker's
+        DockerRootDir), as `disk` says it, when that is another filesystem than the work folder's. None with no
+        runtime, when the runtime does not say where, or when it is the same filesystem."""
+        if not self.runtime:
+            return None
+        if self.store is None:          # asked once: it does not move while the executor runs
+            self.store = ""
+            fmt = "{{.DockerRootDir}}" if self.docker else "{{.Store.GraphRoot}}"
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                got = subprocess.run([self.runtime, "info", "--format", fmt], capture_output=True, text=True,
+                                     timeout=60, env=self.env)
+                self.store = got.stdout.strip() if got.returncode == 0 else ""
+        if not self.store:
+            return None
+        try:
+            if os.stat(self.store).st_dev == os.stat(self.dir).st_dev:
+                return None
+        except OSError:
+            return None
+        return compute.disk_here(self.store)
 
     def serve(self, stop=None, every=None) -> int:
         """Serve the runs at the address until `stop`: a `link` for each, started as a run appears there and
