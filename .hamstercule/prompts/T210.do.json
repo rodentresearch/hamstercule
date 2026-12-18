@@ -1,0 +1,15 @@
+{
+ "id": "T210.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T210/report.md"
+ },
+ "ctx": {
+  "item": "T210",
+  "part": "do",
+  "kind": "do",
+  "title": "census focus measures how much of each do task's work stayed on its task",
+  "difficulty": "medium"
+ }
+}

@@ -4807,3 +4807,5 @@
 {"t": 1797605287, "event": "task_completed", "task": "T200", "by": "Pommedeterre08314-dc730941", "commit": "b04fa126cdfb82382f3e55ece903b0b7a70089d1"}
 {"t": 1797605287, "event": "seed_scored", "task": "T200", "files": ["hamstercule/executor.py", "tests/test_compute_cluster.py", "INFO.md", "hamstercule/compute.py", "hamstercule/node.py"], "changed": ["hamstercule/executor.py", "tests/test_compute_cluster.py"], "recall5": 1.0, "hit": true, "off": false}
 {"t": 1797605287, "event": "compute_job", "job": "Jecb36719273e", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1797605299, "event": "task_posted", "task": "T210", "by": "Pommedeterre08314-dc730941", "approved": true}
+{"t": 1797605300, "event": "task_open", "task": "T210.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": true, "context": true}}

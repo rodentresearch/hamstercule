@@ -1,0 +1,22 @@
+{
+ "id": "T210",
+ "title": "census focus measures how much of each do task's work stayed on its task",
+ "body": "Goal: `python3 -m hamstercule.census focus LOG...` measures, per do task, how much of an agent's work stayed on its task, so the run can tell whether agents drift and whether anything we change reduces it.\n\nWhy: the run's owner wants agents to keep to their original task and not lose focus when they take in a lot of new information. Today nothing measures drift. The census (hamstercule/census.py) measures what part of the prompt was used (`census context`, T180/T192), and stream.classify labels every call read/search/edit/run, but no number says \"this agent spent N calls on things its task does not need\".\n\nBuild, in hamstercule/census.py (reuse `touched`, `stream.classify`, the task's `task_open` arms and its scope/seed as `census context` reads them):\n- The task's footprint: its declared scope paths, its seed files, the files its final change touched, and the paths named by its \"Context picked for this task\" items.\n- Per task: total tool calls; the share of read/search/edit calls whose target path is outside the footprint (\"off-task calls\"); the longest run of consecutive off-task calls; edits outside the declared scope; characters of tool output taken in after the last edit; calls before the first edit.\n- `census focus` prints one row per task and a summary (median, p90) per program; `--by-arm` splits the summary by each arm key of `task_open`, with n per cell, as `census context --by-arm` does; `--json` for machine use.\n- A FOCUS_DOC string describing the rules, like CONTEXT_DOC.\n\nMust not change: `census context` output, stream.classify's labels, anything a task is shown.\n\nTests in tests/test_census.py on small fixture logs: a log whose calls all touch scope and seed files has 0 off-task share; a log with 6 consecutive reads of unrelated files reports longest off-task run 6; an edit outside scope is counted; --by-arm splits by the task_open arms.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797605299,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/census.py",
+  "tests/test_census.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A log whose calls all touch scope and seed files has 0 off-task share",
+  "A log with 6 consecutive reads of unrelated files reports longest off-task run 6",
+  "An edit outside the declared scope is counted",
+  "census focus --by-arm splits the summary by the task_open arms, with n per cell"
+ ]
+}
