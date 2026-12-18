@@ -1,4 +1,7 @@
 """The context selector (context.py): one budget, one scorer, over every source the team writes to."""
+import io
+import json
+import re
 import sys
 import tempfile
 import unittest
@@ -9,7 +12,9 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
 from hamstercule import board, context, library, messages  # noqa: E402
+from hamstercule.ws import Workspace  # noqa: E402
 from test_board import BoardTeam  # noqa: E402
+from test_census import write_log  # noqa: E402
 
 NOW = 1_800_000_000
 
@@ -122,6 +127,78 @@ class Prompt(unittest.TestCase):
             ws.cfg["board"].update(context_ab=False)
         st["tasks"]["T008.do"].pop("context", None)
         self.assertEqual(board.prompt(self.t.ws, st, board.task(self.t.ws, st, "T008.do"), []), text)
+
+
+class Replay(unittest.TestCase):
+    """`python3 -m hamstercule.context replay` on one landed task: what existed at its issue, what its agent used."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = self.root = Path(self.tmp.name).resolve()
+        d = root / ".hamstercule"
+        for sub in ("board", "prompts", "library", "messages"):
+            (d / sub).mkdir(parents=True)
+        (d / "config.toml").write_text("")
+        ws = self.ws = Workspace(root)
+        (d / "board" / "state.json").write_text(json.dumps({"items": {"T005": {"landed": "c0ffee"}, "T006": {}}}))
+        for tid in ("T005", "T006"):
+            (d / "board" / f"{tid}.json").write_text(json.dumps(
+                {"id": tid, "kind": "do", "title": "add mul to calc", "body": "Add mul(a, b) beside add in calc.py."}))
+            (d / "prompts" / f"{tid}.do.md").write_text(
+                "## The task\n\nadd mul\n\n## Where to start\n\nChosen by word match.\n"
+                "- `calc.py` (named in the task): `add` :1\n\nEarlier tasks on these files:\n"
+                "- T002 (Add add to calc) changed `calc.py`:\n  - DID add(a, b) in calc.py\n"
+                "  - WHERE calc.py:1-2 add\n\n## Rules\n\nnone\n")
+        ws.append_jsonl(ws.p("events.jsonl"), {"t": 1000, "event": "task_open", "task": "T005.do", "arms": {}})
+        library.share(ws, library.LESSON, "Keep mul in calc.py beside add", summary="mul goes beside add in calc.py",
+                      lesson=True, now=500)                                                  # K001: used
+        library.share(ws, "note", "A multiply helper for calc", summary="mul helper notes", now=500)  # K002
+        library.share(ws, library.LESSON, "mul in calc overflows", summary="mul calc", lesson=True, now=2000)  # later
+        messages.append(ws, "T005", "bob", "note", "mul goes in calc.py, said before issue", 900)
+        messages.append(ws, "T005", "bob", "note", "mul landed in calc.py, said after issue", 1100)
+        self.log = write_log(root / "T005.do.1.json", root, [
+            ("Bash", {"command": "ham read K001"}), ("Read", {"file_path": f"{root}/calc.py"})])
+        self.other = write_log(root / "T006.do.1.json", root, [])
+
+    def test_candidates_are_those_of_issue_time_and_used_is_the_census_rule(self):
+        st = json.loads(self.ws.p("board", "state.json").read_text())
+        r, why = context.replay_task(self.ws, st, self.ws.read_jsonl(self.ws.p("events.jsonl")), "T005", self.log)
+        self.assertIsNone(why)
+        self.assertEqual({(c["source"], c["id"]) for c in r["cands"]},
+                         {("lesson", "K001"), ("library", "K002"), ("thread", "T005#1"), ("anchor", "T002")})
+        self.assertEqual(r["used"], {("lesson", "K001"), ("anchor", "T002")})
+        self.assertEqual(r["files"], ["calc.py"])
+
+    def test_sweep_scores_every_setting_and_prints_per_source(self):
+        out = context.replay(self.ws, [self.log, self.other], base=(6000, 3, 0.0, "add"))     # T184's settings
+        self.assertEqual((out["n"], out["used"]), (1, 2))
+        self.assertEqual(out["skipped"], [{"task": "T006", "why": "not landed"}])
+        self.assertEqual(len(out["results"]), len(context.settings()))
+        for m in out["results"].values():
+            a = m["all"]
+            self.assertEqual(a["picked"], sum(m[s]["picked"] for s in context.SOURCES))
+            self.assertLessEqual(a["used"], 2)
+            if a["picked"]:
+                self.assertAlmostEqual(a["precision"], a["used"] / a["picked"])
+        base = out["results"][out["base"]]["all"]
+        self.assertEqual((base["picked"], base["used"], base["recall"]), (4, 2, 1.0))
+        chosen = out["results"][out["chosen"]]["all"]
+        self.assertGreaterEqual(chosen["recall"], base["recall"])
+        self.assertGreaterEqual(chosen["precision"], base["precision"])
+        buf = io.StringIO()
+        context.main(["replay", str(self.log), str(self.other), "--root", str(self.root)], out=buf)
+        text = buf.getvalue()
+        self.assertIn("precision used-chars-share recall", text)
+        rows = [ln for ln in text.splitlines() if re.match(r"\s*\d+ +\d +[\d.]+ +[a-z]+ ", ln)]
+        self.assertEqual(len(rows), len(context.settings()))
+        self.assertEqual(sum("<- chosen" in ln for ln in rows), 1)
+        self.assertIn("too small", text)
+
+    def test_weight_handling(self):
+        self.assertAlmostEqual(context.score(0.2, 0.9, weighting="add"), 1.1)
+        self.assertAlmostEqual(context.score(0.2, 0.9, weighting="mul"), 0.2 + 0.18)
+        self.assertAlmostEqual(context.score(0.2, 0.9, weighting="cap"), 0.4)
 
 
 if __name__ == "__main__":

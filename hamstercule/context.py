@@ -13,6 +13,8 @@ the hub's notes on the task's own thread are not candidates: they are always sho
 (`rec["context"]`), so the prompt the hub writes and the one a node writes show the same items, and the lessons among
 them are the ones credited or blamed when the attempt ends. `rerank` is the same scorer for `ham recall` run from a
 task's worktree, so what is pushed and what is pulled rank alike. `ab` is the selector's A/B, for `ham metrics`.
+`replay` (`python3 -m hamstercule.context replay LOG...`) scores what the selector would have picked for landed tasks
+against what their agents used, over a sweep of its settings; the defaults below are the setting it chose (T204).
 """
 from __future__ import annotations
 
@@ -20,14 +22,21 @@ import json
 import math
 import re
 import statistics
+import sys
 from pathlib import Path
 
-BUDGET = 6000           # characters of the whole `## Context picked for this task` section, heading included
+# BUDGET, PER_SOURCE, FLOOR and WEIGHTING are what `replay` chose on 17 landed do tasks (T204; a lead, n under
+# MIN_N): at T184's 6000 / 3 / 0 / add the same 27 used items were picked among 145, here among 130.
+BUDGET = 5000           # characters of the whole `## Context picked for this task` section, heading included
 PER_SOURCE = 3          # items one source may have in it
 ITEM_MAX = 500          # characters of one item's own words
 SCAN = 200              # last notes of a shared thread (team, an owner's) looked at
 HALF_LIFE = 7 * 86400   # the recency term halves every week
 W_REL, W_CITE, W_USE, W_FILE, W_RECENT = 1.0, 1.0, 0.3, 0.5, 0.1
+FLOOR = 0.5             # an item scoring less is never picked
+WEIGHTING = "cap"       # how citation weight enters the score: WEIGHTINGS
+WEIGHTINGS = {"add": "relevance + weight", "mul": "relevance + weight x relevance",
+              "cap": "relevance + min(weight, relevance)"}
 TEAM_MIN = 0.25         # a team or owner note is a candidate when it names a seed file or is this relevant
 # How often agents used what a source handed them: T180's census (`## Baseline`, 8 landed do tasks): seed notes 8 of
 # 10 items touched, prompt lessons 1 of 27 entries looked up (library entries in the prompt are the same kind of
@@ -56,11 +65,15 @@ def recency(t, now) -> float:
     return 0.5 ** (max(0.0, float(now) - float(t)) / HALF_LIFE) if t and now else 0.0
 
 
-def score(rel, weight=0.0, usage=0.0, hit=0.0, fresh=0.0) -> float:
+def score(rel, weight=0.0, usage=0.0, hit=0.0, fresh=0.0, weighting=None) -> float:
     """The one scorer: relevance in [0, 1], citation weight in [0, 1) (library.weights), how often agents used the
     source in [0, 1], whether the item names one of the task's seed files (in [0, 1]: 1, or how rare naming that
-    file is among the candidates), and recency in [0, 1]."""
-    return W_REL * rel + W_CITE * weight + W_USE * usage + W_FILE * float(hit) + W_RECENT * fresh
+    file is among the candidates), and recency in [0, 1]. `weighting` (WEIGHTINGS, default WEIGHTING) is how the
+    weight counts: added as it is, times the relevance, or at most the relevance (so that a heavily cited entry of
+    low relevance cannot outrank a relevant one on its citations alone)."""
+    how = weighting or WEIGHTING
+    w = weight * rel if how == "mul" else min(weight, rel) if how == "cap" else weight
+    return W_REL * rel + W_CITE * w + W_USE * usage + W_FILE * float(hit) + W_RECENT * fresh
 
 
 def relevance(texts, query) -> list:
@@ -93,9 +106,14 @@ def gone(names, exists) -> bool:
     return bool(mine) and not any(n in exists for n in mine)
 
 
-def select(cands, query, files=(), now=0, exists=None, budget=BUDGET, per_source=PER_SOURCE) -> list:
+def select(cands, query, files=(), now=0, exists=None, budget=None, per_source=None, floor=None,
+           weighting=None) -> list:
     """The candidates worth showing, best first: each one scored, then a greedy fill of `budget` characters (the
-    section's heading and preamble counted) by score per character, at most `per_source` items from one source."""
+    section's heading and preamble counted) by score per character, at most `per_source` items from one source, none
+    scoring under `floor`. Each setting left None is the module's default (BUDGET, PER_SOURCE, FLOOR, WEIGHTING)."""
+    budget = BUDGET if budget is None else budget
+    per_source = PER_SOURCE if per_source is None else per_source
+    floor = FLOOR if floor is None else floor
     keep, said = [], set()
     for c in sorted(cands, key=lambda c: -c["t"]):          # of notes that say the same, the latest
         if c.get("status") in ("superseded", "retired") or gone(c["names"], exists):
@@ -123,7 +141,9 @@ def select(cands, query, files=(), now=0, exists=None, budget=BUDGET, per_source
             continue                    # the weight reorders relevant entries; it never brings in an unrelated one
         c["rel"] = round(r, 3)
         c["score"] = round(score(r, c.get("weight", 0.0), c.get("usage", USAGE.get(c["source"], 0.0)), c["hit"],
-                                 recency(c["t"], now)), 4)
+                                 recency(c["t"], now), weighting), 4)
+        if c["score"] < floor:
+            continue
         c["line"] = c.get("line") or f"- {c['id']} ({c['source']}): {clip(c['text'])}"
         ranked.append(c)
     left = budget - len(header(budget)) - 1
@@ -172,20 +192,26 @@ def author_kind(sender) -> str:
     return {"human": "person", "hub": "hub"}.get(sender, "agent")
 
 
-def from_thread(ws, item_id) -> list:
-    """The task's own thread, its members' agents' notes: a person's and the hub's are always shown, not picked."""
+def _then(notes, before):
+    """The notes written before `before` (all of them when it is None)."""
+    return [m for m in notes if isinstance(m, dict) and (before is None or float(m.get("t") or 0) < before)]
+
+
+def from_thread(ws, item_id, before=None) -> list:
+    """The task's own thread, its members' agents' notes: a person's and the hub's are always shown, not picked.
+    `before`: only the notes written before then (replay)."""
     from . import messages
     out = []
-    for m in messages.read(ws, item_id):
-        if not isinstance(m, dict) or m.get("from") in ("hub", "human") or not m.get("id"):
+    for m in _then(messages.read(ws, item_id), before):
+        if m.get("from") in ("hub", "human") or not m.get("id"):
             continue
         out.append(candidate("thread", m["id"], m.get("text", ""), m.get("t"), "agent",
                              line=_note_line(m, "this task's thread")))
     return out
 
 
-def from_team(ws, d) -> list:
-    """The team's thread and the thread of the owner the task was posted by or for."""
+def from_team(ws, d, before=None) -> list:
+    """The team's thread and the thread of the owner the task was posted by or for (`before`: as they were then)."""
     from . import messages
     team = (ws.team() if hasattr(ws, "team") else None) or {"members": {}}
     threads = ["team"]
@@ -195,7 +221,7 @@ def from_team(ws, d) -> list:
     out = []
     for th in dict.fromkeys(threads):
         try:
-            notes = messages.read(ws, th)[-SCAN:]
+            notes = _then(messages.read(ws, th), before)[-SCAN:]
         except (ValueError, OSError):
             continue
         for m in notes:
@@ -205,12 +231,18 @@ def from_team(ws, d) -> list:
     return out
 
 
-def from_library(ws, item_id) -> list:
+def from_library(ws, item_id, before=None) -> list:
     """Library entries and lessons, with their citation weight; a lesson's usage is its source's prior scaled by
-    its tally (helped / hurt). A finding no person confirmed, written while another task was held, is unverified."""
+    its tally (helped / hurt). A finding no person confirmed, written while another task was held, is unverified.
+    `before` (replay): the entries shared before then, with the status and citation weight they had then; a
+    lesson's tally and an entry's trust are today's."""
     from . import library
     every = library.entries(ws)
-    w = library.weights(ws, every)
+    if before is None:
+        w = library.weights(ws, every)
+    else:
+        every = [_as_of(e, every, before) for e in every if float(e.get("t") or 0) < before]
+        w = weights_at(ws, every, before)
     out = []
     for e in every:
         lesson = e.get("kind") == library.LESSON
@@ -238,6 +270,41 @@ def from_library(ws, item_id) -> list:
     return out
 
 
+def _as_of(e, every, at) -> dict:
+    """An entry as it stood at `at`: not yet retired, or superseded, when that happened later."""
+    if e.get("status") == "retired" and float((e.get("retired") or {}).get("t") or 0) >= at:
+        return dict(e, status="open")
+    if e.get("status") == "superseded":
+        by = [x for x in every if e["id"] in (x.get("supersedes") or []) or x["id"] == e.get("superseded_by")]
+        if by and min(float(x.get("t") or 0) for x in by) >= at:
+            return dict(e, status="open")
+    return e
+
+
+def weights_at(ws, every, at) -> dict:
+    """library.weights as they stood at `at`: only the citing events (links, supersessions, adoptions, members'
+    notes) before then count, with the same update and decay."""
+    from . import library
+    known = {e["id"] for e in every}
+    events = []
+    for e in every:
+        t = float(e.get("t") or 0)
+        for k in dict.fromkeys([*(x for x in e.get("links") or [] if library.ID.fullmatch(str(x))),
+                                *(e.get("supersedes") or [])]):
+            events.append((t, 0, k, e["id"]))
+        for a in e.get("adopted_by") or []:
+            events.append((float(a.get("t") or t), 1, e["id"], None))
+    events += [(t, 2, k, None) for t, k in library._note_refs(ws)]
+    s, step = {k: (0.0, 0) for k in known}, 0
+    for t, _, m, by in sorted(events, key=lambda x: (x[0], x[1])):
+        if t >= at or m not in s or m == by:
+            continue
+        step += 1
+        v = s[m][0] * library.GAMMA ** (step - s[m][1])
+        s[m] = (v + library.ALPHA * (1 - v), step)
+    return {k: v * library.GAMMA ** (step - k_at) for k, (v, k_at) in s.items()}
+
+
 def from_seed(seed, st) -> list:
     """Earlier tasks' anchors (DID / WHERE / VERIFY), else their Worth knowing note, as the seed found them."""
     from .messages import FENCE, said
@@ -256,12 +323,13 @@ def from_seed(seed, st) -> list:
     return out
 
 
-def pick(ws, st, item_id, d, seed, now, budget=BUDGET) -> dict:
+def pick(ws, st, item_id, d, seed, now, budget=None) -> dict:
     """What the selector shows a task, chosen once at issue: {"t", "budget", "items": [{source, id, score, line}]}.
     `seed` is the seed as shown ({} when the task is in the seed's off arm: its anchors are the seed's)."""
     from . import seed as seed_
     from .board import MAIN
     from .gitio import rev
+    budget = BUDGET if budget is None else budget
     cands = []
     for get in (lambda: from_thread(ws, item_id), lambda: from_team(ws, d), lambda: from_library(ws, item_id),
                 lambda: from_seed(seed, st)):
@@ -372,3 +440,223 @@ def ab_text(m) -> str:
             lines.append(f"  {prog} {a}: n={x['n']}, sent back {x['sent_back']}, first edit {sec(x['first_edit_ms'])}, "
                          f"total {sec(x['elapsed_ms'])}, calls {x['calls'] if x['calls'] is not None else '-'}")
     return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- replay: the settings, scored offline
+
+
+SWEEP = {"budget": (2000, 3000, 4000, 5000, 6000), "per_source": (1, 2, 3), "floor": (0.0, 0.3, 0.5),
+         "weighting": tuple(WEIGHTINGS)}
+MIN_N = 20              # landed tasks under which the replay says its choice is a lead, not a finding
+EARLIER = re.compile(r"^- (T\d+) \((.*)\) changed ((?:`[^`]+`(?:, )?)+)(.*)$")
+ANCHOR = re.compile(r"^\s+- (DID|WHERE|VERIFY) (.*)$")
+WHERE_AT = re.compile(r"^`?([^\s`:]+)`?(?::\S*)?\s*`?([A-Za-z_][\w.]*)?")
+REPLAY_DOC = """The context selector's replay (`python3 -m hamstercule.context replay LOG...`): for each landed do task
+with a log the census can read, the candidates the selector would have seen at the task's issue (its first task_open,
+or the n-th for a log named T###.do.<n>...): its thread's agent notes, the team's and owner's threads, the library's
+entries and open lessons shared before then (with the status and citation weight they had then; a lesson's tally and
+an entry's trust are today's), and the earlier-task notes of the seed its prompt showed. No candidate is dropped for
+naming deleted files (no tree is read). `select` runs on them for every setting of the sweep (budget x per-source cap
+x score floor x weight handling), and each pick is scored against what the agent used, by the census's rule
+(census.used): a library entry or lesson when a ham call names its id; a note or earlier task when a ham call names
+it (or `ham notes` its thread); an earlier task's note also when one of its files is touched or a search holds one of
+its symbols. Per source and over all, pooled over the tasks: precision (used / picked), used-chars share (characters
+of used picks / characters picked), recall (used picks / used candidates). The chosen setting has the best precision
+at no lower recall than the base (the defaults, or --base); then higher recall, then fewer characters."""
+
+
+def seed_of(prompt) -> dict:
+    """The seed a prompt showed, read back from its '## Where to start' section in seed.py's shape: {"files":
+    [{"path"}], "notes": [{task, title, files, anchors, note}]}."""
+    from . import census
+    head, _, rest = census.where_to_start(prompt).partition("Earlier tasks on these files:")
+    files = [{"path": m.group(1)} for m in map(census.ITEM.match, head.split("\n")) if m]
+    notes = []
+    for line in rest.split("\n"):
+        m, a = EARLIER.match(line), ANCHOR.match(line)
+        if m:
+            tail = m.group(4)
+            notes.append({"task": m.group(1), "title": m.group(2), "files": re.findall(r"`([^`]+)`", m.group(3)),
+                          "anchors": [], "note": tail.split("Worth knowing: ", 1)[1].strip()
+                          if "Worth knowing: " in tail else None})
+        elif a and notes:
+            notes[-1]["anchors"].append(f"{a.group(1)} {a.group(2).strip()}")
+    return {"files": files, "notes": notes}
+
+
+def used_by(c, t) -> bool:
+    """Did the agent use candidate `c`, by the census's rule over what `t` (census.touched) holds?"""
+    from . import census
+    if c["source"] in ("library", "lesson"):
+        return census.used("prompt_lessons", c["id"], t)
+    if census.used("context", c["id"], t):
+        return True
+    return c["source"] == "anchor" and census.used(
+        "seed_notes", {"files": c.get("note_files") or [], "names": c.get("note_names") or []}, t)
+
+
+def replay_task(ws, st, events, tid, log, program="claude"):
+    """(one landed task's replay {task, at, query, files, cands, used}, None) or (None, why it is skipped)."""
+    from . import census
+    item = ((st or {}).get("items") or {}).get(tid) or {}
+    d = ws.read_json(ws.p("board", f"{tid}.json")) or {}
+    if not item.get("landed"):
+        return None, "not landed"
+    if d.get("kind", "do") != "do":
+        return None, f"a {d.get('kind')} task"
+    opens = [e for e in events if e.get("event") == "task_open" and e.get("task") == f"{tid}.do" and e.get("t")]
+    if not opens:
+        return None, "no task_open"
+    m = re.match(r"T\d+\.do\.(\d+)", Path(log).name)
+    at = float(opens[min(int(m.group(1)) if m else 1, len(opens)) - 1]["t"])
+    f = ws.p("prompts", f"{tid}.do.md")
+    if not f.is_file():
+        return None, "no prompt"
+    seed = seed_of(f.read_text(errors="replace"))
+    try:
+        root, calls = (census._agy_calls if program == "agy" else census._calls)(log)
+    except OSError as e:
+        return None, f"unreadable: {e.strerror or e}"
+    if root is None:
+        return None, "no root in the log"
+    cands = []
+    for get in (lambda: from_thread(ws, tid, at), lambda: from_team(ws, d, at),
+                lambda: from_library(ws, tid, at), lambda: from_seed(seed, st)):
+        try:
+            cands += get()
+        except Exception:           # noqa: BLE001  as pick: one source that cannot be read leaves the others
+            pass
+    notes = {n["task"]: n for n in seed["notes"]}
+    for c in cands:
+        if c["source"] == "anchor":
+            where = [WHERE_AT.match(a[6:]) for a in notes[c["id"]]["anchors"] if a.startswith("WHERE ")]
+            c["note_files"] = notes[c["id"]]["files"] + [w.group(1) for w in where if w]
+            c["note_names"] = [w.group(2) for w in where if w and w.group(2)]
+    t = census.touched(calls, root)
+    return {"task": tid, "at": at, "query": f"{d.get('title', '')}\n{d.get('body', '')}",
+            "files": [x["path"] for x in seed["files"]], "cands": cands,
+            "used": {(c["source"], c["id"]) for c in cands if used_by(c, t)}}, None
+
+
+def measure(tasks, budget, per_source, floor, weighting) -> dict:
+    """One setting over the replayed tasks: per source and "all", {picked, chars, used, used_chars, wanted (used
+    candidates), precision, used_chars_share, recall}, pooled."""
+    out = {s: dict.fromkeys(("picked", "chars", "used", "used_chars", "wanted"), 0) for s in (*SOURCES, "all")}
+    for r in tasks:
+        for s, _ in r["used"]:
+            out.setdefault(s, dict.fromkeys(out["all"], 0))["wanted"] += 1
+            out["all"]["wanted"] += 1
+        for c in select(r["cands"], r["query"], r["files"], r["at"], None, budget, per_source, floor, weighting):
+            n, u = len(c["line"]) + 1, (c["source"], c["id"]) in r["used"]
+            for k in (c["source"], "all"):
+                x = out.setdefault(k, dict.fromkeys(out["all"], 0))
+                x["picked"] += 1
+                x["chars"] += n
+                x["used"] += u
+                x["used_chars"] += n * u
+    for x in out.values():
+        x["precision"] = x["used"] / x["picked"] if x["picked"] else None
+        x["used_chars_share"] = x["used_chars"] / x["chars"] if x["chars"] else None
+        x["recall"] = x["used"] / x["wanted"] if x["wanted"] else None
+    return out
+
+
+def settings():
+    return [(b, p, f, w) for b in SWEEP["budget"] for p in SWEEP["per_source"] for f in SWEEP["floor"]
+            for w in SWEEP["weighting"]]
+
+
+def choose(results, base):
+    """The setting with the best precision at no lower recall than `base`'s; then higher recall, fewer characters."""
+    least = results[base]["all"]["recall"] or 0.0
+    ok = [k for k, m in results.items() if (m["all"]["recall"] or 0.0) >= least - 1e-9]
+    return max(ok, key=lambda k: (results[k]["all"]["precision"] or 0.0, results[k]["all"]["recall"] or 0.0,
+                                  -results[k]["all"]["chars"], k == base))
+
+
+def replay(ws, logs, program="claude", base=None) -> dict:
+    """The sweep over the landed tasks among `logs`: {tasks, skipped, n, candidates, used, base, chosen, results:
+    {setting: measure}}. `base` (budget, per_source, floor, weighting) defaults to the module's defaults."""
+    base = tuple(base or (BUDGET, PER_SOURCE, FLOOR, WEIGHTING))
+    st = ws.read_json(ws.p("board", "state.json")) or {}
+    events = [e for e in ws.read_jsonl(ws.p("events.jsonl")) if isinstance(e, dict)]
+    tasks, skipped = [], []
+    for log in logs:
+        m = re.match(r"T\d+", Path(log).name)
+        tid = m.group(0) if m else Path(log).name
+        if any(r["task"] == tid for r in tasks):
+            skipped.append({"task": tid, "why": "another log of it came first"})
+            continue
+        r, why = replay_task(ws, st, events, tid, log, program)
+        if r is None:
+            skipped.append({"task": tid, "why": why})
+        else:
+            tasks.append(r)
+    results = {k: measure(tasks, *k) for k in dict.fromkeys([*settings(), base])}
+    return {"tasks": [r["task"] for r in tasks], "skipped": skipped, "n": len(tasks),
+            "candidates": sum(len(r["cands"]) for r in tasks), "used": sum(len(r["used"]) for r in tasks),
+            "used_by_source": {s: sum(x == s for r in tasks for x, _ in r["used"]) for s in SOURCES},
+            "base": base, "chosen": choose(results, base) if tasks else None, "results": results}
+
+
+def _name(k) -> str:
+    return f"budget={k[0]} per_source={k[1]} floor={k[2]:g} weight={k[3]}"
+
+
+def replay_text(out) -> str:
+    f = lambda v: "   -" if v is None else f"{v:.2f}"
+    n = max(out["n"], 1)
+    lines = [f"context replay over {out['n']} landed do task(s): {' '.join(out['tasks']) or '-'}",
+             f"candidates {out['candidates']}, used {out['used']} ("
+             + ", ".join(f"{s} {v}" for s, v in out["used_by_source"].items()) + ")",
+             "per source: precision used-chars-share recall (pooled; '-' none picked or none used)",
+             f"{'budget':>6} {'cap':>3} {'floor':>5} {'weight':>6} {'items/task':>10} {'chars/task':>10}  "
+             + "  ".join(f"{s:<16}" for s in ("all", *SOURCES))]
+    for k, m in out["results"].items():
+        mark = (" <- chosen" if k == out["chosen"] else "") + (" <- base" if k == out["base"] else "")
+        lines.append(f"{k[0]:>6} {k[1]:>3} {k[2]:>5g} {k[3]:>6} {m['all']['picked'] / n:>10.1f} "
+                     f"{m['all']['chars'] / n:>10.0f}  " + "  ".join(
+                         f"{f(m[s]['precision'])} {f(m[s]['used_chars_share'])} {f(m[s]['recall'])}"
+                         for s in ("all", *SOURCES)) + mark)
+    if out["chosen"]:
+        for what, k in (("base", out["base"]), ("chosen", out["chosen"])):
+            a = out["results"][k]["all"]
+            lines.append(f"{what}: {_name(k)}: precision {f(a['precision'])}, used-chars share "
+                         f"{f(a['used_chars_share'])}, recall {f(a['recall'])}, {a['chars'] / n:.0f} chars/task")
+    if out["n"] < MIN_N:
+        lines.append(f"n={out['n']} landed tasks is too small to choose with confidence (under {MIN_N}): the "
+                     "choice is a lead, to be checked again on more tasks")
+    if out["skipped"]:
+        lines.append("skipped: " + ", ".join(f"{x['task']} ({x['why']})" for x in out["skipped"]))
+    return "\n".join(lines)
+
+
+def main(argv=None, out=sys.stdout) -> int:
+    import argparse
+    from .ws import Workspace
+    p = argparse.ArgumentParser(prog="python3 -m hamstercule.context", description=__doc__.split("\n")[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("replay", help=REPLAY_DOC.split("\n")[0], description=REPLAY_DOC,
+                       formatter_class=argparse.RawDescriptionHelpFormatter)
+    r.add_argument("logs", nargs="+", metavar="LOG", help="saved do-task logs, named T###.do.<n>....json")
+    r.add_argument("--root", default=".", help="the directory holding the run's .hamstercule (default: here)")
+    r.add_argument("--program", choices=("claude", "agy"), default="claude")
+    r.add_argument("--base", metavar="B,S,F,W", help="the setting to beat (default: the module's defaults)")
+    r.add_argument("--json", action="store_true", help="one JSON line per setting, then the summary")
+    a = p.parse_args(argv)
+    base = None
+    if a.base:
+        b, s, f, w = a.base.split(",")
+        base = (int(b), int(s), float(f), w)
+    res = replay(Workspace(a.root), a.logs, a.program, base)
+    if a.json:
+        for k, m in res["results"].items():
+            print(json.dumps({"setting": dict(zip(SWEEP, k)), "by_source": m}), file=out)
+        print(json.dumps({k: v for k, v in res.items() if k != "results"}), file=out)
+    else:
+        print(replay_text(res), file=out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
