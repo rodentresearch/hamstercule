@@ -92,6 +92,45 @@ class CheckFlagged(unittest.TestCase):
             mcp.tool_task_flag(t.hub, "robo", got["task"], "again")         # it is not robo's any more
 
 
+class CheckTimes(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_an_offloaded_check_records_its_run_time_apart_from_its_queue_time(self):
+        from unittest import mock
+
+        ws, _ = board_project(Path(self.tmp.name))
+        commit = git(ws.root, "rev-parse", "HEAD").strip()
+
+        class Waited:       # a cluster job that waited 400 s in the queue, then ran for 45 s
+            def submit(self, by, body, priority="train"):
+                return {"id": "J1"}
+
+            def wait(self, jid, timeout, stop=None):
+                return {"id": jid, "state": "done", "exit": 0, "executor": "pve2-cpu",
+                        "t": 1000, "started": 1400, "ended": 1445}
+
+            def log(self, jid):
+                return b"5 tests in 44.9s\nOK\n"
+
+        hub = types.SimpleNamespace(root=ws.root, ws=ws, compute=Waited())
+        cfg = ws.cfg["board"]["checks"]
+        cfg["tests"] = {"cmd": cfg["tests"], "compute": "cpu-heavy"}
+        with mock.patch.object(board, "offloaded", return_value=True):
+            got = board.run_check(hub, "tests", commit)
+        self.assertEqual((got["ok"], got["seconds"], got["queued"]), (True, 45, 400))
+        self.assertNotIn("ran", got)
+        self.assertEqual(board.check_gist(got), {"name": "tests", "ok": True, "exit": 0, "seconds": 45, "queued": 400})
+        # a local check: its seconds as before (the time it took here), and no queue
+        cfg["tests"] = cfg["tests"]["cmd"]
+        local = board.run_check(hub, "tests", commit)
+        self.assertTrue(local["ok"], local)
+        self.assertLess(local["seconds"], 60)
+        self.assertNotIn("queued", local)
+        self.assertNotIn("queued", board.check_gist(local))
+
+
 class Proposals(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

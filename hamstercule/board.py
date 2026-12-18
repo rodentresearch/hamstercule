@@ -2031,11 +2031,30 @@ def run_remote(hub, spec, tar, cmd, priority) -> dict:
     except HamError as e:
         return {"ok": False, "exit": None, "tail": f"not run on the cluster: {e}"}
     got = hub.compute.wait(job["id"], spec["timeout"] + 3600, getattr(hub, "stop", None))
-    return {"ok": got.get("exit") == 0, "exit": got.get("exit"), "job": job["id"], "executor": got.get("executor"),
+    return {**job_times(got), "ok": got.get("exit") == 0, "exit": got.get("exit"), "job": job["id"],
+            "executor": got.get("executor"),
             "log": hub.compute.log(job["id"]).decode(errors="replace"),
             "tail": (hub.compute.log(job["id"])[-3000:].decode(errors="replace")
                      + (f"\n{got['error']}" if got.get("error") else "")),
             **({"timed_out": spec["timeout"]} if got.get("timed_out") else {})}
+
+
+def job_times(job) -> dict:
+    """How long a cluster job ran on its executor (`ran`, started to ended) and, apart from it, how long it waited
+    in the queue before (`queued`, submitted to started), in seconds: {} when it never started."""
+    t, started, ended = job.get("t"), job.get("started"), job.get("ended")
+    if not isinstance(t, (int, float)) or not isinstance(started, (int, float)):
+        return {}
+    out = {"queued": round(max(0.0, started - t), 1)}
+    if isinstance(ended, (int, float)):
+        out["ran"] = round(max(0.0, ended - started), 1)
+    return out
+
+
+def check_gist(check) -> dict:
+    """What the record keeps of a further check beside the first: its queue time only when it waited in one."""
+    return {**{k: check.get(k) for k in ("name", "ok", "exit", "seconds")},
+            **({"queued": check["queued"]} if "queued" in check else {})}
 
 
 STOPPED = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)     # what stops a hub, and the checks it is running
@@ -2052,7 +2071,10 @@ def run_check(hub, name, commit) -> dict:
         tar = subprocess.run(["git", "archive", "--format=tar.gz", commit], cwd=hub.root, capture_output=True,
                              check=True).stdout
         t0 = time.time()
-        return {**res, **run_remote(hub, spec, tar, cmd, "check"), "seconds": round(time.time() - t0, 1)}
+        got = run_remote(hub, spec, tar, cmd, "check")
+        wall = round(time.time() - t0, 1)
+        ran = got.pop("ran", None)          # the job record's run time; its queue time is `queued`, apart from it
+        return {**res, **got, "seconds": wall if ran is None else ran}
     if wrap and "{cmd}" not in wrap:
         return {**res, "ok": False, "tail": "[runner] wrap has no {cmd} placeholder"}
     tmp = Path(tempfile.mkdtemp(prefix="ham-check-"))
@@ -2235,7 +2257,7 @@ def judge(hub, item_id, item) -> dict:
                 return {"state": "open", "check": more, "why": failed_check(d, more)}
             # The record keeps what each further check came to beside the first.
             role = "hot_check" if name == extra and name != required(ws) else "required_check"
-            check = {**check, role: {k: more.get(k) for k in ("name", "ok", "exit", "seconds")}} if check else more
+            check = {**check, role: check_gist(more)} if check else more
             if more.get("interrupted"):
                 check = {**check, "interrupted": True}      # judged again later, every check with it
                 break
@@ -2266,7 +2288,9 @@ def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
         ws.write_json(ws.p("board", item_id, f"check.{item['attempt']}.json"), res["check"])
         if res["check"].get("ok") is not None:
             ws.event("checked", task=item_id, name=res["check"].get("name"), ok=res["check"]["ok"],
-                     seconds=res["check"].get("seconds"), **({"batch": res["batch"]} if res.get("batch") else {}))
+                     seconds=res["check"].get("seconds"),
+                     **({"queued": res["check"]["queued"]} if "queued" in res["check"] else {}),
+                     **({"batch": res["batch"]} if res.get("batch") else {}))
     item.update({k: res[k] for k in ("state", "cand", "main_at", "why", "landed") if k in res})
     if res.get("check"):                                # the file has the whole result; the state keeps the gist
         item["check"] = {k: res["check"].get(k) for k in ("ok", "name", "unchecked", "exit")}
@@ -2458,7 +2482,7 @@ def batch(hub, jobs) -> dict | None:
             own = need[item_id][:1]
             check = {**(results[own[0]] if own else {}), "together_with": [i for i in together if i != item_id]}
             for n in need[item_id][1:]:     # the record keeps what each further check came to beside the first
-                check["required_check"] = {k: results[n].get(k) for k in ("name", "ok", "exit", "seconds")}
+                check["required_check"] = check_gist(results[n])
             out[item_id] = {"state": "completed", "cand": cand, "main_at": main, "check": check, "landed": cand,
                             "batch": together}
     return out
