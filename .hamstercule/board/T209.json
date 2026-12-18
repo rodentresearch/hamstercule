@@ -1,0 +1,11 @@
+{
+ "id": "T209",
+ "title": "Decide for T197: Library adoptions record when they happened, so citation weights date them right",
+ "body": "",
+ "kind": "steer",
+ "check": null,
+ "deps": [],
+ "posted_by": "hub",
+ "posted": 1797604381,
+ "target": "T197"
+}
