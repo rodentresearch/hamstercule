@@ -3877,3 +3877,5 @@
 {"t": 1796438825, "event": "lesson", "id": "K186", "what": "lesson", "title": "Team invites at its fake clock, so set t.clock to real time before inviting", "summary": "When a test runs a Team hub on the real clock (t.clock = int(time.time())), build the Team with names=() and t.add() the nodes after setting the clock.", "node": "claude-laptop-3dcff640"}
 {"t": 1796448146, "event": "node_stale", "node": "codex-laptop-7104f128", "commit": "7c7816254e68de629081c214f97e3efbd9041076", "offer": "b1fdcfd65560a1380ac5e146a072d548f81904a8", "why": "running 7c7816254e, hub runs b1fdcfd655"}
 {"t": 1796448150, "event": "node_stale", "node": "claude-laptop-3dcff640", "commit": "7c7816254e68de629081c214f97e3efbd9041076", "offer": "b1fdcfd65560a1380ac5e146a072d548f81904a8", "why": "running 7c7816254e, hub runs b1fdcfd655"}
+{"t": 1797552684, "event": "renewed", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797552684, "event": "node_stale", "node": "Pommedeterre08314-dc730941", "commit": null, "offer": "b1fdcfd65560a1380ac5e146a072d548f81904a8", "why": "no code commit reported (pre-update node)"}
