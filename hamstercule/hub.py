@@ -1557,6 +1557,36 @@ class Hub:
             self.ws.write_json(self.ws.p("local", "live.json"), live)
         return {"ok": True}
 
+    def on_peer(self, turn, node, body, now):
+        """An agent at work on a board task asks the run for a specific missing fact: the answer is quoted evidence
+        from the one other task whose records match the need best (askpeer.answer), never its own task's, never a
+        person's thread. Retrieval only. At most [board] ask_peer_max asks an attempt (a lease); each is logged as
+        `peer_ask`. It changes no task's state."""
+        from . import askpeer
+        tid = body.get("task")
+        rec = turn.tasks.get(tid)
+        if not rec or rec["state"] != "leased" or rec["node"] != node or rec["lease"] != body.get("lease") \
+                or not rec.get("item"):
+            return {"ok": False, "error": "you do not hold that board task any more"}
+        need = " ".join(str(body.get("need") or "").split())[:messages.MAX_CHARS]
+        decision = " ".join(str(body.get("decision") or "").split())[:messages.MAX_CHARS]
+        if not need:
+            return {"ok": False, "error": "say what you need: the specific fact your task is missing"}
+        cap = int(self.ws.cfg["board"].get("ask_peer_max", askpeer.MAX_ASKS))
+        path = self.ws.p("local", "peer_ask.json")
+        asked = self.ws.read_json(path, {})
+        key = f"{tid} {rec['lease']}"
+        if asked.get(key, 0) >= cap:
+            return {"ok": False, "error": f"this attempt has asked other tasks {asked[key]} times, the limit of this "
+                                          f"run ([board] ask_peer_max = {cap}): go on with what you have"}
+        got = askpeer.answer(self.ws, turn.board["items"], rec["item"], need, decision)
+        n = asked.pop(key, 0) + 1                   # moved to the end, so the newest attempts are the ones kept
+        asked[key] = n
+        self.ws.write_json(path, dict(list(asked.items())[-500:]))
+        self.ws.event("peer_ask", task=tid, need=need, decision=decision, peer=got["peer"], ids=got["ids"],
+                      chars=got["chars"])
+        return {"ok": True, "peer": got["peer"], "ids": got["ids"], "text": got["text"]}
+
     def on_approach(self, turn, node, body, now):
         """A prover says which approach it is about to take. The first prover of a round to name one has it."""
         rec = turn.tasks.get(body.get("task"))

@@ -100,6 +100,11 @@ TOOLS = [
                       "`description`. It is kept as a proposal that no agent loads until a person approves it on the "
                       "hub machine; a file a program could run needs that person's explicit approval as well.",
      need(S(files={"type": "object", "additionalProperties": STR}, idempotency_key=KEY), "files")),
+    ("ask_peer", "Ask the run for one specific missing fact that another task may have found: the answer quotes, "
+                 "with ids, up to 3 passages from the one other task whose progress notes, thread notes or landed "
+                 "report match `need` and `decision` best, or says no peer record matches. A few asks an attempt; "
+                 "not for general reading (use `recall`), and not a question to a person (use `task_ask`).",
+     need(S(task=STR, need=STR, known=STR, decision=STR), "task", "need")),
     ("recall", "Search what the run knows: the library (shared, unverified), the ledger (verified) and the board.",
      need(S(query=STR, where={"type": "string", "enum": ["library", "ledger", "board"]}), "query")),
     ("library_read", "A library entry in full, or `chars` characters of its text from `at` (a long paper; "
@@ -437,6 +442,13 @@ def tool_task_ask(hub, member, task, question):
     _, rec = _held(hub, member, task)
     _send(hub, member, "ask", {"task": task, "lease": rec["lease"], "question": question})
     return {"asked": task, "note": "the run's orchestrator decides it, and the task is no longer yours: go on"}
+
+
+def tool_ask_peer(hub, member, task, need, known="", decision=""):
+    _, rec = _held(hub, member, task)
+    reply = _send(hub, member, "peer", {"task": task, "lease": rec["lease"], "need": need, "known": known,
+                                        "decision": decision})
+    return {"peer": reply.get("peer"), "ids": reply.get("ids", []), "answer": reply.get("text")}
 
 
 def tool_task_flag(hub, member, task, reason):

@@ -61,16 +61,26 @@ long output to the part that matters before you move on.
 - To find what the run knows, use `ham recall` with a precise query rather than reading the library index top \
 to bottom."""
 
+# The one line on asking other tasks' records (askpeer.py, after Ask on Demand, arXiv 2610.41378). In every arm of
+# the A/B splits alike, so that no arm's comparison changes.
+ASK_PEER = """## Asking other tasks
+
+When your task misses one specific fact another task may already have found, `ham ask-peer --need "<the fact>" \
+--known "<what you know>" --decision "<what it settles>"` quotes the best-matching task's notes with ids (a few asks \
+an attempt); not for general reading."""
+
 
 def section(ws, wt=None, with_map=True, with_skill=False) -> str:
     """The shared section's text: what the run trusts, then CONTEXT_SKILL when `with_skill`, then the code map of
     the worktree `wt` in the room left within BUDGET (none when `with_map` is False); "" when there is neither
     trusted record nor map (the skill alone never makes a project's worktree get an AGENTS.md)."""
     trusted = _trusted(ws)
-    skill = CONTEXT_SKILL if with_skill and len(trusted) + len(CONTEXT_SKILL) + 2 <= BUDGET else ""
+    ask = ASK_PEER if len(trusted) + len(ASK_PEER) + 2 <= BUDGET else ""
+    skill = CONTEXT_SKILL if with_skill and len(trusted) + len(ask) + len(CONTEXT_SKILL) + 4 <= BUDGET else ""
     cmap = ""
     if wt is not None and with_map:
-        room = BUDGET - len(trusted) - (2 if trusted else 0) - (len(skill) + 2 if skill else 0)
+        room = BUDGET - len(trusted) - (2 if trusted else 0) - (len(ask) + 2 if ask else 0) \
+            - (len(skill) + 2 if skill else 0)
         if room >= MIN_MAP_HEADROOM:
             try:
                 cmap = codemap.build(Path(wt), min(MAP_BUDGET, room))
@@ -78,7 +88,7 @@ def section(ws, wt=None, with_map=True, with_skill=False) -> str:
                 cmap = ""
     if not (trusted or cmap):
         return ""
-    return "\n\n".join(x for x in (trusted, skill, cmap) if x)
+    return "\n\n".join(x for x in (trusted, skill, ask, cmap) if x)
 
 
 def _trusted(ws) -> str:

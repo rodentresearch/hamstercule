@@ -2321,6 +2321,28 @@ def cmd_progress(args):
     return 0
 
 
+def cmd_ask_peer(args):
+    """An agent at work on a board task asks the run for one specific missing fact, and gets quoted evidence from
+    the one other task whose records match it best (askpeer.py on the hub). Not a question to a person: that is
+    `ham work ask`."""
+    from . import node as nodemod
+    n = nodemod.Node(nodemod.find_node(args.C))
+    held = [t for t, l in n.cfg["leases"].items() if l.get("role") == "worker"]
+    if args.task:
+        tid = args.task if args.task in n.cfg["leases"] else next((t for t in held if t.split(".")[0] == args.task), None)
+    else:
+        tid = held[0] if len(held) == 1 else None
+    if not tid:
+        raise HamError(f"name the task you hold with --task ({', '.join(held) or 'this node holds none'})")
+    reply = n.send("peer", {"task": tid, "lease": n.cfg["leases"][tid]["lease"], "need": args.need,
+                            "known": args.known, "decision": args.decision})
+    if not reply.get("ok"):
+        print(f"not answered: {reply.get('error')}")
+        return 1
+    print(reply.get("text") or "no peer record matches")
+    return 0
+
+
 def cmd_notes(args):
     from . import node as nodemod
     n = nodemod.Node(nodemod.find_node(args.C))
@@ -2853,6 +2875,12 @@ def main(argv=None) -> int:
     p.add_argument("task")
     p.add_argument("text", nargs="+", help="what you did, what you found, what is next: a few sentences")
     p.add_argument("--milestone", action="store_true", help="a milestone: a result, a dead end, ready to hand in")
+    p = add("ask-peer", cmd_ask_peer, "ask the run for one specific missing fact: quoted evidence from the one other "
+                                      "task whose records answer it best (not a question to a person)")
+    p.add_argument("--need", required=True, help="the specific fact your task is missing")
+    p.add_argument("--known", default="", help="what you already know about it")
+    p.add_argument("--decision", default="", help="the decision the answer will settle")
+    p.add_argument("--task", help="the task you hold (T207 or T207.do); needed when this node holds several")
     add("guide", cmd_guide, "instructions for an agent in a session (Antigravity, Codex, Cursor, ...) to work this run")
     add("hook", cmd_hook).add_argument("--event", default="PostToolUse")
     p = sub.add_parser("skills", aliases=["skill"], help="skills for your agent programs: install | remove "
