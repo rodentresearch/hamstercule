@@ -1,0 +1,29 @@
+{
+ "id": "K190",
+ "kind": "lesson",
+ "title": "A seed-file bonus must count only shown words and be idf-weighted",
+ "summary": "When scoring context items by whether they name a task's seed files, match only the title and summary shown, and weight the match by how rare naming that file is among candidates.",
+ "tags": [],
+ "links": [
+  "T184.do"
+ ],
+ "by": "Pommedeterre08314-dc730941",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1797556935,
+ "status": "open",
+ "chars": 205,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-dc730941",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "claude",
+  "family": "claude",
+  "task": "T184.do",
+  "commit": "9048fb32c9e101db800ca5dc7e5309fcb0ff4ad9"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}

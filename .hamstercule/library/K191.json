@@ -1,0 +1,31 @@
+{
+ "id": "K191",
+ "kind": "lesson",
+ "title": "node.with_notes rewrites a prompt's notes block from messages.render",
+ "summary": "Any filtering of a task's notes in its prompt must live in messages.render's default (it reads board/state.json), not only in board.prompt.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T184.do"
+ ],
+ "by": "Pommedeterre08314-dc730941",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1797556935,
+ "status": "open",
+ "chars": 201,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-dc730941",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "claude",
+  "family": "claude",
+  "task": "T184.do",
+  "commit": "9048fb32c9e101db800ca5dc7e5309fcb0ff4ad9"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
