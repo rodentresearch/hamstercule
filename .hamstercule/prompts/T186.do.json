@@ -1,0 +1,15 @@
+{
+ "id": "T186.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T186/report.md"
+ },
+ "ctx": {
+  "item": "T186",
+  "part": "do",
+  "kind": "do",
+  "title": "The context census reads the selector section, anchor paths and every A/B arm, and splits its table by arm",
+  "difficulty": "medium"
+ }
+}
