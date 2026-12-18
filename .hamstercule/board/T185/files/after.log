@@ -1,0 +1,882 @@
+J52fa7dfd5896: queued, next to start; it waits for pve1-gpu
+J52fa7dfd5896: placed on pve1-gpu
+J52fa7dfd5896: running on pve1-gpu
+cpus 24 load procs 8
+run 1: pass in 4.1s
+     0.79 /v1/token None took 0.00s []
+     0.80 /v1/envelope want took 0.08s ['T001.do', 'T002.do']
+     0.88 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.99 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     1.03 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     1.03 START T001.do
+     1.03 START T002.do
+     1.04 /v1/compute/status None took 0.00s []
+     1.04 START T001.do
+     1.06 /v1/compute/status None took 0.00s []
+     1.05 /v1/envelope beat took 0.09s []
+     1.14 /v1/envelope release took 0.09s []
+     1.23 /v1/envelope beat took 0.03s []
+     3.26 /v1/envelope want took 0.07s ['T002.do', 'T001.do']
+     3.34 /v1/published?gen=10&wait=25 None took 0.00s []
+     3.44 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     3.44 START T001.do
+     3.45 /v1/compute/status None took 0.00s []
+     3.45 START T001.do
+     3.44 /v1/envelope release took 0.07s []
+     3.51 /v1/envelope release took 0.06s []
+run 2: pass in 4.0s
+     0.77 /v1/token None took 0.00s []
+     0.77 /v1/envelope want took 0.06s ['T001.do', 'T002.do']
+     0.82 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.94 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.99 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.99 START T001.do
+     0.99 START T002.do
+     1.00 /v1/compute/status None took 0.00s []
+     1.00 START T001.do
+     1.01 /v1/compute/status None took 0.00s []
+     1.01 /v1/envelope release took 0.07s []
+     1.09 /v1/envelope beat took 0.03s []
+     1.13 /v1/envelope beat took 0.06s []
+     3.20 /v1/envelope want took 0.07s ['T002.do', 'T001.do']
+     3.27 /v1/published?gen=10&wait=25 None took 0.00s []
+     3.38 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     3.39 START T001.do
+     3.39 /v1/envelope release took 0.08s []
+     3.47 /v1/envelope release took 0.09s []
+run 3: pass in 4.2s
+     0.92 /v1/token None took 0.00s []
+     0.92 /v1/envelope want took 0.10s ['T001.do', 'T002.do']
+     1.02 /v1/published?gen=7&wait=25 None took 0.00s []
+     1.15 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     1.19 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     1.20 START T001.do
+     1.20 START T002.do
+     1.21 /v1/compute/status None took 0.00s []
+     1.21 START T001.do
+     1.22 /v1/compute/status None took 0.00s []
+     1.22 /v1/envelope release took 0.07s []
+     1.29 /v1/envelope beat took 0.03s []
+     1.33 /v1/envelope beat took 0.07s []
+     3.40 /v1/envelope want took 0.08s ['T002.do', 'T001.do']
+     3.48 /v1/published?gen=10&wait=25 None took 0.00s []
+     3.58 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     3.58 START T001.do
+     3.60 /v1/compute/status None took 0.00s []
+     3.60 START T001.do
+     3.59 /v1/envelope release took 0.09s []
+     3.69 /v1/envelope release took 0.10s []
+run 4: pass in 4.1s
+     0.89 /v1/token None took 0.00s []
+     0.89 /v1/envelope want took 0.09s ['T001.do', 'T002.do']
+     0.98 /v1/published?gen=7&wait=25 None took 0.00s []
+     1.10 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     1.15 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     1.16 START T001.do
+     1.16 START T002.do
+     1.17 /v1/compute/status None took 0.00s []
+     1.17 START T001.do
+     1.18 /v1/compute/status None took 0.00s []
+     1.18 /v1/envelope beat took 0.07s []
+     1.25 /v1/envelope release took 0.08s []
+     1.33 /v1/envelope beat took 0.03s []
+     3.36 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     3.42 /v1/published?gen=10&wait=25 None took 0.00s []
+     3.50 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     3.51 START T001.do
+     3.52 /v1/compute/status None took 0.00s []
+     3.52 START T001.do
+     3.51 /v1/envelope release took 0.07s []
+     3.58 /v1/envelope release took 0.06s []
+run 5: pass in 4.1s
+     0.82 /v1/token None took 0.00s []
+     0.82 /v1/envelope want took 0.07s ['T001.do', 'T002.do']
+     0.89 /v1/published?gen=7&wait=25 None took 0.00s []
+     1.00 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     1.04 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     1.05 START T001.do
+     1.05 START T002.do
+     1.06 /v1/compute/status None took 0.00s []
+     1.06 START T001.do
+     1.07 /v1/compute/status None took 0.00s []
+     1.07 /v1/envelope beat took 0.07s []
+     1.14 /v1/envelope release took 0.07s []
+     1.21 /v1/envelope beat took 0.02s []
+     3.23 /v1/envelope want took 0.07s ['T002.do', 'T001.do']
+     3.30 /v1/published?gen=10&wait=25 None took 0.00s []
+     3.41 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     3.41 START T001.do
+     3.42 /v1/compute/status None took 0.00s []
+     3.43 START T001.do
+     3.42 /v1/envelope release took 0.08s []
+     3.50 /v1/envelope release took 0.07s []
+run 6: pass in 4.2s
+     0.83 /v1/token None took 0.00s []
+     0.83 /v1/envelope want took 0.07s ['T001.do', 'T002.do']
+     0.90 /v1/published?gen=7&wait=25 None took 0.00s []
+     1.03 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     1.08 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     1.08 START T001.do
+     1.08 START T002.do
+     1.09 /v1/compute/status None took 0.00s []
+     1.10 START T001.do
+     1.10 /v1/compute/status None took 0.00s []
+     1.11 /v1/envelope release took 0.08s []
+     1.19 /v1/envelope beat took 0.03s []
+     1.24 /v1/envelope beat took 0.07s []
+     3.32 /v1/envelope want took 0.08s ['T002.do', 'T001.do']
+     3.39 /v1/published?gen=10&wait=25 None took 0.00s []
+     3.51 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     3.51 START T001.do
+     3.52 /v1/compute/status None took 0.00s []
+     3.52 START T001.do
+     3.52 /v1/envelope release took 0.08s []
+     3.60 /v1/envelope release took 0.08s []
+run 7: pass in 4.5s
+     1.15 /v1/token None took 0.00s []
+     1.15 /v1/envelope want took 0.11s ['T001.do', 'T002.do']
+     1.26 /v1/published?gen=7&wait=25 None took 0.00s []
+     1.40 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     1.46 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     1.46 START T001.do
+     1.47 START T002.do
+     1.48 /v1/compute/status None took 0.00s []
+     1.48 START T001.do
+     1.49 /v1/compute/status None took 0.00s []
+     1.49 /v1/envelope release took 0.10s []
+     1.60 /v1/envelope beat took 0.03s []
+     1.65 /v1/envelope beat took 0.08s []
+     3.74 /v1/envelope want took 0.07s ['T002.do', 'T001.do']
+     3.81 /v1/published?gen=10&wait=25 None took 0.00s []
+     3.91 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     3.91 START T001.do
+     3.92 /v1/compute/status None took 0.00s []
+     3.92 START T001.do
+     3.92 /v1/envelope release took 0.07s []
+     3.99 /v1/envelope release took 0.06s []
+run 8: pass in 4.2s
+     0.84 /v1/token None took 0.00s []
+     0.84 /v1/envelope want took 0.09s ['T001.do', 'T002.do']
+     0.93 /v1/published?gen=7&wait=25 None took 0.00s []
+     1.06 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     1.11 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     1.11 START T001.do
+     1.12 START T002.do
+     1.12 /v1/compute/status None took 0.00s []
+     1.12 START T001.do
+     1.14 /v1/compute/status None took 0.00s []
+     1.14 /v1/envelope beat took 0.08s []
+     1.22 /v1/envelope release took 0.08s []
+     1.30 /v1/envelope beat took 0.03s []
+     3.33 /v1/envelope want took 0.07s ['T002.do', 'T001.do']
+     3.41 /v1/published?gen=10&wait=25 None took 0.00s []
+     3.52 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     3.52 START T001.do
+     3.53 /v1/compute/status None took 0.00s []
+     3.54 START T001.do
+     3.53 /v1/envelope release took 0.08s []
+     3.61 /v1/envelope release took 0.07s []
+run 9: pass in 4.3s
+     0.84 /v1/token None took 0.00s []
+     0.84 /v1/envelope want took 0.09s ['T001.do', 'T002.do']
+     0.93 /v1/published?gen=7&wait=25 None took 0.00s []
+     1.05 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     1.10 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     1.10 START T001.do
+     1.11 START T002.do
+     1.11 /v1/compute/status None took 0.00s []
+     1.12 START T001.do
+     1.13 /v1/compute/status None took 0.00s []
+     1.12 /v1/envelope beat took 0.09s []
+     1.21 /v1/envelope release took 0.10s []
+     1.31 /v1/envelope beat took 0.03s []
+     3.34 /v1/envelope want took 0.09s ['T002.do', 'T001.do']
+     3.43 /v1/published?gen=10&wait=25 None took 0.00s []
+     3.58 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     3.59 START T001.do
+     3.60 /v1/compute/status None took 0.00s []
+     3.60 START T001.do
+     3.60 /v1/envelope release took 0.10s []
+     3.70 /v1/envelope release took 0.10s []
+run 10: pass in 4.4s
+     0.98 /v1/token None took 0.00s []
+     0.99 /v1/envelope want took 0.09s ['T001.do', 'T002.do']
+     1.08 /v1/published?gen=7&wait=25 None took 0.00s []
+     1.21 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     1.26 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     1.27 START T001.do
+     1.27 START T002.do
+     1.28 /v1/compute/status None took 0.00s []
+     1.28 START T001.do
+     1.29 /v1/compute/status None took 0.00s []
+     1.29 /v1/envelope release took 0.08s []
+     1.37 /v1/envelope beat took 0.03s []
+     1.41 /v1/envelope beat took 0.07s []
+     3.49 /v1/envelope want took 0.09s ['T002.do', 'T001.do']
+     3.58 /v1/published?gen=10&wait=25 None took 0.00s []
+     3.73 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     3.73 START T001.do
+     3.73 /v1/envelope release took 0.08s []
+     3.82 /v1/envelope release took 0.09s []
+run 11: pass in 4.2s
+     0.95 /v1/token None took 0.00s []
+     0.95 /v1/envelope want took 0.08s ['T001.do', 'T002.do']
+     1.03 /v1/published?gen=7&wait=25 None took 0.00s []
+     1.15 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     1.20 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     1.21 START T001.do
+     1.21 START T002.do
+     1.22 /v1/compute/status None took 0.00s []
+     1.22 START T001.do
+     1.23 /v1/compute/status None took 0.00s []
+     1.23 /v1/envelope release took 0.07s []
+     1.31 /v1/envelope beat took 0.03s []
+     1.35 /v1/envelope beat took 0.07s []
+     3.43 /v1/envelope want took 0.06s ['T002.do', 'T001.do']
+     3.49 /v1/published?gen=10&wait=25 None took 0.00s []
+     3.58 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     3.59 START T001.do
+     3.60 /v1/compute/status None took 0.00s []
+     3.60 START T001.do
+     3.59 /v1/envelope release took 0.07s []
+     3.67 /v1/envelope release took 0.07s []
+run 12: pass in 3.9s
+     0.81 /v1/token None took 0.00s []
+     0.82 /v1/envelope want took 0.08s ['T001.do', 'T002.do']
+     0.89 /v1/published?gen=7&wait=25 None took 0.00s []
+     1.01 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     1.05 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     1.05 START T001.do
+     1.05 START T002.do
+     1.06 /v1/compute/status None took 0.00s []
+     1.06 START T001.do
+     1.07 /v1/compute/status None took 0.00s []
+     1.07 /v1/envelope beat took 0.06s []
+     1.13 /v1/envelope release took 0.07s []
+     1.20 /v1/envelope beat took 0.02s []
+     3.22 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     3.27 /v1/published?gen=10&wait=25 None took 0.00s []
+     3.34 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     3.34 START T001.do
+     3.35 /v1/compute/status None took 0.00s []
+     3.35 START T001.do
+     3.35 /v1/envelope release took 0.05s []
+     3.40 /v1/envelope release took 0.05s []
+run 13: pass in 3.6s
+     0.56 /v1/token None took 0.00s []
+     0.57 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.62 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.70 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.73 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.73 START T001.do
+     0.73 START T002.do
+     0.74 /v1/compute/status None took 0.00s []
+     0.74 START T001.do
+     0.75 /v1/compute/status None took 0.00s []
+     0.75 /v1/envelope beat took 0.05s []
+     0.80 /v1/envelope release took 0.05s []
+     0.85 /v1/envelope beat took 0.02s []
+     2.87 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.92 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.99 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.99 START T001.do
+     3.00 /v1/compute/status None took 0.00s []
+     3.00 START T001.do
+     3.00 /v1/envelope release took 0.06s []
+     3.06 /v1/envelope release took 0.05s []
+run 14: pass in 3.6s
+     0.56 /v1/token None took 0.00s []
+     0.56 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.61 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.69 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.72 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.72 START T001.do
+     0.72 START T002.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.73 START T001.do
+     0.73 /v1/compute/status None took 0.00s []
+     0.73 /v1/envelope release took 0.05s []
+     0.78 /v1/envelope beat took 0.02s []
+     0.81 /v1/envelope beat took 0.04s []
+     2.85 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.90 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.99 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.99 START T001.do
+     3.00 /v1/compute/status None took 0.00s []
+     3.00 START T001.do
+     3.00 /v1/envelope release took 0.06s []
+     3.05 /v1/envelope release took 0.05s []
+run 15: pass in 3.5s
+     0.54 /v1/token None took 0.00s []
+     0.55 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.59 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.67 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.70 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.70 START T001.do
+     0.70 START T002.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 START T001.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.72 /v1/envelope beat took 0.04s []
+     0.76 /v1/envelope release took 0.05s []
+     0.81 /v1/envelope beat took 0.02s []
+     2.83 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.88 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.95 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.95 START T001.do
+     2.96 /v1/compute/status None took 0.00s []
+     2.96 START T001.do
+     2.95 /v1/envelope release took 0.05s []
+     3.00 /v1/envelope release took 0.05s []
+run 16: pass in 3.5s
+     0.55 /v1/token None took 0.00s []
+     0.55 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.60 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.67 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.70 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.71 START T001.do
+     0.71 START T002.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 START T001.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.72 /v1/envelope beat took 0.04s []
+     0.77 /v1/envelope release took 0.05s []
+     0.81 /v1/envelope beat took 0.02s []
+     2.83 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.88 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.95 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.96 START T001.do
+     2.96 /v1/compute/status None took 0.00s []
+     2.96 START T001.do
+     2.96 /v1/envelope release took 0.05s []
+     3.01 /v1/envelope release took 0.05s []
+run 17: pass in 3.5s
+     0.54 /v1/token None took 0.00s []
+     0.54 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.59 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.66 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.69 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.70 START T001.do
+     0.70 START T002.do
+     0.70 /v1/compute/status None took 0.00s []
+     0.70 START T001.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 /v1/envelope beat took 0.04s []
+     0.76 /v1/envelope release took 0.05s []
+     0.80 /v1/envelope beat took 0.02s []
+     2.82 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.87 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.94 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.94 START T001.do
+     2.95 /v1/compute/status None took 0.00s []
+     2.95 START T001.do
+     2.94 /v1/envelope release took 0.05s []
+     2.99 /v1/envelope release took 0.05s []
+run 18: pass in 3.6s
+     0.54 /v1/token None took 0.00s []
+     0.54 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.59 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.67 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.70 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.70 START T001.do
+     0.70 START T002.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 START T001.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 /v1/envelope beat took 0.04s []
+     0.76 /v1/envelope release took 0.05s []
+     0.81 /v1/envelope beat took 0.02s []
+     2.83 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.88 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.95 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.95 START T001.do
+     2.96 /v1/compute/status None took 0.00s []
+     2.96 START T001.do
+     2.96 /v1/envelope release took 0.06s []
+     3.02 /v1/envelope release took 0.05s []
+run 19: pass in 3.6s
+     0.57 /v1/token None took 0.00s []
+     0.58 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.63 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.71 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.74 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.74 START T001.do
+     0.74 START T002.do
+     0.75 /v1/compute/status None took 0.00s []
+     0.75 START T001.do
+     0.75 /v1/compute/status None took 0.00s []
+     0.75 /v1/envelope beat took 0.04s []
+     0.80 /v1/envelope release took 0.05s []
+     0.85 /v1/envelope beat took 0.02s []
+     2.86 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.91 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.98 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.98 START T001.do
+     2.99 /v1/compute/status None took 0.00s []
+     2.99 START T001.do
+     2.99 /v1/envelope release took 0.05s []
+     3.04 /v1/envelope release took 0.05s []
+run 20: pass in 3.6s
+     0.54 /v1/token None took 0.00s []
+     0.55 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.60 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.67 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.70 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.71 START T001.do
+     0.71 START T002.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 START T001.do
+     0.73 /v1/compute/status None took 0.00s []
+     0.72 /v1/envelope beat took 0.05s []
+     0.77 /v1/envelope release took 0.05s []
+     0.82 /v1/envelope beat took 0.02s []
+     2.84 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.89 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.96 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.96 START T001.do
+     2.97 /v1/compute/status None took 0.00s []
+     2.97 START T001.do
+     2.97 /v1/envelope release took 0.05s []
+     3.02 /v1/envelope release took 0.05s []
+run 21: pass in 3.5s
+     0.54 /v1/token None took 0.00s []
+     0.54 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.59 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.66 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.69 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.70 START T001.do
+     0.70 START T002.do
+     0.70 /v1/compute/status None took 0.00s []
+     0.70 START T001.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 /v1/envelope beat took 0.05s []
+     0.76 /v1/envelope release took 0.05s []
+     0.81 /v1/envelope beat took 0.02s []
+     2.82 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.87 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.94 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.95 START T001.do
+     2.95 /v1/compute/status None took 0.00s []
+     2.95 START T001.do
+     2.95 /v1/envelope release took 0.05s []
+     3.00 /v1/envelope release took 0.05s []
+run 22: pass in 3.5s
+     0.55 /v1/token None took 0.00s []
+     0.55 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.60 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.68 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.71 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.71 START T001.do
+     0.71 START T002.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 START T001.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.72 /v1/envelope beat took 0.04s []
+     0.77 /v1/envelope release took 0.05s []
+     0.82 /v1/envelope beat took 0.02s []
+     2.83 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.88 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.95 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.95 START T001.do
+     2.96 /v1/compute/status None took 0.00s []
+     2.96 START T001.do
+     2.96 /v1/envelope release took 0.05s []
+     3.01 /v1/envelope release took 0.05s []
+run 23: pass in 3.6s
+     0.55 /v1/token None took 0.00s []
+     0.55 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.60 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.67 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.70 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.71 START T001.do
+     0.71 START T002.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 START T001.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.72 /v1/envelope beat took 0.04s []
+     0.76 /v1/envelope release took 0.05s []
+     0.81 /v1/envelope beat took 0.02s []
+     2.83 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.88 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.96 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.96 START T001.do
+     2.97 /v1/compute/status None took 0.00s []
+     2.97 START T001.do
+     2.96 /v1/envelope release took 0.05s []
+     3.02 /v1/envelope release took 0.05s []
+run 24: pass in 3.6s
+     0.55 /v1/token None took 0.00s []
+     0.55 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.60 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.68 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.71 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.71 START T001.do
+     0.71 START T002.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.72 START T001.do
+     0.73 /v1/compute/status None took 0.00s []
+     0.73 /v1/envelope beat took 0.05s []
+     0.77 /v1/envelope release took 0.05s []
+     0.82 /v1/envelope beat took 0.02s []
+     2.84 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.89 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.96 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.97 START T001.do
+     2.97 /v1/compute/status None took 0.00s []
+     2.97 START T001.do
+     2.97 /v1/envelope release took 0.05s []
+     3.02 /v1/envelope release took 0.05s []
+run 25: pass in 3.5s
+     0.53 /v1/token None took 0.00s []
+     0.54 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.59 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.66 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.69 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.70 START T001.do
+     0.70 START T002.do
+     0.70 /v1/compute/status None took 0.00s []
+     0.70 START T001.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 /v1/envelope beat took 0.04s []
+     0.76 /v1/envelope release took 0.05s []
+     0.80 /v1/envelope beat took 0.02s []
+     2.83 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.88 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.95 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.95 START T001.do
+     2.96 /v1/compute/status None took 0.00s []
+     2.96 START T001.do
+     2.95 /v1/envelope release took 0.05s []
+     3.01 /v1/envelope release took 0.05s []
+run 26: pass in 3.5s
+     0.54 /v1/token None took 0.00s []
+     0.54 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.60 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.67 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.71 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.71 START T001.do
+     0.71 START T002.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.72 START T001.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.72 /v1/envelope beat took 0.04s []
+     0.77 /v1/envelope release took 0.05s []
+     0.82 /v1/envelope beat took 0.02s []
+     2.84 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.89 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.96 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.96 START T001.do
+     2.97 /v1/compute/status None took 0.00s []
+     2.97 START T001.do
+     2.96 /v1/envelope release took 0.05s []
+     3.01 /v1/envelope release took 0.05s []
+run 27: pass in 3.6s
+     0.54 /v1/token None took 0.00s []
+     0.55 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.60 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.68 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.71 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.72 START T001.do
+     0.72 START T002.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.72 START T001.do
+     0.73 /v1/compute/status None took 0.00s []
+     0.73 /v1/envelope beat took 0.05s []
+     0.78 /v1/envelope release took 0.05s []
+     0.83 /v1/envelope beat took 0.02s []
+     2.85 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.89 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.96 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.97 START T001.do
+     2.97 /v1/compute/status None took 0.00s []
+     2.98 START T001.do
+     2.97 /v1/envelope release took 0.05s []
+     3.02 /v1/envelope release took 0.05s []
+run 28: pass in 3.6s
+     0.53 /v1/token None took 0.00s []
+     0.54 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.58 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.66 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.69 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.69 START T001.do
+     0.69 START T002.do
+     0.70 /v1/compute/status None took 0.00s []
+     0.70 START T001.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 /v1/envelope beat took 0.04s []
+     0.75 /v1/envelope release took 0.04s []
+     0.80 /v1/envelope beat took 0.02s []
+     2.82 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.87 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.95 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.95 START T001.do
+     2.96 /v1/compute/status None took 0.00s []
+     2.96 START T001.do
+     2.95 /v1/envelope release took 0.06s []
+     3.01 /v1/envelope release took 0.05s []
+run 29: pass in 3.6s
+     0.57 /v1/token None took 0.00s []
+     0.57 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.62 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.70 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.74 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.74 START T001.do
+     0.74 START T002.do
+     0.75 /v1/compute/status None took 0.00s []
+     0.75 START T001.do
+     0.76 /v1/compute/status None took 0.00s []
+     0.76 /v1/envelope beat took 0.06s []
+     0.82 /v1/envelope release took 0.05s []
+     0.87 /v1/envelope beat took 0.05s []
+     2.92 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.96 /v1/published?gen=11&wait=25 None took 0.00s []
+     3.03 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     3.04 START T001.do
+     3.04 /v1/compute/status None took 0.00s []
+     3.04 START T001.do
+     3.04 /v1/envelope release took 0.05s []
+     3.09 /v1/envelope release took 0.05s []
+run 30: pass in 3.6s
+     0.55 /v1/token None took 0.00s []
+     0.55 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.60 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.67 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.70 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.71 START T001.do
+     0.71 START T002.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 START T001.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.72 /v1/envelope beat took 0.04s []
+     0.77 /v1/envelope release took 0.05s []
+     0.82 /v1/envelope beat took 0.02s []
+     2.84 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.89 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.96 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.97 START T001.do
+     2.97 /v1/compute/status None took 0.00s []
+     2.97 START T001.do
+     2.97 /v1/envelope release took 0.05s []
+     3.02 /v1/envelope release took 0.05s []
+run 31: pass in 3.5s
+     0.54 /v1/token None took 0.00s []
+     0.54 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.59 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.67 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.70 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.70 START T001.do
+     0.70 START T002.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 START T001.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.72 /v1/envelope beat took 0.04s []
+     0.76 /v1/envelope release took 0.05s []
+     0.81 /v1/envelope beat took 0.02s []
+     2.83 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.88 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.95 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.95 START T001.do
+     2.96 /v1/compute/status None took 0.00s []
+     2.96 START T001.do
+     2.96 /v1/envelope release took 0.05s []
+     3.01 /v1/envelope release took 0.05s []
+run 32: pass in 3.5s
+     0.55 /v1/token None took 0.00s []
+     0.55 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.60 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.68 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.70 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.71 START T001.do
+     0.71 START T002.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 START T001.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.72 /v1/envelope beat took 0.04s []
+     0.77 /v1/envelope release took 0.05s []
+     0.82 /v1/envelope beat took 0.02s []
+     2.83 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.89 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.96 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.96 START T001.do
+     2.97 /v1/compute/status None took 0.00s []
+     2.97 START T001.do
+     2.96 /v1/envelope release took 0.05s []
+     3.02 /v1/envelope release took 0.05s []
+run 33: pass in 3.6s
+     0.55 /v1/token None took 0.00s []
+     0.56 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.61 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.69 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.72 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.72 START T001.do
+     0.72 START T002.do
+     0.73 /v1/compute/status None took 0.00s []
+     0.73 START T001.do
+     0.73 /v1/compute/status None took 0.00s []
+     0.73 /v1/envelope beat took 0.04s []
+     0.78 /v1/envelope release took 0.05s []
+     0.83 /v1/envelope beat took 0.02s []
+     2.85 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.90 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.97 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.97 START T001.do
+     2.98 /v1/compute/status None took 0.00s []
+     2.98 START T001.do
+     2.97 /v1/envelope release took 0.05s []
+     3.03 /v1/envelope release took 0.05s []
+run 34: pass in 3.6s
+     0.54 /v1/token None took 0.00s []
+     0.54 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.59 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.67 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.70 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.70 START T001.do
+     0.70 START T002.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 START T001.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.72 /v1/envelope beat took 0.04s []
+     0.76 /v1/envelope release took 0.05s []
+     0.81 /v1/envelope beat took 0.02s []
+     2.83 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.88 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.96 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.96 START T001.do
+     2.97 /v1/compute/status None took 0.00s []
+     2.97 START T001.do
+     2.96 /v1/envelope release took 0.05s []
+     3.02 /v1/envelope release took 0.05s []
+run 35: pass in 3.5s
+     0.54 /v1/token None took 0.00s []
+     0.54 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.59 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.67 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.70 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.70 START T001.do
+     0.70 START T002.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 START T001.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.72 /v1/envelope beat took 0.04s []
+     0.76 /v1/envelope release took 0.05s []
+     0.81 /v1/envelope beat took 0.02s []
+     2.83 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.88 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.95 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.96 START T001.do
+     2.96 /v1/compute/status None took 0.00s []
+     2.97 START T001.do
+     2.96 /v1/envelope release took 0.05s []
+     3.01 /v1/envelope release took 0.05s []
+run 36: pass in 3.5s
+     0.54 /v1/token None took 0.00s []
+     0.54 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.59 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.67 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.70 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.70 START T001.do
+     0.70 START T002.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 START T001.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 /v1/envelope beat took 0.04s []
+     0.76 /v1/envelope release took 0.05s []
+     0.81 /v1/envelope beat took 0.02s []
+     2.83 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.88 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.95 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.95 START T001.do
+     2.96 /v1/compute/status None took 0.00s []
+     2.96 START T001.do
+     2.95 /v1/envelope release took 0.05s []
+     3.00 /v1/envelope release took 0.05s []
+run 37: pass in 3.5s
+     0.54 /v1/token None took 0.00s []
+     0.54 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.59 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.67 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.70 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.70 START T001.do
+     0.70 START T002.do
+     0.70 /v1/compute/status None took 0.00s []
+     0.71 START T001.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 /v1/envelope beat took 0.05s []
+     0.76 /v1/envelope release took 0.05s []
+     0.81 /v1/envelope beat took 0.02s []
+     2.83 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.88 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.95 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.95 START T001.do
+     2.96 /v1/compute/status None took 0.00s []
+     2.96 START T001.do
+     2.95 /v1/envelope release took 0.05s []
+     3.01 /v1/envelope release took 0.05s []
+run 38: pass in 3.6s
+     0.53 /v1/token None took 0.00s []
+     0.53 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.58 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.66 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.69 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.69 START T001.do
+     0.69 START T002.do
+     0.70 /v1/compute/status None took 0.00s []
+     0.70 START T001.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 /v1/envelope beat took 0.04s []
+     0.75 /v1/envelope release took 0.05s []
+     0.80 /v1/envelope beat took 0.02s []
+     2.82 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.88 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.95 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.96 START T001.do
+     2.97 /v1/compute/status None took 0.00s []
+     2.97 START T001.do
+     2.96 /v1/envelope release took 0.05s []
+     3.02 /v1/envelope release took 0.05s []
+run 39: pass in 3.6s
+     0.55 /v1/token None took 0.00s []
+     0.56 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.61 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.68 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.71 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.72 START T001.do
+     0.72 START T002.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.72 START T001.do
+     0.73 /v1/compute/status None took 0.00s []
+     0.73 /v1/envelope beat took 0.04s []
+     0.78 /v1/envelope release took 0.05s []
+     0.83 /v1/envelope beat took 0.02s []
+     2.85 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.90 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.97 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.97 START T001.do
+     2.98 /v1/compute/status None took 0.00s []
+     2.98 START T001.do
+     2.97 /v1/envelope release took 0.05s []
+     3.02 /v1/envelope release took 0.05s []
+run 40: pass in 3.6s
+     0.54 /v1/token None took 0.00s []
+     0.54 /v1/envelope want took 0.05s ['T001.do', 'T002.do']
+     0.59 /v1/published?gen=7&wait=25 None took 0.00s []
+     0.67 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     0.70 /v1/notes?task=T002.do&since=0 None took 0.00s []
+     0.71 START T001.do
+     0.71 START T002.do
+     0.71 /v1/compute/status None took 0.00s []
+     0.71 START T001.do
+     0.72 /v1/compute/status None took 0.00s []
+     0.72 /v1/envelope beat took 0.05s []
+     0.77 /v1/envelope release took 0.05s []
+     0.82 /v1/envelope beat took 0.02s []
+     2.84 /v1/envelope want took 0.05s ['T002.do', 'T001.do']
+     2.89 /v1/published?gen=10&wait=25 None took 0.00s []
+     2.96 /v1/notes?task=T001.do&since=0 None took 0.00s []
+     2.97 START T001.do
+     2.97 /v1/compute/status None took 0.00s []
+     2.98 START T001.do
+     2.97 /v1/envelope release took 0.05s []
+     3.02 /v1/envelope release took 0.05s []
+PASSED 40/40 with 8 busy processes
+....

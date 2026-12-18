@@ -1,0 +1,8 @@
+J12021ce7345f: queued, next to start
+J12021ce7345f: running on pve1-cpu
+== changed code: both tests
+rc=0 ['Ran 2 tests in 4.533s', '', 'OK']
+== slot never given back: slot test must fail
+rc=1 ['Ran 1 test in 21.056s', '', 'FAILED (failures=1)']
+== old node.py: lock test must fail
+rc=1 ['Ran 1 test in 2.940s', '', 'FAILED (failures=1)']
