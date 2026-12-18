@@ -419,5 +419,66 @@ Earlier tasks on these files:
         self.assertEqual(list(census.seed_index(self.PROMPT)), ["hamstercule/a.py", "hamstercule/b.py"])
 
 
+class Focus(unittest.TestCase):
+    PROMPT = Context.PROMPT.replace("## Output files\n", (
+        "## Must / Must not\n\n- Keep the change to hamstercule/a.py, tests/. (task T30's declared scope; files "
+        "outside it are flagged)\n\n## Output files\n"))
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.realpath(self.tmp.name)
+        (Path(self.root) / "prompts").mkdir()
+        for t in ("T30", "T31", "T32"):
+            (Path(self.root) / f"prompts/{t}.do.md").write_text(self.PROMPT)
+        (Path(self.root) / "events.jsonl").write_text("".join(json.dumps(
+            {"event": "task_open", "task": f"{t}.do", "arms": {"seed": s}}) + "\n" for t, s in
+            (("T30", True), ("T31", False), ("T32", True))))
+        self.src = census.Sources(prompts=Path(self.root) / "prompts", events=Path(self.root) / "events.jsonl")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_on_task_log_has_no_off_share(self):
+        r = self.root
+        log = write_log(Path(r) / "T30.do.1.json", r, [
+            ("Read", {"file_path": f"{r}/hamstercule/b.py"}), ("Bash", {"command": "grep -n f hamstercule/a.py"}),
+            ("Read", {"file_path": f"{r}/.hamstercule/problem.md"}), ("Bash", {"command": "ham notes T30"}),
+            ("Edit", {"file_path": f"{r}/hamstercule/a.py", "old_string": "a", "new_string": "b"}),
+            ("Read", {"file_path": f"{r}/tests/test_a.py"})])
+        x = census.focus_row("T30", log, src=self.src)
+        self.assertEqual(x["footprint"]["scope"], ["hamstercule/a.py", "tests/"])
+        self.assertEqual((x["calls"], x["placed"], x["off_task"], x["off_share"]), (6, 5, 0, 0.0))
+        self.assertEqual((x["longest_off_run"], x["edits_outside_scope"], x["calls_before_first_edit"]), (0, 0, 4))
+        self.assertEqual(x["chars_after_last_edit"], 2)          # the last read's "ok"
+
+    def test_off_task_run_and_edit_outside_scope_and_by_arm(self):
+        r = self.root
+        log = write_log(Path(r) / "T31.do.1.json", r, [("Read", {"file_path": f"{r}/hamstercule/a.py"})] + [
+            ("Read", {"file_path": f"{r}/hamstercule/x{i}.py"}) for i in range(6)] + [
+            ("Bash", {"command": "ham recall foo"}), ("Read", {"file_path": f"{r}/hamstercule/b.py"}),
+            ("Edit", {"file_path": f"{r}/hamstercule/a.py", "old_string": "a", "new_string": "b"}),
+            ("Write", {"file_path": f"{r}/hamstercule/z.py", "content": "x"})])
+        x = census.focus_row("T31", log, src=self.src)
+        self.assertEqual((x["longest_off_run"], x["off_task"]), (6, 6))   # the ham call names no path
+        self.assertEqual(x["calls_before_first_edit"], 9)
+        self.assertEqual((x["edits_outside_scope"], x["edits_outside_scope_calls"]), (1, [10]))
+        self.assertEqual(x["footprint"]["change"], ["hamstercule/a.py", "hamstercule/z.py"])
+        log2 = write_log(Path(r) / "T32.do.1.json", r, [
+            ("Edit", {"file_path": f"{r}/hamstercule/a.py", "old_string": "a", "new_string": "b"})])
+        buf = io.StringIO()
+        self.assertEqual(census.main(["focus", str(log), str(log2), "--prompts", f"{r}/prompts", "--board", r,
+                                      "--events", f"{r}/events.jsonl", "--by-arm"], buf), 0)
+        text = buf.getvalue()
+        self.assertIn("by arm seed: seed=off 1 task(s), seed=on 1 task(s)", text)
+        line = next(ln.split() for ln in text.split("by arm seed:")[1].splitlines() if "longest_off_run" in ln)
+        self.assertEqual(line, ["claude", "longest_off_run", "1", "6", "6", "1", "0", "0"])
+        buf = io.StringIO()
+        census.main(["focus", str(log), str(log2), "--prompts", f"{r}/prompts", "--events", f"{r}/events.jsonl",
+                     "--by-arm", "--json"], buf)
+        last = json.loads(buf.getvalue().splitlines()[-1])
+        self.assertEqual(last["by_arm"]["seed"]["on"]["n"], 1)
+        self.assertEqual(last["focus_summary"]["claude"]["longest_off_run"]["median"], 3)
+
+
 if __name__ == "__main__":
     unittest.main()

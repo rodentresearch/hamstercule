@@ -38,6 +38,13 @@ was read, never a census.
 prints, per part of what a do task was handed (task text, seed files and notes, lessons, code map, the rest of
 AGENTS.md), its median size, the share of tasks that used it and its characters per used item: CONTEXT_DOC below
 says what each part is and the rule for 'used'.
+
+    python3 -m hamstercule.census focus LOG... [--root DIR] [--prompts DIR] [--board DIR] [--repo DIR|BUNDLE]
+                                               [--state PATH] [--events PATH] [--by-arm] [--json]
+
+prints, per do task, how much of its tool calls stayed on the task's footprint (scope, seed, final change, picked
+context), its longest off-task run, edits outside its scope, output taken in after its last edit and calls before
+its first edit, then median and p90 per program: FOCUS_DOC below has the rules.
 """
 from __future__ import annotations
 
@@ -1585,6 +1592,290 @@ def context_main(argv=None, out=sys.stdout) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- focus: how much of a task's work stayed on it
+FOCUS_DOC = """The focus census (`python3 -m hamstercule.census focus LOG...`): per do task, how much of the
+agent's work stayed on its task.
+
+The task's footprint (root-relative paths):
+- scope: its declared scope, from --board DIR/<tid>.json's 'scope' (default .hamstercule/board), else the prompt's
+  'Keep the change to ...' rule line.
+- seed: the files '## Where to start' names (prompt, --prompts).
+- change: the files its final change touched: `git diff --name-only C^1 C` of the state item's 'landed', else its
+  'cand' (--state, --repo); without them, the file paths (census IS_PATH) the log's own project edits named.
+- context: the file paths the '## Context picked for this task' item lines name.
+The harness's own files (.hamstercule/, .ham-node/, AGENTS.md, CLAUDE.md, GEMINI.md: the task's prompt, workspace
+and report) are always on the task.
+
+A call's targets: the paths of its read, search and list units (census.units, so a Bash call's segments) and the
+paths stream.classify gives an edit. Every call of the log counts, subagents' too. A path is on the task when it
+is a footprint path, under a footprint directory (a scope 'tests/'), a directory holding one ('.' included: a
+repo-wide search), or a bare file name of one; a path
+outside the root is off it. A call is placed when it names a target; it is off-task when every target it names is
+off the footprint. ham, git, run and other calls name none: they are neither on nor off.
+
+Per task:
+- calls: every tool call; rse_calls: those stream.classify labels read, search or edit; placed: calls with a
+  target; off_task: placed calls that are off-task; off_share: off_task / placed (null for none placed).
+- longest_off_run: the longest run of consecutive off-task calls among the placed calls (unplaced calls in between
+  neither break nor extend it).
+- edits_outside_scope: project edit calls (stream.Activity.project_edit, not failed) none of whose paths is in the
+  declared scope (a scope path, or under a scope directory) or the harness's files; null when the scope is unknown.
+  'None of' and not 'any': stream.classify can take a sed script for a path, and such a call edits a scope file.
+- chars_after_last_edit: characters of tool output of every call after the last project edit (all calls when
+  there is none).
+- calls_before_first_edit: the calls before the first project edit (all calls when there is none).
+
+Summary per program: n tasks and the median and p90 of each number. --by-arm (with --events, default
+.hamstercule/events.jsonl): the same per program split by each key of the tasks' task_open arms, one cell per value
+(on, off; '-' for a task with no such arm), with n per cell. --json: one JSON line per task, then the summary."""
+
+FOCUS_NUMS = ("calls", "off_share", "longest_off_run", "edits_outside_scope", "chars_after_last_edit",
+              "calls_before_first_edit")
+HARNESS_PATH = re.compile(r"^\.(hamstercule|ham-node)(/|$)|^(AGENTS|CLAUDE|GEMINI)\.md$")
+SCOPE_LINE = re.compile(r"^- Keep the change to (.+?)\. \(task", re.M)
+
+
+def _norm(p):
+    p = os.path.normpath(str(p)).removeprefix("./")
+    return p
+
+
+def on_footprint(path, footprint) -> bool:
+    """FOCUS_DOC's rule for one root-relative path."""
+    if path == "<outside>":
+        return False
+    p = _norm(path)
+    if p.startswith(".."):
+        return False
+    if p == "." or HARNESS_PATH.search(p):
+        return True
+    return any(f == p or f.startswith(p + "/") or p.startswith(f + "/") or ("/" not in p and f.endswith("/" + p)) for f in footprint)
+
+
+def in_scope(path, scope) -> bool:
+    p = _norm(path)
+    return any(p == s or p.startswith(s.rstrip("/") + "/") for s in map(_norm, scope))
+
+
+def declared_scope(task, prompt=None, board=None):
+    """The task's declared scope: its board descriptor's, else the prompt's rule line; None when neither says."""
+    if board is not None and (Path(board) / f"{task}.json").is_file():
+        try:
+            sc = json.loads((Path(board) / f"{task}.json").read_text()).get("scope")
+        except ValueError:
+            sc = None
+        if isinstance(sc, list) and sc:
+            return [str(x) for x in sc]
+    m = SCOPE_LINE.search(prompt or "")
+    return [x.strip() for x in m.group(1).split(",") if x.strip()] if m else None
+
+
+def change_files(src, task):
+    """The files the task's final change (state item 'landed', else 'cand') touched, or None."""
+    if src is None or src.items is None or src.repo is None:
+        return None
+    it = src.items.get(task) or {}
+    for k in ("landed", "cand"):
+        c = it.get(k)
+        if isinstance(c, str) and c and src.repo.has(c):
+            r = _git(src.repo.path, "diff", "--name-only", f"{c}^1", c, text=True)
+            if r.returncode == 0:
+                return [ln for ln in r.stdout.split("\n") if ln]
+    return None
+
+
+def _call_targets(c, root):
+    """(read/search/list paths, edit paths) of one call, root-relative."""
+    seen = [p for u in units(c["name"], c["args"], root) if u.kind in ("read", "search", "list") for p in u.paths]
+    k = stream.classify(c["name"], c["args"])
+    edits = []
+    if "edit" in k.kinds:
+        edits = [os.path.relpath(os.path.normpath(os.path.join(root, p)), root)
+                 for p in k.paths if isinstance(p, str) and p and p[0] not in "~$"]
+    return seen, edits, k
+
+
+def focus_row(task, log, root=None, src=None, program="claude", board=None) -> dict:
+    """One task's focus census (FOCUS_DOC)."""
+    found, calls = (_agy_calls if program == "agy" else _calls)(log)
+    root = str(root) if root is not None else found
+    prompt = None
+    if src is not None and src.prompts is not None and (src.prompts / f"{task}.do.md").is_file():
+        prompt = (src.prompts / f"{task}.do.md").read_text(errors="replace")
+    scope = declared_scope(task, prompt, board)
+    seed = list(seed_index(prompt)) if prompt else []
+    ctx = [x for x in prompt_parts(prompt)["context"]["items"] if IS_PATH.match(x)] if prompt else []
+    act = stream.Activity(root) if root is not None else None
+    per = []        # (seen, edits, kind, project edit?) per call
+    for c in calls:
+        if root is None:
+            per.append(([], [], stream.classify(c["name"], c["args"]), False))
+            continue
+        seen, edits, k = _call_targets(c, root)
+        per.append((seen, edits, k, not c["error"] and act.project_edit(k)))
+    change, change_source = change_files(src, task), "state"
+    if change is None:
+        change_source = "log"
+        change = [p for s, e, k, pe in per if pe for p in e if IS_PATH.match(_norm(p))]
+    footprint = _uniq([_norm(p) for p in (scope or []) + seed + change + ctx])
+    placed = off = run = longest = rse = 0
+    off_calls = []
+    for i, (seen, edits, k, pe) in enumerate(per):
+        if set(k.kinds) & {"read", "search", "edit"}:
+            rse += 1
+        targets_ = seen + edits
+        if not targets_:
+            continue
+        placed += 1
+        if any(on_footprint(p, footprint) for p in targets_):
+            run = 0
+            continue
+        off += 1
+        run += 1
+        longest = max(longest, run)
+        off_calls.append(i)
+    outside = None
+    if scope is not None:
+        outside = [i for i, (s, e, k, pe) in enumerate(per) if pe and not any(
+            HARNESS_PATH.search(_norm(p)) or in_scope(p, scope) for p in e)]
+    edits_at = [i for i, x in enumerate(per) if x[3]]
+    first = edits_at[0] if edits_at else len(calls)
+    after = calls[edits_at[-1] + 1:] if edits_at else calls
+    arms = src.arms.get(task) if src is not None and src.arms is not None else None
+    return {"task": task, "log": Path(log).name, "program": program, "root": root, "arms": arms,
+            "footprint": {"scope": scope, "seed": seed, "change": change, "change_source": change_source,
+                          "context": ctx},
+            "calls": len(calls), "rse_calls": rse, "placed": placed, "off_task": off,
+            "off_share": round(off / placed, 4) if placed else None, "longest_off_run": longest,
+            "off_task_calls": off_calls,
+            "edits_outside_scope": None if outside is None else len(outside), "edits_outside_scope_calls": outside,
+            "chars_after_last_edit": sum(len(str(c.get("out") or "")) for c in after),
+            "calls_before_first_edit": first}
+
+
+def focus_summary(rows) -> dict:
+    """{program: {n, number: {median, p90, n}}} over the rows (a number's n: the rows where it is known)."""
+    by = collections.defaultdict(list)
+    for r in rows:
+        by[r["program"]].append(r)
+    out = {}
+    for prog, rs in sorted(by.items()):
+        out[prog] = {"n": len(rs)}
+        for k in FOCUS_NUMS:
+            xs = [r[k] for r in rs if r[k] is not None]
+            out[prog][k] = {"n": len(xs), "median": q(xs, .5), "p90": q(xs, .9)}
+    return out
+
+
+def focus_by_arm(rows) -> dict:
+    """{arm key: {value: {"n": tasks, "summary": focus_summary}}} for every key any row's task_open arms hold."""
+    out = {}
+    for k in _uniq(k for r in rows for k in (r.get("arms") or {})):
+        cells = collections.defaultdict(list)
+        for r in rows:
+            cells[arm_value(r.get("arms"), k)].append(r)
+        out[k] = {v: {"n": len(rs), "summary": focus_summary(rs)} for v, rs in sorted(cells.items())}
+    return out
+
+
+def _cells(rows):
+    w = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
+    return ["  ".join(c.ljust(w[i]) if i == 0 else c.rjust(w[i]) for i, c in enumerate(r)) for r in rows]
+
+
+def _fmt(x):
+    return "-" if x is None else f"{x:.2f}" if isinstance(x, float) and not x.is_integer() else str(round(x))
+
+
+def focus_table(rows, summ) -> str:
+    """One row per task, then per program the median and p90 of each number."""
+    head = ("task", "program", "calls", "off share", "longest off run", "edits outside scope", "chars after last edit",
+            "calls before first edit")
+    lines = [f"focus census over {len(rows)} task(s)"]
+    lines += _cells([head] + [(r["task"], r["program"]) + tuple(_fmt(r[k]) for k in FOCUS_NUMS) for r in rows])
+    lines.append("")
+    lines += _cells([("program", "n", "number", "median", "p90")] + [
+        (p, str(s["n"]), k, _fmt(s[k]["median"]), _fmt(s[k]["p90"])) for p, s in summ.items() for k in FOCUS_NUMS])
+    return "\n".join(lines)
+
+
+def focus_arm_table(key, cells) -> str:
+    """One arm key's split: per program and number, each value's n, median and p90."""
+    vals = list(cells)
+    head = ["program", "number"] + [f"{key}={v} {c}" for v in vals for c in ("n", "median", "p90")]
+    progs = _uniq(p for v in vals for p in cells[v]["summary"])
+    rows = [head]
+    for p in progs:
+        for k in FOCUS_NUMS:
+            r = [p, k]
+            for v in vals:
+                s = cells[v]["summary"].get(p)
+                r += ["0", "-", "-"] if s is None else [str(s["n"]), _fmt(s[k]["median"]), _fmt(s[k]["p90"])]
+            rows.append(r)
+    return "\n".join([f"by arm {key}: " + ", ".join(f"{key}={v} {cells[v]['n']} task(s)" for v in vals)]
+                     + _cells(rows))
+
+
+def focus_main(argv=None, out=sys.stdout) -> int:
+    p = argparse.ArgumentParser(prog="python3 -m hamstercule.census focus", description=FOCUS_DOC.split("\n")[0])
+    p.add_argument("logs", nargs="+", metavar="LOG", help="saved Claude stream-json or agy logs (task id: the "
+                                                         "name's T<n>)")
+    p.add_argument("--program", choices=PROGRAMS, default="claude")
+    p.add_argument("--root", metavar="DIR", help="the worktree every log ran in (default: each log's own)")
+    p.add_argument("--repo", metavar="DIR", help="a git repository or bundle holding every task's landed change")
+    p.add_argument("--state", metavar="PATH", help="a board state.json (default .hamstercule/board/state.json "
+                                                   "when it exists)")
+    p.add_argument("--prompts", metavar="DIR", help="the tasks' prompts, DIR/<tid>.do.md (default "
+                                                    ".hamstercule/prompts when it exists)")
+    p.add_argument("--board", metavar="DIR", help="the board's task descriptors, DIR/<tid>.json: the declared scope "
+                                                  "(default .hamstercule/board when it exists)")
+    p.add_argument("--events", metavar="PATH", help="an events.jsonl: the task_open arms")
+    p.add_argument("--json", action="store_true", help="one JSON line per task and one of the summary, not a table")
+    p.add_argument("--by-arm", action="store_true", help="also the summary split by each arm key of the tasks' "
+                                                         "task_open (--events), with n per cell")
+    a = p.parse_args(argv)
+    if a.events is None and a.by_arm and Path(".hamstercule/events.jsonl").is_file():
+        a.events = ".hamstercule/events.jsonl"
+    if a.prompts is None and Path(".hamstercule/prompts").is_dir():
+        a.prompts = ".hamstercule/prompts"
+    if a.state is None and Path(".hamstercule/board/state.json").is_file():
+        a.state = ".hamstercule/board/state.json"
+    if a.board is None and Path(".hamstercule/board").is_dir():
+        a.board = ".hamstercule/board"
+    with Sources(a.repo, a.state, a.prompts, a.events) as src:
+        rows, skipped = [], []
+        for log in a.logs:
+            m = re.match(r"T\d+", Path(log).name)
+            task = m.group(0) if m else Path(log).name
+            try:
+                r = focus_row(task, log, a.root, src, a.program, a.board)
+            except OSError as e:
+                skipped.append({"task": task, "why": f"unreadable: {e.strerror or e}"})
+                continue
+            if r["root"] is None:
+                skipped.append({"task": task, "why": "no root"})
+                continue
+            rows.append(r)
+            if a.json:
+                _say(r, out)
+        s = focus_summary(rows)
+        by = focus_by_arm(rows) if a.by_arm else None
+        if a.json:
+            last = {"focus_summary": s, "tasks": [r["task"] for r in rows], "skipped": skipped}
+            if by is not None:
+                last["by_arm"] = by
+            _say(last, out)
+        else:
+            print(focus_table(rows, s), file=out)
+            for k, cells in (by or {}).items():
+                print("\n" + focus_arm_table(k, cells), file=out)
+            if by is not None and not by:
+                print("\nby arm: no task has task_open arms (give --events)", file=out)
+            if skipped:
+                print("skipped: " + ", ".join(f"{x['task']} ({x['why']})" for x in skipped), file=out)
+    return 0
+
+
 # ---------------------------------------------------------------- command line
 def _rounded(x):
     if isinstance(x, float):
@@ -1604,6 +1895,8 @@ def main(argv=None, out=sys.stdout) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["context"]:
         return context_main(argv[1:], out)
+    if argv[:1] == ["focus"]:
+        return focus_main(argv[1:], out)
     p = argparse.ArgumentParser(prog="python3 -m hamstercule.census", description=__doc__.split("\n")[0])
     p.add_argument("logs", nargs="+", metavar="LOG", help="saved Claude stream-json or agy logs (task id: the "
                                                          "name's T<n>)")
