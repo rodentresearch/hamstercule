@@ -1,0 +1,15 @@
+{
+ "id": "T193.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T193/report.md"
+ },
+ "ctx": {
+  "item": "T193",
+  "part": "do",
+  "kind": "do",
+  "title": "ham metrics reports the skill and context arms beside seed and map, and the template documents their switches",
+  "difficulty": "medium"
+ }
+}
