@@ -4163,3 +4163,15 @@
 {"t": 1797558218, "event": "lease_released", "task": "T190.do", "node": "Pommedeterre08314-dc730941", "given_back": 5}
 {"t": 1797558278, "event": "leased", "task": "T186.do", "node": "Pommedeterre08314-dc730941"}
 {"t": 1797558278, "event": "leased", "task": "T187.do", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797558288, "event": "agent_activity", "task": "T186.do", "node": "Pommedeterre08314-dc730941", "measure": {"v": 3, "run": "2e7daf8f0453", "seq": 1, "program": "claude", "elapsed_ms": 1800, "ended": true, "status": "success", "calls": 0, "child": 0, "failed": 0, "kinds": {"read": 0, "search": 0, "edit": 0, "run": 0, "other": 0, "unknown": 0, "mixed": 0}, "contains": {"read": 0, "search": 0, "edit": 0, "run": 0}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}}
+{"t": 1797558288, "event": "agent_measure", "task": "T186.do", "node": "Pommedeterre08314-dc730941", "v": 3, "run": "2e7daf8f0453", "seq": 1, "program": "claude", "elapsed_ms": 1800, "ended": true, "status": "success", "calls": 0, "child": 0, "failed": 0, "kinds": {"read": 0, "search": 0, "edit": 0, "run": 0, "other": 0, "unknown": 0, "mixed": 0}, "contains": {"read": 0, "search": 0, "edit": 0, "run": 0}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}
+{"t": 1797558288, "event": "agent_activity", "task": "T187.do", "node": "Pommedeterre08314-dc730941", "measure": {"v": 3, "run": "f355e56917a2", "seq": 1, "program": "claude", "elapsed_ms": 1802, "ended": true, "status": "success", "calls": 0, "child": 0, "failed": 0, "kinds": {"read": 0, "search": 0, "edit": 0, "run": 0, "other": 0, "unknown": 0, "mixed": 0}, "contains": {"read": 0, "search": 0, "edit": 0, "run": 0}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}}
+{"t": 1797558288, "event": "agent_measure", "task": "T187.do", "node": "Pommedeterre08314-dc730941", "v": 3, "run": "f355e56917a2", "seq": 1, "program": "claude", "elapsed_ms": 1802, "ended": true, "status": "success", "calls": 0, "child": 0, "failed": 0, "kinds": {"read": 0, "search": 0, "edit": 0, "run": 0, "other": 0, "unknown": 0, "mixed": 0}, "contains": {"read": 0, "search": 0, "edit": 0, "run": 0}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}
+{"t": 1797558288, "event": "lease_released", "task": "T186.do", "node": "Pommedeterre08314-dc730941", "given_back": 6}
+{"t": 1797558288, "event": "task_failed", "task": "T186.do", "problems": ["its agents gave it back without handing anything in too many times"]}
+{"t": 1797558288, "event": "task_asked", "task": "T189", "node": "hub"}
+{"t": 1797558288, "event": "task_posted", "task": "T191", "by": "hub", "approved": true}
+{"t": 1797558288, "event": "task_steered", "task": "T189", "by": "T191"}
+{"t": 1797558288, "event": "task_open", "task": "T191.do", "cap": "plan"}
+{"t": 1797558289, "event": "lease_released", "task": "T187.do", "node": "Pommedeterre08314-dc730941", "given_back": 6}
+{"t": 1797558289, "event": "task_failed", "task": "T187.do", "problems": ["its agents gave it back without handing anything in too many times"]}

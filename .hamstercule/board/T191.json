@@ -1,0 +1,11 @@
+{
+ "id": "T191",
+ "title": "Decide for T189: context replay scores the selector's picks against what agents used on landed tasks, and its defaults are set from the sweep",
+ "body": "",
+ "kind": "steer",
+ "check": null,
+ "deps": [],
+ "posted_by": "hub",
+ "posted": 1797558288,
+ "target": "T189"
+}

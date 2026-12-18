@@ -1,0 +1,1 @@
+{"id": "T189#1", "thread": "T189", "from": "hub", "kind": "question", "text": "This task waits for T186, which will not land (failed). `ham task reopen T186` tries that again and this one waits for it; `ham task answer T189 --text …` lets this one go ahead without it; `ham task cancel T189` drops it.", "t": 1797558288}

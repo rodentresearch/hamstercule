@@ -1,0 +1,14 @@
+{
+ "id": "T191.do",
+ "role": "orchestrator",
+ "attempt": 1,
+ "outputs": {
+  "decision": ".hamstercule/board/T191/decision.json"
+ },
+ "ctx": {
+  "item": "T191",
+  "part": "do",
+  "kind": "steer",
+  "title": "Decide for T189: context replay scores the selector's picks against what agents used on landed tasks, and its defaults are set from the sweep"
+ }
+}
