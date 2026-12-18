@@ -610,16 +610,18 @@ def row(task, log, root=None, src=None, program="claude") -> dict:
 
 
 # ---------------------------------------------------------------- what the hub named: seed and code map
-WHERE = re.compile(r"^## Where to start[ \t]*$(.*?)(?=^## |\Z)", re.S | re.M)
 ITEM = re.compile(r"^- `([^`]+)`")
 SEED_SYM = re.compile(r"`[^`]+` :(\d+)")
 MAP_SYM = re.compile(r"(?<![\w.])[A-Za-z_][\w.]*:(\d+)")
 
 
 def where_to_start(prompt_text) -> str:
-    """The body of a prompt's '## Where to start' section (up to the next '## ' heading), stripped; '' if none."""
-    m = WHERE.search(prompt_text or "")
-    return m.group(1).strip() if m else ""
+    """The body of a prompt's '## Where to start' section (up to the next '## ' heading), stripped; '' if none.
+    A '## Where to start' inside <task-text> is the task's own words, not the seed (as _sections reads it)."""
+    for head, body in _sections(prompt_text or ""):
+        if head == "Where to start":
+            return body.split("\n", 1)[1].strip() if "\n" in body else ""
+    return ""
 
 
 def seed_index(prompt_text) -> dict:
@@ -1126,6 +1128,7 @@ Parts and their sizes, in characters (a section counts its heading line; one lin
 - seed_notes: the earlier-task note lines after it (the 'Worth knowing: ...' notes).
 - seed_pack: '## Code to start from' (seed.pack_text), where there is one.
 - prompt_lessons: '## Lessons from earlier tasks' (library entries matched to the task).
+- context: '## Context picked for this task' (context.section, the T184 selector), where there is one.
 - prompt_other: the rest of the prompt (rules, compute, scope, output files...): size only, never 'used'.
 - map: the code map in AGENTS.md (codemap.build).
 - agents_library: AGENTS.md's library entries (confirmed, and checked without a person): the run's lessons there.
@@ -1147,8 +1150,11 @@ edit stream.classify says names it):
 - task: each file path the section names; used when touched.
 - seed_files, seed_pack, map: each file the part names (a map's tests line: tests/<name>.py; a map's '`F` sections'
   line: F); used when read.
-- seed_notes: each note; used when one of its files (every backticked path) is touched, or a search pattern holds
-  one of its other backticked names (a symbol).
+- seed_notes: each note, and each anchor's WHERE path under a note (its path and symbol); used when one of its
+  files (every backticked path) is touched, or a search pattern holds one of its other backticked names (a symbol).
+- context: each item line's leading id (K###, T###, a note's thread#n) and every path the lines name; an id is used
+  when a `ham` call's command or output names it (ham read, ham recall, ham task show; a note also by `ham notes`
+  on its thread), a path when touched.
 - prompt_lessons, agents_library, agents_ledger: each entry id (K012, L3...); used when a `ham` call's command or
   output names it (ham read K012, a ham recall that printed it).
 - agents_skills: each SKILL.md path; used when read.
@@ -1158,14 +1164,18 @@ would have without it: an agent reads the file it edits whatever it was handed.
 Summary per part, over the tasks whose prompt is known (AGENTS.md parts: whose AGENTS.md part is known): `handed`,
 tasks where the part has any characters; `median_chars` over those; `used_share`, of the handed tasks whose part
 names items, those where at least one was used; `chars_per_used_item`, the handed parts' characters summed over the
-used items summed (null for none used)."""
+used items summed (null for none used).
 
-CTX_PARTS = ("task", "seed_files", "seed_notes", "seed_pack", "prompt_lessons", "prompt_other", "map",
+--by-arm (with --events, default .hamstercule/events.jsonl): the same per part table split by each key of the
+tasks' task_open arms (seed, map, skill, context, whatever it holds), one column group per value (on, off; '-' for
+a task with no such arm), each cell's n its handed/known tasks."""
+
+CTX_PARTS = ("task", "seed_files", "seed_notes", "seed_pack", "prompt_lessons", "context", "prompt_other", "map",
              "agents_library", "agents_ledger", "agents_skills", "agents_other")
 CTX_SIZE_ONLY = ("prompt_other", "agents_other")
 CTX_AGENTS = ("map", "agents_library", "agents_ledger", "agents_skills", "agents_other")
 PROMPT_PART = {"The task": "task", "Where to start": "seed", "Code to start from": "seed_pack",
-               "Lessons from earlier tasks": "prompt_lessons"}
+               "Lessons from earlier tasks": "prompt_lessons", "Context picked for this task": "context"}
 AGENTS_PART = {"Code map": "map", "Library entries a person confirmed": "agents_library",
                "Library entries checked without a person": "agents_library",
                "Verified results (the ledger)": "agents_ledger",
@@ -1179,6 +1189,8 @@ IS_PATH = re.compile(r"^(?:[\w.-]+/)*[\w-][\w.-]*\." + FILE_EXT + r"$")
 ENTRY_ID = re.compile(r"(?<![\w-])(K\d{3,})(?!\w)")
 LEDGER_ID = re.compile(r"^- (\S+) \[", re.M)
 SYMBOL = re.compile(r"^[A-Za-z_][\w.]*$")
+CONTEXT_ID = re.compile(r"^- (K\d{3,}|T\d+(?:#\d+)?|[^\s#()]+#\d+)(?![\w#])")
+SEED_WHERE = re.compile(r"^\s+- WHERE `?([^\s`:]+)(?:`?:\S*)?\s*`?([A-Za-z_][\w.]*)?")
 
 
 def _sections(text, guard=True):
@@ -1230,10 +1242,15 @@ def prompt_parts(text) -> dict:
                     in_notes = True
                 if in_notes:
                     nc += len(line) + 1
+                    wh = SEED_WHERE.match(line)
                     if line.startswith("- "):
                         bt = [w.strip() for w in BACKTICK.findall(line)]
                         notes.append({"line": line[2:60], "files": [w for w in bt if IS_PATH.match(w)],
                                       "names": [w for w in bt if not IS_PATH.match(w) and SYMBOL.match(w)]})
+                    elif wh:    # an earlier task's WHERE anchor (seed.text): its path is an item of its own
+                        path = wh.group(1).removeprefix("./")
+                        notes.append({"line": line.strip()[2:60], "files": [path],
+                                      "names": [wh.group(2)] if wh.group(2) else []})
                 else:
                     fc += len(line) + 1
                     m = ITEM.match(line)
@@ -1244,13 +1261,22 @@ def prompt_parts(text) -> dict:
             parts["seed_notes"]["chars"] += nc
             parts["seed_notes"]["items"] += notes
         elif key:
-            items = (_paths_in(body) if key == "task" else
+            items = (_paths_in(body) if key == "task" else context_items(body) if key == "context" else
                      _paths_in(body, backticked=True) if key == "seed_pack" else ENTRY_ID.findall(body))
             parts[key]["chars"] += len(body)
             parts[key]["items"] = _uniq(parts[key]["items"] + items)
         else:
             parts["prompt_other"]["chars"] += len(body)
     return parts
+
+
+def context_items(body) -> list:
+    """The items of a '## Context picked for this task' section (context.section): every id an item line names
+    (K###, T###, a note's thread#n), then every path the lines name. Its heading and preamble name no item; an id
+    named only inside an item's quoted words is not one the selector picked."""
+    lines = [ln for ln in body.split("\n") if ln.startswith("- ")]
+    ids = [m.group(1) for m in map(CONTEXT_ID.match, lines) if m]
+    return _uniq(ids + [p for ln in lines for p in _paths_in(ln)])
 
 
 def map_items(map_text) -> list:
@@ -1334,8 +1360,14 @@ def used(part, item, t) -> bool:
         return any(_has(every, f) for f in item["files"]) or any(
             re.search(r"(?<!\w)" + re.escape(n.split(".")[-1]) + r"(?!\w)", p) for n in item["names"]
             for p in t["patterns"])
-    if part == "task":
+    if part == "task" or (part == "context" and IS_PATH.match(item)):
         return _has(t["read"] | t["searched"] | t["edited"], item)
+    if part == "context":     # an id: a ham call (read, recall, task show) names it; a note, or `ham notes` its thread
+        ham = t["ham"]
+        if re.search(r"(?<![\w#-])" + re.escape(item) + r"(?![\w#])", ham):
+            return True
+        thread = item.rpartition("#")[0]
+        return bool(thread) and bool(re.search(r"\bnotes\b[^\n]*?(?<![\w-])" + re.escape(thread) + r"(?![\w#])", ham))
     return _has(t["read"], item)
 
 
@@ -1398,8 +1430,9 @@ def context_row(task, log, root=None, src=None, program="claude", agents_dir=Non
         out[k] = {"chars": p["chars"], "items": len(p["items"]) if known else None,
                   "used": None if us is None or not p["items"] else len(us),
                   "used_items": None if us is None else [x["line"] if isinstance(x, dict) else x for x in us]}
+    arms = src.arms.get(task) if src is not None and src.arms is not None else None
     return {"task": task, "log": Path(log).name, "program": program, "root": root, "calls": len(calls),
-            "prompt": prompt is not None, "agents_source": source, "base": base, "parts": out}
+            "prompt": prompt is not None, "agents_source": source, "base": base, "arms": arms, "parts": out}
 
 
 def context_summary(rows) -> dict:
@@ -1437,6 +1470,44 @@ def context_table(summary, n) -> str:
     return "\n".join(lines)
 
 
+def arm_value(arms, key) -> str:
+    """A task's arm `key` as a cell name: on / off for a bool, its value otherwise, '-' where the task has no arms
+    (no --events, or opened before the A/B window) or its task_open recorded no such key."""
+    v = (arms or {}).get(key)
+    return "-" if v is None else ("on" if v else "off") if isinstance(v, bool) else str(v)
+
+
+def context_by_arm(rows) -> dict:
+    """{arm key: {value: {"n": tasks, "summary": context_summary}}} for every key any row's task_open arms hold."""
+    keys = _uniq(k for r in rows for k in (r.get("arms") or {}))
+    out = {}
+    for k in keys:
+        cells = collections.defaultdict(list)
+        for r in rows:
+            cells[arm_value(r.get("arms"), k)].append(r)
+        out[k] = {v: {"n": len(rs), "summary": context_summary(rs)} for v, rs in sorted(cells.items())}
+    return out
+
+
+def context_arm_table(key, cells) -> str:
+    """One arm key's split: a row per part, per value its handed/known tasks (n per cell), median chars and used
+    share."""
+    vals = list(cells)
+    head = ["part"] + [f"{key}={v} {c}" for v in vals for c in ("n", "median", "used")]
+    rows = [head]
+    for k in CTX_PARTS:
+        row = [k]
+        for v in vals:
+            s = cells[v]["summary"][k]
+            row += [f"{s['handed']}/{s['known']}", "-" if s["median_chars"] is None else str(round(s["median_chars"])),
+                    "-" if s["used_share"] is None else f"{s['used_share']:.2f}({s['used_tasks']}/{s['of_tasks']})"]
+        rows.append(row)
+    w = [max(len(r[i]) for r in rows) for i in range(len(head))]
+    lines = [f"by arm {key}: " + ", ".join(f"{key}={v} {cells[v]['n']} task(s)" for v in vals)]
+    lines += ["  ".join(c.ljust(w[i]) if i == 0 else c.rjust(w[i]) for i, c in enumerate(r)) for r in rows]
+    return "\n".join(lines)
+
+
 def context_main(argv=None, out=sys.stdout) -> int:
     p = argparse.ArgumentParser(prog="python3 -m hamstercule.census context", description=CONTEXT_DOC.split("\n")[0])
     p.add_argument("logs", nargs="+", metavar="LOG", help="saved Claude stream-json or agy logs (task id: the "
@@ -1451,7 +1522,11 @@ def context_main(argv=None, out=sys.stdout) -> int:
     p.add_argument("--events", metavar="PATH", help="an events.jsonl: the task_open arms (map on or off)")
     p.add_argument("--agents", metavar="DIR", help="each task's AGENTS.md as handed: DIR/<tid>.do.AGENTS.md")
     p.add_argument("--json", action="store_true", help="one JSON line per task and one of the summary, not a table")
+    p.add_argument("--by-arm", action="store_true", help="also the per-part table split by each arm key of the "
+                                                         "tasks' task_open (--events), with n per cell")
     a = p.parse_args(argv)
+    if a.events is None and a.by_arm and Path(".hamstercule/events.jsonl").is_file():
+        a.events = ".hamstercule/events.jsonl"
     if a.prompts is None and Path(".hamstercule/prompts").is_dir():
         a.prompts = ".hamstercule/prompts"
     if a.state is None and Path(".hamstercule/board/state.json").is_file():
@@ -1473,10 +1548,18 @@ def context_main(argv=None, out=sys.stdout) -> int:
             if a.json:
                 _say(r, out)
         s = context_summary(rows)
+        by = context_by_arm(rows) if a.by_arm else None
         if a.json:
-            _say({"context_summary": s, "tasks": [r["task"] for r in rows], "skipped": skipped}, out)
+            last = {"context_summary": s, "tasks": [r["task"] for r in rows], "skipped": skipped}
+            if by is not None:
+                last["by_arm"] = by
+            _say(last, out)
         else:
             print(context_table(s, len(rows)), file=out)
+            for k, cells in (by or {}).items():
+                print("\n" + context_arm_table(k, cells), file=out)
+            if by is not None and not by:
+                print("\nby arm: no task has task_open arms (give --events)", file=out)
             if skipped:
                 print("skipped: " + ", ".join(f"{x['task']} ({x['why']})" for x in skipped), file=out)
     return 0

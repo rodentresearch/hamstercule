@@ -371,6 +371,53 @@ Earlier tasks on these files:
             self.assertEqual(rows["seed_files"][1:4], ["1/1", str(p["seed_files"]["chars"]), "1.00"])
             self.assertEqual(rows["map"][1], "0/0")                 # no AGENTS.md given: unknown
 
+    PICKED = PROMPT.replace("- T11 (c) changed `hamstercule/c.py`.\n", (
+        "- T11 (c) changed `hamstercule/c.py`:\n  - DID moved h\n  - WHERE hamstercule/d.py:4-9 h\n"
+        "  - VERIFY python3 tests/run.py\n")).replace("## Output files\n", (
+            "## Context picked for this task\n\nThe hub picked these ... `ham read K###`, `ham task show T###`.\n\n"
+            "- K050 (lesson; helped 1, hurt 0): <shared-entry id=\"K050\">see K099 and `hamstercule/e.py`</shared-entry>\n"
+            "- T12 (earlier task: x; changed `hamstercule/f.py`): <member-note>DID y</member-note>\n"
+            "- T30#2 (note on this task's thread from a): <member-note>z</member-note>\n\n## Output files\n"))
+
+    def test_context_section_anchors_and_by_arm(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = os.path.realpath(d)
+            (Path(root) / "prompts").mkdir()
+            (Path(root) / "prompts/T30.do.md").write_text(self.PICKED)
+            (Path(root) / "prompts/T31.do.md").write_text(self.PROMPT)
+            (Path(root) / "events.jsonl").write_text(
+                json.dumps({"event": "task_open", "task": "T30.do", "arms": {"seed": True, "context": True}}) + "\n" +
+                json.dumps({"event": "task_open", "task": "T31.do", "arms": {"seed": True, "context": False}}) + "\n")
+            log = write_log(Path(root) / "T30.do.1.json", root, [
+                ("Bash", {"command": "ham task show T12"}), ("Bash", {"command": "ham notes T30"}),
+                ("Read", {"file_path": f"{root}/hamstercule/d.py"}), ("Read", {"file_path": f"{root}/hamstercule/e.py"})])
+            log2 = write_log(Path(root) / "T31.do.1.json", root, [("Bash", {"command": EDIT})])
+            src = census.Sources(prompts=Path(root) / "prompts", events=Path(root) / "events.jsonl")
+            r = census.context_row("T30", log, src=src)
+            p = r["parts"]
+            self.assertEqual(r["arms"], {"seed": True, "context": True})
+            self.assertEqual(census.prompt_parts(self.PICKED)["context"]["items"],
+                             ["K050", "T12", "T30#2", "hamstercule/e.py", "hamstercule/f.py"])   # not K099
+            self.assertEqual(p["context"]["used_items"], ["T12", "T30#2", "hamstercule/e.py"])
+            self.assertEqual(p["prompt_other"]["chars"], census.prompt_parts(self.PROMPT)["prompt_other"]["chars"])
+            self.assertEqual(sum(v["chars"] for k, v in p.items() if k not in census.CTX_AGENTS), len(self.PICKED))
+            self.assertEqual((p["seed_notes"]["items"], p["seed_notes"]["used_items"]), (3, ["WHERE hamstercule/d.py:4-9 h"]))
+            buf = io.StringIO()
+            self.assertEqual(census.main(["context", str(log), str(log2), "--prompts", f"{root}/prompts",
+                                          "--events", f"{root}/events.jsonl", "--by-arm"], buf), 0)
+            text = buf.getvalue()
+            self.assertIn("by arm seed: seed=on 2 task(s)", text)
+            self.assertIn("by arm context: context=off 1 task(s), context=on 1 task(s)", text)
+            block = text.split("by arm context:")[1].splitlines()
+            ctx = next(ln.split() for ln in block if ln.startswith("context "))
+            self.assertEqual(ctx[1:], ["0/1", "-", "-", "1/1", str(p["context"]["chars"]), "1.00(1/1)"])
+
+    def test_where_to_start_inside_task_text_is_no_seed(self):
+        only = self.PROMPT.split("\n## Where to start\n\nChosen")[0] + "\n## Output files\n"
+        self.assertEqual(census.where_to_start(only), "")
+        self.assertTrue(census.where_to_start(self.PROMPT).startswith("Chosen by word match"))
+        self.assertEqual(list(census.seed_index(self.PROMPT)), ["hamstercule/a.py", "hamstercule/b.py"])
+
 
 if __name__ == "__main__":
     unittest.main()
