@@ -1,0 +1,20 @@
+{
+ "id": "T203",
+ "title": "A node recognises Claude Code's current usage-limit output, so a spent account pauses the node instead of failing its tasks",
+ "body": "Goal: when Claude Code stops because the account is out of usage, `drive.usage_limit` recognises it, so the node pauses until the reset and gives the task back without it counting against the task. Today it does not, and every task the node holds fails.\n\nWhat happened (2026-12-18, node Pommedeterre08314-dc730941): the account hit its 5-hour limit. Every agent exited in about 2 s with 0 calls. `usage_limit` returned None, so the node treated each run as an ordinary empty run; the hub counted each give-back, and after 6 (54 for a steer task) marked the task failed: T186, T187, T188, T190 and T191 all failed with \"its agents gave it back without handing anything in too many times\", none for anything in its text.\n\nReproduced: on the real log of T191.do.1, `drive.usage_limit(drive.events(raw), \"\", 1)` returns None. `drive.LIMIT` does not match any of what Claude Code now writes:\n- the result event (last event of the run):\n  {\"type\": \"result\", \"subtype\": \"success\", \"is_error\": true, \"result\": \"You've hit your 5-hour limit \\u00b7 resets 10:50pm (America/Chicago)\", \"api_error_status\": 429, \"api_error_type\": \"rate_limit_error\", \"api_error\": \"usage_limit_reached\", \"num_turns\": 1, \"terminal_reason\": \"api_error\"}\n- an assistant event before it: {\"type\": \"assistant\", \"error\": \"rate_limit\", \"api_error\": \"usage_limit_reached\", \"api_error_status\": 429, \"api_error_params\": {\"rate_limit_info\": {\"status\": \"rejected\", \"resetsAt\": 1797569400, \"rateLimitType\": \"five_hour\"}}}\n- a {\"type\": \"rate_limit_event\", \"rate_limit_info\": {\"status\": \"rejected\", \"resetsAt\": 1797569400, ...}} event.\nThe regex wants \"usage limit\" / \"hit your (usage )?limit\" / \"rate[- ]limit (reached|exceeded)\", and the reset parser wants `limit...|<unix time>`; \"hit your 5-hour limit\", \"usage_limit_reached\" and `resetsAt` all miss.\n\nChange, in hamstercule/drive.py `usage_limit` (~line 1392) and `LIMIT` (~1278):\n1. A run is limited when any of its events carries `api_error == \"usage_limit_reached\"`, or `error == \"rate_limit\"` with `api_error_status == 429`, or a `rate_limit_info` (at top level or under `api_error_params`) whose `status` is \"rejected\"; keep the existing rule that only a failed run is asked (this result has `is_error: true`).\n2. Widen `LIMIT` to match \"hit your <window> limit\" (e.g. \"5-hour\", \"weekly\") and \"usage_limit_reached\", without matching a task that merely talks about rate limits (the existing test `test_an_account_out_of_usage_is_told_apart_from_a_task_about_rate_limits` in tests/test_agents.py must still pass).\n3. Take the reset time from `rate_limit_info.resetsAt` (seconds or ms) when present, before the `|<unix time>` form; keep the LIMIT_WAIT cap and the 30-minute default.\nTests in tests/test_agents.py, beside the existing usage-limit test: the three events above as a run's output (exit code 1, and also exit code 0 with `is_error: true`) give a limit with `until` 1797569400 when now is before it; the old `usage limit reached|<time>` form still works; a successful run whose transcript mentions \"rate_limit\" is not limited.\n\nMust not change: what the node does with a limit (pause, give back uncounted), login detection, or other programs' detection.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797571997,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/drive.py",
+  "tests/test_agents.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "Claude Code's result with api_error usage_limit_reached and 'You've hit your 5-hour limit' is a usage limit, with until taken from rate_limit_info.resetsAt",
+  "A successful run that only talks about rate limits is still not a usage limit"
+ ]
+}

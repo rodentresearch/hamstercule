@@ -1,0 +1,15 @@
+{
+ "id": "T203.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T203/report.md"
+ },
+ "ctx": {
+  "item": "T203",
+  "part": "do",
+  "kind": "do",
+  "title": "A node recognises Claude Code's current usage-limit output, so a spent account pauses the node instead of failing its tasks",
+  "difficulty": "easy"
+ }
+}
