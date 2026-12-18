@@ -4606,3 +4606,5 @@
 {"t": 1797573170, "event": "submitted", "task": "T193.do", "node": "Pommedeterre08314-dc730941", "sha": "f0bd7a2636532d5df78393959450f638c47d2962"}
 {"t": 1797573170, "event": "task_outside_scope", "task": "T193", "files": ["hamstercule/ws.py"]}
 {"t": 1797573238, "event": "task_posted", "task": "T205", "by": "Pommedeterre08314-dc730941", "approved": true}
+{"t": 1797573433, "event": "compute_done", "job": "Jff9bae1dd651", "executor": "pve1-gpu", "exit": 1}
+{"t": 1797573433, "event": "compute_job", "job": "Jb765a459130a", "by": "hub", "gpu": false, "heavy": true, "task": null}
