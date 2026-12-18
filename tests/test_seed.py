@@ -109,6 +109,46 @@ class Seed(unittest.TestCase):
         self.assertIn("`b.py`", small)
         self.assertNotIn("Earlier tasks", small)
 
+    def test_anchors_shown_under_their_task_and_where_to_a_deleted_file_left_out(self):
+        # T181: a report's ## Anchors replace its Worth knowing note; older reports still give their first bullet
+        self.assertEqual([], seed.anchors(REPORT))
+        self.assertIn("capped at three tries", seed.worth_knowing(REPORT))
+        (self.board / "T001" / "report.md").write_text(
+            "# T001\n\n## What changed\n\nRetries.\n\n## Worth knowing\n\n- Old free text.\n\n## Anchors\n\n"
+            "- DID added a retry around the frobnicate calls\n"
+            "WHERE `c.py:8-9` retry\n"
+            "WHERE broken.py:1 oops\n"
+            "VERIFY python3 -m unittest tests.test_c\n"
+            "Something that is not an anchor\n"
+            "DID second\nDID third\nDID fourth (past the five kept)\n")
+        self.assertEqual(5, len(seed.anchors((self.board / "T001" / "report.md").read_text())))
+        git(self.repo, "rm", "-q", "broken.py")
+        git(self.repo, "commit", "-q", "-m", "drop broken.py")
+        head = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "update-ref", "refs/heads/ham/main", head)
+        s = seed.choose(self.ws, self.st, "Make b.py frobnicate faster", "The jobs wait too long.", n_files=2)
+        self.assertEqual(["T001"], [x["task"] for x in s["notes"]])
+        n = s["notes"][0]
+        self.assertEqual("T001", n["task"])
+        self.assertEqual(["DID added a retry around the frobnicate calls", "WHERE `c.py:8-9` retry",
+                          "VERIFY python3 -m unittest tests.test_c", "DID second"], n["anchors"])
+        self.assertEqual("", n["note"])
+        out = seed.text(s)
+        self.assertIn("- T001 (frobnicate faster with a retry loop) changed `c.py`:\n"
+                      "  - DID added a retry around the frobnicate calls\n  - WHERE `c.py:8-9` retry\n", out)
+        self.assertNotIn("broken.py", out)
+        self.assertNotIn("Worth knowing", out)
+        self.assertLessEqual(len(out.encode()), 1500)
+        small = seed.text(s, cap=len(out.encode()) - 1)            # over the cap: the last anchor lines go first
+        self.assertIn("- T001", small)
+        self.assertNotIn("DID second", small)
+        # a WHERE whose file is still there at the base commit stays; with no anchors left, the note comes back
+        r = seed.rank("frobnicate faster", "", {"c.py": [], "b.py": []},
+                      [{"id": "T9", "title": "frobnicate faster", "changed": ["c.py"], "note": "old note",
+                        "anchors": ["WHERE gone.py:3 f"]}])
+        self.assertEqual(([], "old note"), (r["notes"][0]["anchors"], r["notes"][0]["note"]))
+        self.assertIn("Worth knowing: old note", seed.text(r))
+
     def test_nothing_to_give(self):
         self.assertEqual({}, seed.choose(self.ws, self.st, "b.py", "", n_files=0))
         self.assertEqual({}, seed.choose(self.ws, self.st, "b.py", ""))            # no ham/main

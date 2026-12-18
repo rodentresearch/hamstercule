@@ -44,6 +44,9 @@ PRIOR_BODY = 0.14                   # ... or only the body names
 PRIOR_DECAY = 0.5                   # the prior of the rk-th named file is divided by 1 + PRIOR_DECAY * rk
 MODULE_SYMS = ("<module>", "<top>", "<file>")
 NOTE_CHARS = 240
+ANCHORS_MAX = 5                     # anchor lines kept per earlier task (a report's `## Anchors`)
+ANCHOR_CHARS = 160                  # each anchor line, on one line, cut to this
+ANCHOR = re.compile(r"^\s*(?:[-*+]\s+)?`?(DID|WHERE|VERIFY)\b`?\s*:?\s*(.*\S)")
 DEFAULT_PACK_BUDGET = 6000          # bytes of the `## Code to start from` section, when [board] seed_pack turns it on
 PACK_CAP_LINES = 80                 # a longer symbol is packed as its signature
 PACK_NAMED_MAX = 6                  # symbols the task text names, packed before the word-match order
@@ -346,9 +349,10 @@ def mentions(text, files):
     return named, mentioned
 
 
-def rank(title, body, files, earlier, n_files=5, n_syms=3) -> dict:
+def rank(title, body, files, earlier, n_files=5, n_syms=3, exists=None) -> dict:
     """The seed for one task: `files` from `index`, `earlier` the landed tasks before it, oldest first, each
-    {"id", "title", "body", "changed": [paths], "note"}."""
+    {"id", "title", "body", "changed": [paths], "note", "anchors"}. `exists`: the paths of the task's base tree
+    (default: those of `files`); a WHERE anchor to any other path is left out."""
     text = f"{title}\n{title}\n{body}"
     q = words(text)
     paths, file_bm, flat, sym_bm, mod_bm = _indexes(files)
@@ -406,8 +410,10 @@ def rank(title, body, files, earlier, n_files=5, n_syms=3) -> dict:
         e = earlier[i]
         touched = [f for f in dict.fromkeys(e.get("changed") or []) if f in want]
         if touched and len(notes) < 3:
+            kept = live_anchors(e.get("anchors"), files if exists is None else exists)
             notes.append({"task": e["id"], "title": e.get("title") or "", "files": touched[:3],
-                          "note": " ".join((e.get("note") or "").split())[:NOTE_CHARS]})
+                          "note": "" if kept else " ".join((e.get("note") or "").split())[:NOTE_CHARS],
+                          "anchors": kept})
     return {"files": out, "notes": notes, "ranked": ranked, "named": named, "order": order}
 
 
@@ -614,6 +620,41 @@ def worth_knowing(report):
     return " ".join(wk.split("\n- ")[0].lstrip("- ").split())[:NOTE_CHARS]
 
 
+def anchors(report):
+    """The `DID ...`, `WHERE <path>:<line> <symbol>` and `VERIFY <command>` lines of a report's `## Anchors`, each on
+    one line and at most ANCHOR_CHARS long, at most ANCHORS_MAX of them; [] when it has none."""
+    out = []
+    for line in section(report or "", "Anchors").splitlines():
+        m = ANCHOR.match(line)
+        if m and len(out) < ANCHORS_MAX:
+            out.append(f"{m.group(1)} {' '.join(m.group(2).split())}"[:ANCHOR_CHARS])
+    return out
+
+
+def where_path(anchor):
+    """The path a `WHERE <path>:<line> <symbol>` anchor names, or None for any other anchor."""
+    if not anchor.startswith("WHERE "):
+        return None
+    m = re.match(r"`?([^\s`:]+)", anchor[6:].strip())
+    return m.group(1).removeprefix("./") if m else None
+
+
+def live_anchors(lines, exists):
+    """`lines` without the WHERE anchors to a path not in `exists`, at most ANCHORS_MAX."""
+    out = []
+    for a in lines or []:
+        p = where_path(a)
+        if p is None or p in exists:
+            out.append(a)
+    return out[:ANCHORS_MAX]
+
+
+def _tree_paths(repo, sha):
+    """Every path of the tree at `sha`."""
+    raw = gitio.git(repo, "ls-tree", "-r", "--name-only", "-z", "--end-of-options", sha, raw=True)
+    return {p for p in raw.split("\0") if p}
+
+
 def changed(repo, sha, parent=None):
     """The paths a commit changed against its first parent (or `parent`), outside the workspace and job outputs.
     A rename counts both names."""
@@ -665,7 +706,8 @@ def earlier_tasks(ws, st, cdir):
         except OSError:
             report = ""
         out.append({"id": tid, "title": d.get("title") or tid, "body": d.get("body") or "",
-                    "changed": _changed_cached(ws.root, item["landed"], cdir), "note": worth_knowing(report)})
+                    "changed": _changed_cached(ws.root, item["landed"], cdir), "note": worth_knowing(report),
+                    "anchors": anchors(report)})
     return out
 
 
@@ -680,7 +722,9 @@ def choose(ws, st, title, body, n_files=5, n_syms=3) -> dict:
             return {}
         cdir = ws.p("local", "seed")
         files = index(ws.root, head, cache=cdir)
-        res = rank(title or "", body or "", files, earlier_tasks(ws, st or {}, cdir), n_files, n_syms)
+        earlier = earlier_tasks(ws, st or {}, cdir)
+        exists = _tree_paths(ws.root, head) if any(e.get("anchors") for e in earlier) else None
+        res = rank(title or "", body or "", files, earlier, n_files, n_syms, exists=exists)
         res["head"] = head
         order = res.pop("order", [])        # kept only as the pack: the seed stored with the task stays as it was
         budget = _pack_budget(ws)
@@ -698,7 +742,8 @@ def choose(ws, st, title, body, n_files=5, n_syms=3) -> dict:
 
 
 def text(seed, cap=1500) -> str:
-    """The prompt section for a seed, at most `cap` bytes: notes go first, then files from the end. A seed with a
+    """The prompt section for a seed, at most `cap` bytes: notes' anchor lines go first, then notes, then files, each
+    from the end. An earlier task's anchors are shown under it, else its Worth knowing note. A seed with a
     pack has its `## Code to start from` section after it, bounded by the pack's own budget, not by `cap`."""
     if not seed or not seed.get("files"):
         return ""
@@ -714,12 +759,18 @@ def text(seed, cap=1500) -> str:
         title = " ".join(str(n.get("title") or "").split())[:60]
         line = f"- {n['task']}" + (f" ({title})" if title else "") + " changed " + \
             ", ".join(f"`{p}`" for p in n.get("files") or [])
-        notes.append(line + (f". Worth knowing: {n['note']}" if n.get("note") else "."))
+        if n.get("anchors"):
+            notes.append([line + ":"] + [f"  - {a}" for a in n["anchors"]])
+        else:
+            notes.append([line + (f". Worth knowing: {n['note']}" if n.get("note") else ".")])
     while files:
-        out = "\n".join(head + files + (["", "Earlier tasks on these files:"] + notes if notes else []))
+        out = "\n".join(head + files + (["", "Earlier tasks on these files:"] + [x for n in notes for x in n]
+                                         if notes else []))
         if len(out.encode()) <= cap:
             return _and_pack(out, seed)
-        if notes:
+        if notes and len(notes[-1]) > 2:
+            notes[-1].pop()                 # an anchor line of the last note; its first one goes with the note
+        elif notes:
             notes.pop()
         else:
             files.pop()
@@ -757,7 +808,8 @@ def landed_tasks(repo, board):
             report = ""
         tasks.append({"id": tid, "sha": sha, "parent": parents[0], "subject": subj,
                       "title": rec.get("title") or subj.split(": ", 1)[1], "body": rec.get("body") or "",
-                      "changed": changed(repo, sha, parents[0]), "note": worth_knowing(report)})
+                      "changed": changed(repo, sha, parents[0]), "note": worth_knowing(report),
+                      "anchors": anchors(report)})
     return tasks
 
 

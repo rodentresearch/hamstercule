@@ -11,3 +11,6 @@ Ship the change in this worktree: done when it runs, is wired in, and does what 
 - If the right outcome is no change (the task says so, or nothing helps), change no file outside the workspace and give the report a `## No change` section saying why, with the numbers: the hub completes it with no change. An empty change without that section is sent back.
 
 Write the report under "Output files" with the Must sections (`## Worth knowing` if needed); put logs in `files/` beside it. Nothing else in the workspace is handed in.
+
+End the report with `## Anchors` for the next task on these files: at most 5 lines, each one of
+`DID <one clause>`, `WHERE <path>:<line or line-line> <symbol>` (as the code is after your change), `VERIFY <exact command>`.
