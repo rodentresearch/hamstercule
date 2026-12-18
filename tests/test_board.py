@@ -1249,11 +1249,14 @@ class StandingAgent(unittest.TestCase):
             t.post(f"explain thing {i}", kind="research")
         t.hub.handle([])
         starts, release, fourth, working, beside = [], threading.Event(), threading.Event(), set(), []
+        n, ended = t.nodes["alice"], []
+        done_with = n.done_with
+        n.done_with = lambda tid: (ended.append(time.monotonic()), done_with(tid))[1]   # a work thread's last step
 
         def agent(task):
             starts.append(task["id"])
             if len(starts) == 4:            # the slot the first freed, filled: is the second still at work?
-                beside.append(starts[1] in working)
+                beside.append((starts[1] in working, time.monotonic() - ended[0] if ended else None))
                 fourth.set()
             if task["id"] != starts[0]:     # the first is done at once (and handed back); the rest keep working
                 working.add(task["id"])
@@ -1263,7 +1266,11 @@ class StandingAgent(unittest.TestCase):
         self.serve(t, 2, agent, release)
         # the first twice (it is tried again), then one beside the second
         self.assertTrue(fourth.wait(20), f"only these started: {starts}")
-        self.assertEqual(beside, [True])
+        (still, after), = beside
+        self.assertTrue(still)
+        # T195: refilled as the first's thread ends, not at the serve loop's next 2 s pass
+        self.assertIsNotNone(after)
+        self.assertLess(after, 0.5)
 
     def test_the_nodes_locks_are_taken_in_one_order_by_every_thread(self):
         # T185: localized() took the file lock, then self.mu (in leases()); a serve thread in edit() holds self.mu

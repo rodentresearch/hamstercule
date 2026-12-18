@@ -1235,6 +1235,16 @@ class Node:
         stop = stop or threading.Event()
         pool = pool or Pool(parallel)
         pkey = str(getattr(self, "proj", ""))      # this node's tasks in the pool's record of what is at work
+        freed = threading.Event()   # a work thread ended: its slot is free now (cleared at the top of each pass)
+
+        def nap(seconds):
+            """Wait up to `seconds`, ending early when the node stops or one of its agents finishes (T195). Holds no
+            lock while it waits; `stop` comes from the caller, so it is looked at every 0.1 s."""
+            end = time.monotonic() + seconds
+            while not stop.is_set():
+                left = end - time.monotonic()
+                if left <= 0 or freed.wait(min(left, 0.1)):
+                    return
 
         def unauthorized(err):
             if not fatal.is_set():
@@ -1372,6 +1382,7 @@ class Node:
                 with guard:
                     running.pop(t["id"], None)
                     done[0] += 1
+                freed.set()                         # the serve loop refills the slot now, not at its next 2 s
                 self.done_with(t["id"])
 
         def heard(commit):                  # the hub named the commit it runs
@@ -1387,6 +1398,7 @@ class Node:
         beat_at, quiet_since, renew_at = 0.0, time.time(), 0.0
         try:
             while not stop.is_set() and not fatal.is_set() and not getattr(self, "closing", False):
+                freed.clear()                   # before `busy` is read: a thread ending after this wakes the nap
                 with guard:
                     busy = set(running)
                 try:
@@ -1422,7 +1434,10 @@ class Node:
                             stop.wait(wait)
                             continue
                     if len(busy) >= parallel or pool.room() <= 0:
-                        stop.wait(2 if len(busy) >= parallel else 0.3)      # other projects free slots any moment
+                        if len(busy) >= parallel:       # its own agents end: woken at once; 2 s at most
+                            nap(2)
+                        else:
+                            stop.wait(0.3)              # other projects free slots any moment
                         continue
                     pause = max(self.paused, pool.paused)
                     if time.time() < pause:             # out of usage: take nothing until the account resets
