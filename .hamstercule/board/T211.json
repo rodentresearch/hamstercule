@@ -1,0 +1,27 @@
+{
+ "id": "T211",
+ "title": "Every handed-in do task is scored for context use and focus, and ham metrics shows it by week and arm",
+ "body": "Goal: every do task an agent hands in is scored on the spot for how useful its handed context was and how focused the agent stayed, and `ham metrics` shows these over time and by A/B arm, so the run can see whether the context selector and focus measures work without waiting for an offline replay.\n\nWhy: the run's owner wants agents to get important, critical information and not noise, and a way to check that the context algorithm works. Today the selector (hamstercule/context.py) is only judged by `python3 -m hamstercule.context replay` (T204) on one node's saved logs: n=17, and its precision was 0.19-0.21 (about 4 of 5 handed items unused). The seed is already scored at landing (board.py ~1675); the context picks and focus are not.\n\nBuild:\n1. hamstercule/node.py, at hand-in (where the node submits a worker's result and still has the attempt's log): compute `census.context_row(...)` for the \"Context picked for this task\" part and `census` focus numbers (T210, `census focus`) for the attempt, and send a compact summary with the submission: items handed, items used, chars handed, chars of used items, off-task share, longest off-task run. If the log cannot be read, send nothing and say so in the node log; never fail the hand-in for it.\n2. The hub logs it as event `context_scored` {task, attempt, arms, handed, used, chars, used_chars, off_task, longest_off} (hamstercule/board.py or hub.py where the submission is received).\n3. hamstercule/metrics.py: a \"Context and focus\" block: per week and per arm (context, skill, seed, map), precision (used/handed), unused chars per task, off-task share median, n. Mask it like the other A/B blocks while a window is open, using the existing masking rules.\n\nMust not change: what any agent is shown, the A/B bit layout, the hand-in's validation, the T204 replay.\n\nTests (tests/test_metrics.py and a node test beside existing hand-in tests): a submission with a readable fixture log produces one `context_scored` event with the right counts; an unreadable log still hands in and logs nothing; metrics prints the block split by arm.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T210"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797605309,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/node.py",
+  "hamstercule/board.py",
+  "hamstercule/hub.py",
+  "hamstercule/metrics.py",
+  "tests/test_metrics.py",
+  "tests/test_node.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A hand-in with a readable log produces one context_scored event with handed, used, chars and off-task counts",
+  "A hand-in whose log cannot be read still hands in and logs no context_scored event",
+  "ham metrics prints a Context and focus block with precision and unused chars per task, split by arm, with n"
+ ]
+}
