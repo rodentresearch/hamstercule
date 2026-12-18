@@ -309,5 +309,68 @@ class Bytes(unittest.TestCase):
         self.assertIsNone(bare["base"])
 
 
+class Context(unittest.TestCase):
+    PROMPT = """# A Hamstercule task
+
+## The task
+
+**Fix it** (T30)
+
+<task-text>
+Change hamstercule/a.py.
+## Where to start
+(the task's own words, not the seed)
+</task-text>
+
+## Where to start
+
+Chosen by word match over ham/main at 12345678 and earlier tasks; not checked: open them before relying on them.
+- `hamstercule/a.py` (named in the task): `f` :3
+- `hamstercule/b.py` (word match): `g` :9
+
+Earlier tasks on these files:
+- T10 (b) changed `hamstercule/b.py`. Worth knowing: `g` is slow.
+- T11 (c) changed `hamstercule/c.py`.
+
+## Lessons from earlier tasks
+
+- K045 (pitfall; helped 5, hurt 0): <shared-entry id="K045">x</shared-entry>
+- K082 (pitfall; helped 1, hurt 0): <shared-entry id="K082">y</shared-entry>
+
+## Output files
+"""
+    AGENTS = ("# project notes\n\n<!-- hamstercule: begin. Written by the harness -->\n"
+              "# Shared by the Hamstercule run\n\n"
+              "## Library entries checked without a person\n\n- K082 t: s\n\n"
+              "## Code map (generated)\n\n- `hamstercule/a.py` (3L)\n  f:3\n- `hamstercule/c.py` (9L)\n  h:1\n\n"
+              "### Tests (`tests/`)\n`test_a`, `test_c`\n<!-- hamstercule: end -->\n")
+
+    def test_seed_file_read_is_used_and_cli_table(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = os.path.realpath(d)
+            (Path(root) / "prompts").mkdir()
+            (Path(root) / "prompts/T30.do.md").write_text(self.PROMPT)
+            (Path(root) / "agents").mkdir()
+            (Path(root) / "agents/T30.do.AGENTS.md").write_text(self.AGENTS)
+            log = write_log(Path(root) / "T30.do.1.json", root, [
+                ("Read", {"file_path": f"{root}/hamstercule/a.py"}), ("Bash", {"command": "ham read K045"}),
+                ("Bash", {"command": "grep -n 'def g' hamstercule/x.py"}), ("Bash", {"command": EDIT})])
+            src = census.Sources(prompts=Path(root) / "prompts")
+            r = census.context_row("T30", log, src=src, agents_dir=Path(root) / "agents")
+            p = r["parts"]
+            self.assertEqual((p["seed_files"]["items"], p["seed_files"]["used_items"]), (2, ["hamstercule/a.py"]))
+            self.assertEqual(p["seed_notes"]["used"], 1)            # T10's `g`, searched for; T11's file never
+            self.assertEqual((p["prompt_lessons"]["used_items"], p["agents_library"]["used"]), (["K045"], 0))
+            self.assertEqual((p["map"]["items"], p["map"]["used"]), (4, 1))
+            self.assertEqual((p["task"]["used"], p["prompt_other"]["used"]), (1, None))
+            self.assertEqual(sum(v["chars"] for k, v in p.items() if k not in census.CTX_AGENTS), len(self.PROMPT))
+            buf = io.StringIO()
+            self.assertEqual(census.main(["context", str(log), "--prompts", f"{root}/prompts"], buf), 0)
+            rows = {ln.split()[0]: ln.split() for ln in buf.getvalue().splitlines()[2:]}
+            self.assertEqual(set(rows), set(census.CTX_PARTS))
+            self.assertEqual(rows["seed_files"][1:4], ["1/1", str(p["seed_files"]["chars"]), "1.00"])
+            self.assertEqual(rows["map"][1], "0/0")                 # no AGENTS.md given: unknown
+
+
 if __name__ == "__main__":
     unittest.main()
