@@ -1,0 +1,15 @@
+{
+ "id": "T181.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T181/report.md"
+ },
+ "ctx": {
+  "item": "T181",
+  "part": "do",
+  "kind": "do",
+  "title": "A finished do task leaves DID/WHERE/VERIFY anchors, and later tasks' seeds show them",
+  "difficulty": "medium"
+ }
+}

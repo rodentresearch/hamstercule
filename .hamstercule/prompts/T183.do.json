@@ -1,0 +1,15 @@
+{
+ "id": "T183.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T183/report.md"
+ },
+ "ctx": {
+  "item": "T183",
+  "part": "do",
+  "kind": "do",
+  "title": "ham recall returns at most k entries ranked by relevance plus citation weight, without superseded ones",
+  "difficulty": "medium"
+ }
+}

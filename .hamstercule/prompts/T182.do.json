@@ -1,0 +1,15 @@
+{
+ "id": "T182.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T182/report.md"
+ },
+ "ctx": {
+  "item": "T182",
+  "part": "do",
+  "kind": "do",
+  "title": "AGENTS.md carries a short context-management skill, switched on for half the do tasks",
+  "difficulty": "medium"
+ }
+}
