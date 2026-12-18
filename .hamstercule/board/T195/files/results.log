@@ -1,0 +1,7 @@
+measure.py 10 (refill delay = 4th agent start - first task's thread reaching done_with), pve1-cpu
+after : 10/10 pass, min 0.148s median 0.157s max 0.163s
+before: 10/10 FAIL (new assertion), min 2.151s median 2.156s max 2.214s
+T185 probe.py 5 8 trace (8 busy procs)
+after : PASSED 5/5, each run 1.6-1.7s
+before: PASSED 0/5 (new assertion fails), each run 3.6-3.7s
+python3 -m unittest tests.test_board.StandingAgent (after): Ran 4 tests in 12.693s OK
