@@ -1,0 +1,22 @@
+{
+ "id": "T197",
+ "title": "Library adoptions record when they happened, so citation weights date them right",
+ "body": "Goal: every `adopted_by` record on a library entry carries the time it was adopted, so T183's citation weights date an adoption when it happened, not at the entry's own `t`.\n\nWhy (T183 report, Worth knowing): \"`adopted_by` records carry no time today (`mark` is given none), so an adoption is timed at the entry's own `t`.\" An entry shared weeks ago and adopted today is weighted as if cited weeks ago, and decays too early.\n\nWhere: hamstercule/library.py `mark(ws, entry_id, status, **more)` (~line 208) appends `dict(more)` to `adopted_by`. Callers: board.py:864 and :1032 (`task=new`), engine.py:791 (`direction=...`). Change `mark` to add `t` (int seconds, `time.time()` or the workspace clock other library code uses) when the caller gives none; do not change the callers. `weights()` (~line 554) already prefers a record's `t`: keep its fallback to the entry's `t` for old records. Tests in tests/test_recall.py, beside T183's weight tests.\n\nMust not change: the weight constants, recall ranking, or anything else in the entry's record.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T196"
+ ],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797571391,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/library.py",
+  "tests/test_recall.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "An adopted_by record written by mark() has a t",
+  "An old adopted_by record without t is still weighted at the entry's t"
+ ]
+}
