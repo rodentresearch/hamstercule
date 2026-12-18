@@ -25,19 +25,24 @@ import statistics
 import sys
 from pathlib import Path
 
-# BUDGET, PER_SOURCE, FLOOR and WEIGHTING are what `replay` chose on 17 landed do tasks (T204; a lead, n under
-# MIN_N): at T184's 6000 / 3 / 0 / add the same 27 used items were picked among 145, here among 130.
+# BUDGET, PER_SOURCE and WEIGHTING are what `replay` chose on 17 landed do tasks (T204; a lead, n under MIN_N): at
+# T184's 6000 / 3 / 0 / add the same 27 used items were picked among 145, here among 130. FLOOR, REL_MIN and FILE_REL
+# are T205's, on the absolute relevance (`relevance`), replayed on 35 landed do tasks: at ham/main's settings 39 used
+# items among 263 picked (precision 0.15, 3,201 chars a task), here the same 39 among 185 (0.21, 2,155 chars).
 BUDGET = 5000           # characters of the whole `## Context picked for this task` section, heading included
 PER_SOURCE = 3          # items one source may have in it
 ITEM_MAX = 500          # characters of one item's own words
 SCAN = 200              # last notes of a shared thread (team, an owner's) looked at
 HALF_LIFE = 7 * 86400   # the recency term halves every week
 W_REL, W_CITE, W_USE, W_FILE, W_RECENT = 1.0, 1.0, 0.3, 0.5, 0.1
-FLOOR = 0.5             # an item scoring less is never picked
+FLOOR = 0.3             # an item scoring less is never picked, so a task with few relevant items gets a short section
 WEIGHTING = "cap"       # how citation weight enters the score: WEIGHTINGS
 WEIGHTINGS = {"add": "relevance + weight", "mul": "relevance + weight x relevance",
               "cap": "relevance + min(weight, relevance)"}
-TEAM_MIN = 0.25         # a team or owner note is a candidate when it names a seed file or is this relevant
+# A library entry, lesson or shared thread's note is shown only when it is this relevant (`relevance`, absolute)...
+REL_MIN = {"library": 0.3, "lesson": 0.3, "team": 0.2}
+FILE_REL = 0.2          # ... or this relevant when it names one of the task's seed files (a file alone is no topic)
+IDF_MIN = 0.1           # the weight `relevance` gives a word every candidate has (a pool of 150: one in 60% of them)
 # How often agents used what a source handed them: T180's census (`## Baseline`, 8 landed do tasks): seed notes 8 of
 # 10 items touched, prompt lessons 1 of 27 entries looked up (library entries in the prompt are the same kind of
 # item). Thread and team notes were not measured: a neutral 0.5 for the task's own thread, less for shared threads.
@@ -77,13 +82,32 @@ def score(rel, weight=0.0, usage=0.0, hit=0.0, fresh=0.0, weighting=None) -> flo
 
 
 def relevance(texts, query) -> list:
-    """BM25 of each text against the query's words, divided by the best one's, so that it lies in [0, 1]."""
+    """How much of each text concerns the query, in [0, 1], on a scale that means the same for every task: the
+    idf-weighted share of the text's words that the query holds, sum(idf(w), w in text and query) / sum(idf(w), w in
+    text), with idf(w) = max(IDF_MIN, log(N / df(w)) / log(N)) over the N texts. A word in a single text weighs 1,
+    one in every text IDF_MIN, so a text that shares only the project's common words (task, hub, node, agent) with
+    the query scores near 0, and one whose distinctive words are the query's near 1. (IDF_MIN keeps a small pool
+    whose texts all share the task's words, a thread on the task, say, from scoring 0 on every one.) No text is
+    divided by the best one: adding another text, however well it matches, changes a text's relevance only through
+    the rarity of its words (N and their document counts)."""
     from . import seed
-    if not texts:
+    bags = [set(seed.words(x)) for x in texts]
+    n = len(bags)
+    if n == 0:
         return []
-    raw = seed.BM25([seed.words(x) for x in texts]).scores(seed.words(query))
-    top = max(raw) if raw else 0
-    return [s / top if top > 0 else 0.0 for s in raw]
+    q = set(seed.words(query))
+    if n == 1:
+        return [len(bags[0] & q) / len(bags[0]) if bags[0] else 0.0]
+    df = {}
+    for b in bags:
+        for w in b:
+            df[w] = df.get(w, 0) + 1
+    idf = {w: max(IDF_MIN, math.log(n / k) / math.log(n)) for w, k in df.items()}
+    out = []
+    for b in bags:
+        tot = sum(idf[w] for w in b)
+        out.append(round(sum(idf[w] for w in b & q) / tot, 4) if tot > 0 else 0.0)
+    return out
 
 
 def named(names, files) -> set:
@@ -107,13 +131,18 @@ def gone(names, exists) -> bool:
 
 
 def select(cands, query, files=(), now=0, exists=None, budget=None, per_source=None, floor=None,
-           weighting=None) -> list:
+           weighting=None, rel_min=None, file_rel=None) -> list:
     """The candidates worth showing, best first: each one scored, then a greedy fill of `budget` characters (the
     section's heading and preamble counted) by score per character, at most `per_source` items from one source, none
-    scoring under `floor`. Each setting left None is the module's default (BUDGET, PER_SOURCE, FLOOR, WEIGHTING)."""
+    scoring under `floor`; so few relevant candidates make a short list, and none an empty one. A library entry,
+    lesson or shared thread's note must be `rel_min[source]` relevant (`relevance`: absolute, the same scale for every
+    task), or `file_rel` when it names a seed file. Each setting left None is the module's default (BUDGET,
+    PER_SOURCE, FLOOR, WEIGHTING, REL_MIN, FILE_REL)."""
     budget = BUDGET if budget is None else budget
     per_source = PER_SOURCE if per_source is None else per_source
     floor = FLOOR if floor is None else floor
+    rel_min = dict(REL_MIN, **(rel_min or {}))
+    file_rel = FILE_REL if file_rel is None else file_rel
     keep, said = [], set()
     for c in sorted(cands, key=lambda c: -c["t"]):          # of notes that say the same, the latest
         if c.get("status") in ("superseded", "retired") or gone(c["names"], exists):
@@ -135,10 +164,8 @@ def select(cands, query, files=(), now=0, exists=None, budget=None, per_source=N
     rel = relevance([c["text"] for c in keep], f"{query}\n{' '.join(files or ())}")
     ranked = []
     for c, r in zip(keep, rel):
-        if c["source"] == "team" and not (c["hit"] or r >= TEAM_MIN):
-            continue                    # a shared thread's note that does not concern this task
-        if c["source"] in ("library", "lesson") and not (c["hit"] or r > 0):
-            continue                    # the weight reorders relevant entries; it never brings in an unrelated one
+        if c["source"] in rel_min and r < (min(rel_min[c["source"]], file_rel) if c["hit"] else rel_min[c["source"]]):
+            continue                    # a library entry, lesson or shared thread's note that does not concern it
         c["rel"] = round(r, 3)
         c["score"] = round(score(r, c.get("weight", 0.0), c.get("usage", USAGE.get(c["source"], 0.0)), c["hit"],
                                  recency(c["t"], now), weighting), 4)

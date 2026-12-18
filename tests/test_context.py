@@ -57,6 +57,42 @@ class Select(unittest.TestCase):
         ids = {c["id"] for c in context.select(cands, "multiply helper", ["calc.py"], NOW, exists)}
         self.assertEqual(ids, {"b", "K004"})
 
+    # T205: relevance is absolute, so the words every candidate has (task, hub, node, agent) bring nothing in
+    QUERY = "Executors kill orphaned jobs the hub has forgotten after a restart of pinned compute leases (task, node)"
+    FILLER = [cand("library", f"K1{i:02d}", f"task hub node agent {w} the {w} in {v}")
+              for i, (w, v) in enumerate([("discord", "webhooks"), ("tailscale", "serve"), ("codemap", "budget"),
+                                          ("pagerank", "modules"), ("arxiv", "feeds"), ("mcp", "tools"),
+                                          ("gemini", "prompts"), ("selfupdate", "follow"), ("skills", "markdown"),
+                                          ("census", "focus")])]
+
+    def test_an_entry_sharing_only_common_words_is_not_picked_and_a_relevant_one_comes_first(self):
+        # it names a seed file, as K009 named INFO.md: that alone no longer brings it in
+        common = cand("library", "K009", "task hub node agent notes: INFO.md and the help text say things the code "
+                                         "no longer does; the docs drifted from the argparse flags")
+        good = cand("lesson", "K182", "executors kill orphaned jobs; tsp spooler queue", weight=0.0)
+        got = context.select([*self.FILLER, common, good], self.QUERY, ["INFO.md"], NOW)
+        self.assertEqual([c["id"] for c in got][:1], ["K182"])
+        self.assertNotIn("K009", [c["id"] for c in got])
+        rel = dict(zip(("K009", "K182"), context.relevance([*(c["text"] for c in self.FILLER), common["text"],
+                                                              good["text"]], self.QUERY + "\nINFO.md")[-2:]))
+        self.assertLess(rel["K009"], context.FILE_REL)
+        self.assertGreater(rel["K182"], 0.5)
+
+    def test_a_task_whose_candidates_are_all_unrelated_gets_no_section(self):
+        got = context.select(self.FILLER + [cand("team", "team#1", "task hub node agent: discord webhooks moved"),
+                                            cand("lesson", "K050", "codemap budget for gemini prompts")],
+                             self.QUERY, ["hamstercule/executor.py"], NOW)
+        self.assertEqual(got, [])
+        self.assertEqual(context.section({"budget": context.BUDGET, "items": got}), "")
+
+    def test_relevance_does_not_change_when_a_better_unrelated_candidate_is_added(self):
+        texts = [c["text"] for c in self.FILLER] + ["executors kill orphaned jobs; tsp spooler queue"]
+        before = context.relevance(texts, self.QUERY)[-1]
+        after = context.relevance(texts + ["pinned compute leases forgotten after a restart"], self.QUERY)
+        self.assertGreater(after[-1], after[-2])          # the new one matches the task better
+        self.assertAlmostEqual(after[-2], before, places=3)
+        self.assertGreater(before, 0.3)
+
     def test_recall_reranks_with_the_same_scorer(self):
         found = [{"id": "K1", "where": "library", "kind": "note", "title": "multiply", "summary": "elsewhere",
                   "relevance": 1.0, "weight": 0.0, "score": 1.0},
@@ -182,7 +218,8 @@ class Replay(unittest.TestCase):
             if a["picked"]:
                 self.assertAlmostEqual(a["precision"], a["used"] / a["picked"])
         base = out["results"][out["base"]]["all"]
-        self.assertEqual((base["picked"], base["used"], base["recall"]), (4, 2, 1.0))
+        # K002 (unused: "A multiply helper for calc") is too little about the task to be picked (T205)
+        self.assertEqual((base["picked"], base["used"], base["recall"]), (3, 2, 1.0))
         chosen = out["results"][out["chosen"]]["all"]
         self.assertGreaterEqual(chosen["recall"], base["recall"])
         self.assertGreaterEqual(chosen["precision"], base["precision"])
