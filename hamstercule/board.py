@@ -1394,14 +1394,15 @@ def task(ws, st, tid):
 
 
 def _ab_on(ws, st, key) -> bool:
-    """Is the A/B split `key` (seed_ab, codemap_ab, context_skill_ab) on? Set true in config.toml, yes; set false
-    there, no; left unset, it is on by itself only on Hamstercule's own live R&D loop, so other projects see no change."""
+    """Is the A/B split `key` (seed_ab, codemap_ab, context_skill_ab, context_ab) on? Set true in config.toml, yes;
+    set false there, no; left unset, it is on by itself on Hamstercule's own tree, R&D loop or not, so every do task
+    there adds a unit to each experiment and other projects see no change. `st` is kept for callers."""
     if ws.cfg["board"].get(key):
         return True
     if getattr(ws, "explicit_key", lambda *_: False)("board", key):
         return False
-    from . import loop, selfupdate
-    return loop.live(st) and all((ws.root / p).exists() for p in selfupdate.MARKERS)
+    from . import selfupdate
+    return all((ws.root / p).exists() for p in selfupdate.MARKERS)
 
 
 def issue(ws, st, item_id, part, now, errors=()):
@@ -1476,7 +1477,7 @@ def issue(ws, st, item_id, part, now, errors=()):
                     "map": map_enabled and not rec.get("codemap_off"),
                     "skill": skill_enabled and not rec.get("context_skill_off")}
             # The context selector: on where [board] context is true, split half and half where context_ab is on
-            # (by default only on Hamstercule's own R&D loop); elsewhere off, and no `context` arm is recorded.
+            # (by default on Hamstercule's own tree, loop or not); elsewhere off, and no `context` arm is recorded.
             ctx_ab = _ab_on(ws, st, "context_ab")
             if cfg.get("context") or ctx_ab:
                 if not (ctx_ab and (num >> 3) & 1):

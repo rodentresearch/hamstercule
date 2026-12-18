@@ -371,7 +371,33 @@ class ABSplit(unittest.TestCase):
                 self.assertLess(start, agents.index("## Code map"))
                 self.assertLess(len(agents[start:agents.index("## Code map")]), 1200)
 
-    def test_ab_on_by_itself_only_on_hamsterculess_own_live_loop_and_an_explicit_false_wins(self):
+    def test_a_do_task_on_the_hamstercule_tree_with_no_loop_records_all_four_arms(self):
+        from hamstercule import context, library
+        t = BoardTeam(self.tmp.name)
+        self.addCleanup(t.close)
+        for ws in {id(t.ws): t.ws, id(t.hub.ws): t.hub.ws}.values():
+            for marker in ("hamstercule/hub.py", "bin/ham"):
+                (ws.root / marker).parent.mkdir(parents=True, exist_ok=True)
+                (ws.root / marker).touch()
+        library.share(t.ws, library.LESSON, "Keep calc.py small", summary="add mul beside add in calc.py",
+                      lesson=True, now=t.clock)
+        ids = [t.post(f"add mul {i}", body="Add mul(a, b) to calc.py.", check="tests") for i in range(8)]
+        t.hub.cycle(now=t.clock)
+        st = board.load(t.ws)
+        self.assertFalse(st.get("loop"))
+        arms = {e["task"]: e["arms"] for e in t.ws.read_jsonl(t.ws.p("events.jsonl")) if e["event"] == "task_open"}
+        for a in ids:
+            self.assertEqual(set(arms[f"{a}.do"]), {"seed", "map", "skill", "context"})
+        num = {a: int(a[1:]) for a in ids}
+        self.assertEqual({a: arms[f"{a}.do"]["seed"] for a in ids}, {a: not num[a] & 1 for a in ids})
+        self.assertEqual({a: arms[f"{a}.do"]["map"] for a in ids}, {a: not num[a] >> 1 & 1 for a in ids})
+        self.assertEqual({a: arms[f"{a}.do"]["skill"] for a in ids}, {a: not num[a] >> 2 & 1 for a in ids})
+        self.assertEqual({a: arms[f"{a}.do"]["context"] for a in ids}, {a: a != "T008" for a in ids})
+        self.assertNotIn("context", st["tasks"]["T008.do"])
+        self.assertNotIn(context.SECTION, t.ws.p("prompts", "T008.do.md").read_text())
+        self.assertIn(context.SECTION, t.ws.p("prompts", "T001.do.md").read_text())
+
+    def test_ab_on_by_itself_on_the_hamstercule_tree_loop_or_not_and_an_explicit_false_wins(self):
         from hamstercule.ws import Workspace
         root = Path(self.tmp.name)
         ws = types.SimpleNamespace(cfg={"board": {}}, root=root, explicit_key=lambda sec, key: False)
@@ -382,8 +408,8 @@ class ABSplit(unittest.TestCase):
             (root / marker).write_text("")
         self.assertTrue(board._ab_on(ws, live, "seed_ab"))
         self.assertTrue(board._ab_on(ws, live, "codemap_ab"))
-        self.assertFalse(board._ab_on(ws, {}, "seed_ab"))                   # no loop running
-        self.assertFalse(board._ab_on(ws, {"loop": {"phase": "done"}}, "seed_ab"))
+        self.assertTrue(board._ab_on(ws, {}, "seed_ab"))                    # no loop running: still split
+        self.assertTrue(board._ab_on(ws, {"loop": {"phase": "done"}}, "seed_ab"))
         ws.explicit_key = lambda sec, key: (sec, key) == ("board", "codemap_ab")
         self.assertFalse(board._ab_on(ws, live, "codemap_ab"))              # config.toml said false
         self.assertTrue(board._ab_on(ws, live, "seed_ab"))
