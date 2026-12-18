@@ -50,6 +50,46 @@ SESSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}")    # an agent program
 LITTER = ("__pycache__/**", "*.pyc", ".pytest_cache/**", ".DS_Store",       # never part of a change
           ".crush/**")                  # an agent program's own records, kept in the worktree
 OUT = "compute-out"     # where `ham compute run` brings a job's outputs back in a worktree: never part of a change
+# a line of an agent program's output that names why it ended (T213)
+ERRORISH = re.compile(r"rate.?limit|usage|quota|429|401|403|auth|log ?in|credential|api.?key|crash|error|exception|"
+                      r"traceback|fatal|killed|segmentation|panic|denied|overloaded", re.I)
+
+
+def quit_at_once(measure) -> bool:
+    """A run that ended in under ten seconds with no tool calls: its agent quit at once (T213)."""
+    return bool(measure.get("ended")) and measure.get("elapsed_ms", 10000) < 10000 and measure.get("calls") == 0
+
+
+def last_said(ran) -> str:
+    """The last non-empty line of a run's output (its log's tail, else its one-line summary); a JSON line gives its
+    `result`, `error` or `message`."""
+    tail, log = str(ran or ""), getattr(ran, "log", None)
+    if log:
+        with contextlib.suppress(OSError):
+            with open(log, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                f.seek(max(0, f.tell() - 4000))
+                tail = f.read().decode("utf-8", errors="replace")
+    lines = [ln.strip() for ln in tail.splitlines() if ln.strip()]
+    line = lines[-1] if lines else ""
+    with contextlib.suppress(ValueError):
+        ev = json.loads(line)
+        if isinstance(ev, dict):
+            got = next((v for v in (ev.get("result"), ev.get("error"), ev.get("message")) if v), None)
+            line = got if isinstance(got, str) else json.dumps(got) if got else line
+    return " ".join(line.split())
+
+
+def how_it_ran(measure, ran) -> str:
+    """What a release's `why` says of the agent's run: that it quit at once (with its last output when that names an
+    error), or how long it ran and how many calls it made; empty when the run was not measured."""
+    if quit_at_once(measure):
+        said = f"its agent quit at once ({measure.get('elapsed_ms', 0) / 1000:.1f} s, no tool calls)"
+        line = last_said(ran)
+        return said + (f"; its last output: {line[:200]}" if line and ERRORISH.search(line) else "")
+    if not measure:
+        return ""
+    return f"its agent ran {round(measure.get('elapsed_ms', 0) / 1000)} s and made {measure.get('calls', 0)} calls"
 
 
 class Pool:
@@ -1229,13 +1269,16 @@ class Node:
             text = read_plain(path) if lease and (self.localized(task.id) or {}).get("lease") == lease else None
             write_plain(path, retried(text, errors) if text is not None else self.prompt(ws, st, task, rec, errors))
 
-    def release(self, tid, why=None, stuck=False, refused=False, blocked=False, used=None):
+    def release(self, tid, why=None, stuck=False, refused=False, blocked=False, used=None, unexplained=False):
         """Hand a task back. `why` goes on the event log and the task's thread; `stuck` says its agent was stopped
         for repeating itself, `refused` that its agent was refused calls it needed, `blocked` that it could run no
-        command: the hub counts each as it counts a stalled lease, and a blocked one goes to another node."""
+        command: the hub counts each as it counts a stalled lease, and a blocked one goes to another node.
+        `unexplained`: the `why` only describes a give-back the node cannot account for (its agent's output was not
+        valid, or the task failed on this node), and the hub counts it as one with no `why` (T213)."""
         lease = self.cfg["leases"].get(tid)
         if lease:
             self.send("release", {"task": tid, "lease": lease["lease"], **({"why": why} if why else {}),
+                                  **({"unexplained": True} if unexplained and why else {}),
                                   **({"stuck": True} if stuck else {}), **({"refused": True} if refused else {}),
                                   **({"blocked": True} if blocked else {}), **(used or {})})
         self.drop(tid)
@@ -1362,6 +1405,7 @@ class Node:
         def work(t):
             try:
                 res, denied, attempt, waits, used = {}, [], 0, 0, {}
+                ran, measure = None, {}         # the last run, and its measure: a give-back says how it went (T213)
                 told = lambda: {"used": used} if used else {}      # noqa: E731  (nothing when it is not known)
                 while attempt < 2:
                     attempt += 1
@@ -1371,7 +1415,7 @@ class Node:
                         if now_used else used
                     act = getattr(self, "activity", {}).get(t["id"])
                     measure = act.measure() if act is not None else {}
-                    empty = measure.get("ended") and measure.get("elapsed_ms", 10000) < 10000 and measure.get("calls") == 0
+                    empty = quit_at_once(measure)
                     with guard:
                         self.empty_runs = getattr(self, "empty_runs", 0) + 1 if empty else 0
                         pause_empty = self.empty_runs >= 3
@@ -1477,13 +1521,20 @@ class Node:
                 else:
                     out(f"{t['id']} could not be handed in: {res.get('error')} {res.get('problems', '')}")
                     if t["id"] in self.cfg["leases"]:
-                        self.release(t["id"], **told())
+                        problems = "; ".join(" ".join(str(p).split()) for p in res.get("problems") or [])
+                        what = f"its output was not valid: {problems}" if problems else \
+                            f"it could not be handed in: {res.get('error') or 'no reason given'}"
+                        how = how_it_ran(measure, ran)
+                        why = (f"{how}; {what}" if quit_at_once(measure) else f"{what}; {how}" if how else what)
+                        # said, but counted by the hub as a give-back with no explanation, as before (T213)
+                        self.release(t["id"], why=why[:400], unexplained=True, **told())
             except Unauthorized as e:
                 unauthorized(e)
             except Exception as e:                  # one task going wrong must not stop the others
                 out(f"{t['id']} failed on this node: {type(e).__name__}: {e}")
                 try:
-                    self.release(t["id"])
+                    self.release(t["id"], why=f"it failed on this node: {type(e).__name__}: {e}"[:400],
+                                 unexplained=True)
                 except Exception:
                     pass
             finally:

@@ -2,6 +2,7 @@
 import os
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from pathlib import Path
@@ -13,6 +14,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
 import fake_agent  # noqa: E402
+import json  # noqa: E402
 from hamstercule import drive  # noqa: E402
 from test_board import BoardTeam  # noqa: E402
 from test_census import write_log  # noqa: E402
@@ -68,6 +70,68 @@ class HandIn(unittest.TestCase):
         self.assertIn("not scored", said[0])
         self.assertTrue(self.n.submit(self.task["id"], **({"scored": scored} if scored else {}))["ok"])
         self.assertEqual(self.scored_events(), [])
+
+
+
+class GiveBack(unittest.TestCase):
+    """T213: a task the node hands back with nothing handed in says why, and the hub still counts it as before."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.t = BoardTeam(self.tmp.name)
+        self.addCleanup(self.t.close)
+        self.q = self.t.post("measure add (numbers required)", kind="research")
+        self.t.hub.cycle(now=self.t.clock)
+        self.n = self.t.nodes["alice"]
+        self.tid = self.n.next(1)["tasks"][0]["id"]
+
+    def served(self, agent):
+        """Serve the task with `agent` (the node takes it again after each give-back); the first lease_released
+        event, after checking every give-back said the same and the hub counted each as one with no why."""
+        lines, stop, release = [], threading.Event(), self.n.release
+        self.n.release = lambda *a, **k: (release(*a, **k), stop.set())[0]     # one give-back is enough
+        self.n.serve(parallel=1, agent=agent, out=lines.append, idle=0, stop=stop)
+        rel = self.t.events("lease_released")
+        self.assertGreaterEqual(len(rel), 1, lines)
+        self.assertEqual({e.get("why") for e in rel}, {rel[0].get("why")})
+        self.assertEqual(self.t.board()["tasks"][self.tid].get("given_back"), {"alice": len(rel)})
+        return rel[0], None
+
+    def test_output_invalid_twice_is_released_naming_the_missing_file(self):
+        runs = []
+        ev, rec = self.served(lambda x: (runs.append(1), drive.Done(f"{x['id']} ok"))[1])
+        self.assertEqual(len(runs) % 2, 0)                          # each lease: run, refused, run again
+        self.assertIn("its output was not valid", ev["why"])
+        self.assertIn(f".hamstercule/board/{self.q}/report.md", ev["why"])
+        self.assertTrue(ev.get("unexplained"))
+        self.assertLessEqual(len(ev["why"]), 400)
+
+    def test_a_task_that_raises_is_released_with_the_exception(self):
+        def agent(x):
+            raise RuntimeError("the worktree vanished")
+        ev, rec = self.served(agent)
+        self.assertEqual(ev["why"], "it failed on this node: RuntimeError: the worktree vanished")
+
+    def test_a_run_under_ten_seconds_with_no_calls_is_released_as_quit_at_once(self):
+        log = Path(self.tmp.name) / "run.json"
+        log.write_text(json.dumps({"type": "system"}) + "\n" + json.dumps(
+            {"type": "result", "is_error": True, "result": "API Error: 429 rate limit reached"}) + "\n")
+
+        def agent(x):
+            self.n.activity[x["id"]] = types.SimpleNamespace(
+                total=0, failed_total=0, take=lambda: None,
+                measure=lambda: {"ended": True, "elapsed_ms": 1500, "calls": 0})
+            done = drive.Done(f"{x['id']} ok")
+            done.log = str(log)
+            return done
+        ev, rec = self.served(agent)
+        self.assertTrue(ev["why"].startswith("its agent quit at once (1.5 s, no tool calls)"), ev["why"])
+        self.assertIn("its last output: API Error: 429 rate limit reached", ev["why"])
+        self.assertIn("report.md", ev["why"])
+
+    def test_a_why_without_the_flag_is_not_counted_as_a_bare_give_back(self):
+        self.n.release(self.tid, why="this node is stopping")
+        self.assertNotIn("alice", self.t.board()["tasks"][self.tid].get("given_back") or {})
 
 
 if __name__ == "__main__":

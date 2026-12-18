@@ -1243,9 +1243,13 @@ class Hub:
         beat = self.unbeat(tid, lease)
         why = " ".join(str(body.get("why") or "").split())[:400]
         stuck, refused, blocked = body.get("stuck") is True, body.get("refused") is True, body.get("blocked") is True
+        # a `why` the node marks `unexplained` (its agent's output was not valid, or the task failed on the node) is
+        # logged and told, but counted as a give-back with no `why` (T213)
+        unexplained = bool(why) and body.get("unexplained") is True
+        said = (why and not unexplained) or stuck or refused or blocked
         bare = 0
         member = turn.team["members"][node]
-        quick = not (why or stuck or refused or blocked) and 0 <= now - rec.get("leased_at", -10) < 10
+        quick = not said and 0 <= now - rec.get("leased_at", -10) < 10
         if quick:
             tasks = member.setdefault("quick_releases", [])
             if tid not in tasks:
@@ -1260,7 +1264,7 @@ class Hub:
                     messages.append(self.ws, thread, "hub", "node-backoff", note, now)
         else:
             member["quick_releases"] = []
-        if not why and not stuck and not refused and not blocked:
+        if not said:
             given = rec.setdefault("given_back", {})
             bare = given[node] = given.get(node, 0) + 1
         looping = bare >= GIVE_BACKS
@@ -1276,6 +1280,7 @@ class Hub:
                 rec.setdefault("node_not_before", {})[node] = max(until, now + BLOCKED_WAIT) if blocked else until
         self.context_used(tid, rec.get("attempt"), rec, body, now)
         self.ws.event("lease_released", task=tid, node=node, **({"why": why} if why else {}),
+                      **({"unexplained": True} if unexplained else {}),
                       **({"stuck": True} if stuck else {}), **({"refused": True} if refused else {}),
                       **({"blocked": True} if blocked else {}), **({"given_back": bare} if looping else {}))
         if stuck:                           # the next holder starts where this one went round in circles

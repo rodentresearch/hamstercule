@@ -17,6 +17,7 @@ import math
 import random
 import re
 import statistics
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -1109,6 +1110,74 @@ def context_focus_lines(cf) -> list:
     return out
 
 
+GIVE_BACK_CLASSES = ("out of usage", "quit at once", "output not valid", "failed on the node", "could not be set up",
+                     "stopping", "stuck", "refused", "blocked", "no slot", "other", "no reason given")
+GIVE_BACK_DAYS = 7
+
+
+def give_back_class(e) -> str:
+    """The reason class of one `lease_released` event (T213): its flags first, then the words of its `why` as
+    node.py writes them; a release with no `why` (an older node's) is "no reason given"."""
+    why = " ".join(str(e.get("why") or "").split()).lower()
+    if e.get("stuck") is True:
+        return "stuck"
+    if e.get("refused") is True:
+        return "refused"
+    if e.get("blocked") is True:
+        return "blocked"
+    if not why:
+        return "no reason given"
+    for cls, words in (("quit at once", ("quit at once",)),
+                       ("out of usage", ("out of usage",)),
+                       ("output not valid", ("output was not valid", "could not be handed in")),
+                       ("failed on the node", ("failed on this node",)),
+                       ("could not be set up", ("could not be set up",)),
+                       ("no slot", ("no free slot",)),
+                       ("stopping", ("node is stopping",))):
+        if any(w in why for w in words):
+            return cls
+    return "other"
+
+
+def give_backs(ev, now) -> dict:
+    """The "Give-backs" block (T213): `lease_released` per reason class and per node, over the whole run and the
+    last GIVE_BACK_DAYS days before `now`, and each node's leases per hand-in."""
+    since = now - GIVE_BACK_DAYS * 86400
+
+    def block(evs) -> dict:
+        rel = [e for e in evs if e["event"] == "lease_released"]
+        by_class = Counter(give_back_class(e) for e in rel)
+        nodes = {}
+        for e in evs:
+            if e["event"] in ("leased", "submitted", "lease_released"):
+                c = nodes.setdefault(str(e.get("node") or "unknown"), Counter())
+                c[{"leased": "leases", "submitted": "handed_in", "lease_released": "given_back"}[e["event"]]] += 1
+        for e in rel:
+            nodes[str(e.get("node") or "unknown")]["reasons:" + give_back_class(e)] += 1
+        return {"given_back": len(rel), "by_reason": {k: by_class[k] for k in GIVE_BACK_CLASSES if by_class[k]},
+                "by_node": {n: {"leases": c["leases"], "handed_in": c["handed_in"], "given_back": c["given_back"],
+                                "leases_per_hand_in": rate(c["leases"], c["handed_in"]),
+                                "by_reason": {k: c["reasons:" + k] for k in GIVE_BACK_CLASSES if c["reasons:" + k]}}
+                            for n, c in sorted(nodes.items())}}
+    recent = [e for e in ev if _num(e.get("t")) and e["t"] >= since]
+    return {"run": block(ev), "last_days": GIVE_BACK_DAYS, "recent": block(recent)}
+
+
+def give_back_lines(g) -> list:
+    """The 'Give-backs' lines of `text`."""
+    if not g:
+        return []
+    ratio = lambda x: "n/a" if x is None else f"{x:.1f}"     # noqa: E731
+    reasons = lambda d: ", ".join(f"{k} {v}" for k, v in d.items()) or "none"     # noqa: E731
+    out = ["Give-backs (tasks a node handed back with nothing handed in, by reason; leases per hand-in by node):"]
+    for label, b in (("whole run", g["run"]), (f"last {g['last_days']} days", g["recent"])):
+        out.append(f"  {label}: {b['given_back']} given back ({reasons(b['by_reason'])})")
+        out += [f"    {n}: {c['leases']} leases, {c['handed_in']} handed in, {c['given_back']} given back "
+                f"({reasons(c['by_reason'])}); leases per hand-in {ratio(c['leases_per_hand_in'])}"
+                for n, c in b["by_node"].items()]
+    return out
+
+
 def compute(ws) -> dict:
     ev = [e for e in ws.read_jsonl(ws.p("events.jsonl")) if isinstance(e, dict) and isinstance(e.get("event"), str)]
     n = Counter(e["event"] for e in ev)
@@ -1237,6 +1306,7 @@ def compute(ws) -> dict:
     out["agents"] = agents(ws, ev)
     out["agents"]["baseline"] = baseline(ws, out["agents"])
     out["context_focus"] = context_focus(ev, bool(out["agents"].get("ab_window_ended")))
+    out["give_backs"] = give_backs(ev, time.time())
     out["agents"] = mask(out["agents"])     # last: baseline read the unmasked blocks; text and --json see these
     out["not_measured"] = NOT_MEASURED
     return out
@@ -1289,6 +1359,7 @@ def text(m) -> str:
                      f"{c['quota']['per_day']} a day, {c['quota']['open_at_once']} open at once")
     lines += agent_lines(m.get("agents"))
     lines += context_focus_lines(m.get("context_focus"))
+    lines += give_back_lines(m.get("give_backs"))
     lines.append("Not measured here:")
     lines += [f"  - {x}" for x in m["not_measured"]]
     return "\n".join(lines)

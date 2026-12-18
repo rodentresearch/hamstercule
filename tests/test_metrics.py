@@ -182,6 +182,49 @@ class Compute(unittest.TestCase):
                          {"n": 2, "landed": 1, "no_change": 1, "sent_back": 0})
         self.assertIn("2 completed (1 landed, 1 no change)", metrics.text(m))
 
+    def test_give_backs_by_reason_and_node_with_old_events_as_no_reason_given(self):
+        # T213: every lease_released by reason class and node, over the run and the last 7 days
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ws, _ = board_project(Path(tmp.name), board={"triage": False})
+        now, old = 2_000_000_000, 2_000_000_000 - 30 * 86400
+        rel = lambda node, t, **kw: {"event": "lease_released", "task": "T001.do", "node": node, "t": t, **kw}  # noqa
+        ev = [{"event": "leased", "task": "T001.do", "node": "n1", "t": old} for _ in range(4)] + [
+            {"event": "leased", "task": "T001.do", "node": "n2", "t": now} for _ in range(3)] + [
+            rel("n1", old), rel("n1", old),                                          # old nodes: no why
+            rel("n1", old, why="this node's claude account is out of usage"),
+            rel("n2", now, why="its agent quit at once (2.0 s, no tool calls); its output was not valid: missing "
+                                "file: .hamstercule/board/T001/report.md", unexplained=True),
+            rel("n2", now, why="its output was not valid: missing file: x; its agent ran 90 s and made 12 calls",
+                unexplained=True),
+            rel("n2", now, why="its agent (claude) was stopped as stuck: same call", stuck=True),
+            rel("n2", now, why="it could not be set up on this node: no git"),
+            rel("n2", now, why="it failed on this node: KeyError: 'x'", unexplained=True),
+            rel("n2", now, why="something new"),
+            {"event": "submitted", "task": "T001.do", "node": "n1", "t": old},
+            {"event": "submitted", "task": "T001.do", "node": "n1", "t": old},
+        ]
+        ws.p("events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev))
+        with mock.patch.object(metrics.time, "time", return_value=now + 60):
+            m = metrics.compute(ws)
+        g = m["give_backs"]
+        self.assertEqual(g["run"]["by_reason"], {"out of usage": 1, "quit at once": 1, "output not valid": 1,
+                                                 "failed on the node": 1, "could not be set up": 1, "stuck": 1,
+                                                 "other": 1, "no reason given": 2})
+        self.assertEqual(g["run"]["by_node"]["n1"], {"leases": 4, "handed_in": 2, "given_back": 3,
+                                                     "leases_per_hand_in": 2.0,
+                                                     "by_reason": {"out of usage": 1, "no reason given": 2}})
+        self.assertEqual(g["recent"]["given_back"], 6)
+        self.assertEqual(list(g["recent"]["by_node"]), ["n2"])
+        self.assertIsNone(g["recent"]["by_node"]["n2"]["leases_per_hand_in"])   # nothing handed in
+        out = metrics.text(m)
+        self.assertIn("Give-backs", out)
+        self.assertIn("  whole run: 9 given back (out of usage 1, quit at once 1, output not valid 1, failed on the "
+                      "node 1, could not be set up 1, stuck 1, other 1, no reason given 2)", out)
+        self.assertIn("    n1: 4 leases, 2 handed in, 3 given back (out of usage 1, no reason given 2); leases per "
+                      "hand-in 2.0", out)
+        self.assertIn("  last 7 days: 6 given back", out)
+
 
 class Arms(unittest.TestCase):
     """Classifier versions never pooled, and the seed x code-map A/B arms read from events, never from parity."""
