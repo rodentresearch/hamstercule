@@ -1,0 +1,15 @@
+{
+ "id": "T207.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T207/report.md"
+ },
+ "ctx": {
+  "item": "T207",
+  "part": "do",
+  "kind": "do",
+  "title": "An agent can ask the run a targeted question and get quoted evidence from the one task whose records answer it best",
+  "difficulty": "medium"
+ }
+}
