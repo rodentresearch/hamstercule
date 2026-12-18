@@ -1,0 +1,15 @@
+{
+ "id": "T208.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T208/report.md"
+ },
+ "ctx": {
+  "item": "T208",
+  "part": "do",
+  "kind": "do",
+  "title": "An earlier task's WHERE anchor is re-checked when its file changed, and marked when it no longer points at its symbol",
+  "difficulty": "easy"
+ }
+}

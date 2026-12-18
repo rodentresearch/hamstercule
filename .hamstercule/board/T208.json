@@ -1,0 +1,21 @@
+{
+ "id": "T208",
+ "title": "An earlier task's WHERE anchor is re-checked when its file changed, and marked when it no longer points at its symbol",
+ "body": "Goal: a WHERE anchor from an earlier task is passed on only while it still points at what it named; one whose file changed since keeps its path but has its line checked, and is marked as possibly moved when the check fails.\n\nWhy:\n- T181 (anchors) report, Worth knowing: \"An agent-written WHERE line number can be stale. Only the path is checked against the base tree.\" `seed.live_anchors` (hamstercule/seed.py ~642) drops an anchor only when its file is deleted.\n- CoMemBench (arXiv 2609.32192, Sep 2026): stale or out-of-version information handed to a downstream worker changes its verified behaviour; a memory boundary must keep required information available and inapplicable information from steering the consumer.\n- CoReMem (arXiv 2611.17316): memory from the wrong state costs the next task steps (\"misplaced memory cost\"); anchors pay only when they point at the right place.\n\nChange, in hamstercule/seed.py:\n1. An anchor is `WHERE <path>:<line> <symbol>` (`where_path`). Keep the commit its task landed at with the anchors (the note already knows its task; use that task's landed commit).\n2. When the seed shows an earlier task's anchors at a later base: if the path did not change between the anchor's commit and the base (`changed` / git diff --name-only), pass it on as today. If it changed: look for the symbol in the file at the base (plain text search for the identifier); if found, rewrite the line number to where it is now; if not found, keep the anchor with \" (may have moved)\" appended. Deleted files are dropped as today.\n3. Never more than ANCHORS_MAX per task, ANCHOR_CHARS per line; cost bounded (one diff per earlier task, one file read per changed anchor; skip the check and pass the anchor unchanged if git fails).\nTests in tests/test_seed.py beside the anchor tests: an anchor to an unchanged file is passed unchanged; one whose function moved down 20 lines gets the new line; one whose symbol was removed is marked \"(may have moved)\"; one to a deleted file is dropped.\n\nMust not change: how anchors are written (`## Anchors` in reports), the seed's ranking, or anything in context.py.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797573567,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/seed.py",
+  "tests/test_seed.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "An anchor to an unchanged file is passed on unchanged",
+  "An anchor whose function moved gets its new line number",
+  "An anchor whose symbol was removed is marked (may have moved)"
+ ]
+}
