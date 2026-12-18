@@ -1,0 +1,15 @@
+{
+ "id": "T197.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T197/report.md"
+ },
+ "ctx": {
+  "item": "T197",
+  "part": "do",
+  "kind": "do",
+  "title": "Library adoptions record when they happened, so citation weights date them right",
+  "difficulty": "easy"
+ }
+}

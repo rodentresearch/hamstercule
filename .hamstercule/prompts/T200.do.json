@@ -1,0 +1,15 @@
+{
+ "id": "T200.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T200/report.md"
+ },
+ "ctx": {
+  "item": "T200",
+  "part": "do",
+  "kind": "do",
+  "title": "A starting executor kills the jobs a previous executor process left running",
+  "difficulty": "medium"
+ }
+}

@@ -1,0 +1,15 @@
+{
+ "id": "T201.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T201/report.md"
+ },
+ "ctx": {
+  "item": "T201",
+  "part": "do",
+  "kind": "do",
+  "title": "A cluster check records its run time apart from its queue time",
+  "difficulty": "easy"
+ }
+}

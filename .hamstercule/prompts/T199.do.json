@@ -1,0 +1,15 @@
+{
+ "id": "T199.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T199/report.md"
+ },
+ "ctx": {
+  "item": "T199",
+  "part": "do",
+  "kind": "do",
+  "title": "An executor whose image storage disk is full gets no new job",
+  "difficulty": "medium"
+ }
+}

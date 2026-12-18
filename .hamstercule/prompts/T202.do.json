@@ -1,0 +1,15 @@
+{
+ "id": "T202.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T202/report.md"
+ },
+ "ctx": {
+  "item": "T202",
+  "part": "do",
+  "kind": "do",
+  "title": "A pinned compute job is not refused in the first moments after a hub restart",
+  "difficulty": "easy"
+ }
+}
