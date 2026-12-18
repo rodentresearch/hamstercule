@@ -1,0 +1,2 @@
+ham compute run -- sh -c 'cd tests && python3 -m unittest test_seed test_context test_prompts test_board'
+Job J614dead0079a on pve1-cpu: Ran 85 tests in 113.674s — OK
