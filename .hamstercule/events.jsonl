@@ -4969,3 +4969,8 @@
 {"t": 1797619112, "event": "compute_done", "job": "J6a93426cb679", "executor": "pve1-cpu", "exit": 0}
 {"t": 1797619130, "event": "compute_job", "job": "J71d1e7e1ea10", "by": "Pommedeterre08314-dc730941", "gpu": false, "heavy": false, "task": "T205.do"}
 {"t": 1797619174, "event": "agent_activity", "task": "T205.do", "node": "Pommedeterre08314-dc730941", "calls": 1, "recent": ["Bash: cd \"/Users/andrew/Rodent Research/hamstercule/.ham-node/wt/T205.do\"; sed -i '' 's/\"per_source…"], "measure": {"v": 3, "run": "690e77fd10f4", "seq": 14, "program": "claude", "elapsed_ms": 2364804, "ended": false, "status": "", "calls": 32, "child": 0, "failed": 0, "kinds": {"read": 3, "search": 3, "edit": 2, "run": 0, "other": 0, "unknown": 12, "mixed": 12}, "contains": {"read": 13, "search": 13, "edit": 7, "run": 0}, "first_edit_attempt_ms": 121187, "first_edit_ms": 121974, "before_edit": {"calls": 10, "read": 8, "search": 7, "run": 0}}}
+{"t": 1797619241, "event": "compute_done", "job": "J17975c03eaac", "executor": "pve1-gpu", "exit": 0}
+{"t": 1797619242, "event": "checked", "task": "T211", "name": "tests", "ok": true, "seconds": 311, "queued": 6}
+{"t": 1797619242, "event": "task_completed", "task": "T211", "by": "Pommedeterre08314-dc730941", "commit": "2b11b36fd55ce8d16d64bc5586de531276a224fd"}
+{"t": 1797619242, "event": "seed_scored", "task": "T211", "files": ["hamstercule/context.py", "hamstercule/board.py", "hamstercule/metrics.py", "tests/test_metrics.py", "hamstercule/census.py"], "changed": ["hamstercule/board.py", "hamstercule/hub.py", "hamstercule/metrics.py", "hamstercule/node.py", "tests/test_metrics.py"], "recall5": 0.6, "hit": true, "off": true}
+{"t": 1797619242, "event": "leased", "task": "T212.do", "node": "Pommedeterre08314-dc730941"}
