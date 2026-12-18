@@ -1670,6 +1670,10 @@ def advance(ws, st, item_id, now, retries):
         else:
             rec["state"] = "done"
             item["briefed"] = list(rec.get("lessons") or [])        # credited or blamed when this attempt ends
+            if isinstance(rec.get("used"), list):                   # of them, only those its agent used (T206)
+                item["used"] = list(rec["used"])
+            else:                                                   # a node that does not say: all of them
+                item.pop("used", None)
             if rec.get("seed"):                                     # scored against what it changes if it lands
                 item["seeded"] = {"files": [f["path"] for f in rec["seed"].get("files") or []],
                                   "off": bool(rec.get("seed_off"))}
@@ -1759,9 +1763,15 @@ def learned(ws, item_id, item, d, now, landed, outcome="", reason=None):
     """An attempt at a task has ended. The lessons its agent was given count it as help if it landed (or, for a
     written answer, was accepted) and as harm if it was sent back for something its agent could have done
     differently. A landed attempt leaves the lessons its agent wrote; one sent back leaves a pitfall the hub writes
-    from the reason. A merge conflict is nobody's doing, and its callers say nothing here."""
+    from the reason. A merge conflict is nobody's doing, and its callers say nothing here.
+    Where the node said which of them its agent used (`used`), only those are credited or blamed; the others count
+    as seen. An attempt from a node that did not say is tallied on every lesson it was given, as before."""
     tid = f"{item_id}.do"
-    library.tally(ws, item.pop("briefed", None), landed, now, int(ws.cfg["lessons"]["retire_margin"]))
+    briefed, used = item.pop("briefed", None) or [], item.pop("used", None)
+    if used is not None:
+        library.shown(ws, [i for i in briefed if i not in set(used)])
+        briefed = [i for i in briefed if i in set(used)]
+    library.tally(ws, briefed, landed, now, int(ws.cfg["lessons"]["retire_margin"]))
     if landed:
         by, team = item.get("by") or "hub", ws.team() or {}
         owner = messages.owner(team, by)
@@ -2315,6 +2325,7 @@ def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
                     "changed nothing" if res["merge"] == "nothing" else "refused when merged", res["why"][0])
         else:
             item.pop("briefed", None)
+            item.pop("used", None)
         if res.get("check") or res.get("merge") in ("nothing", "scan") or item.get("conflicts", 0) > 1:
             bounce(ws, st, item_id, item, now)
     else:
@@ -2343,6 +2354,7 @@ def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
             learned(ws, item_id, item, descriptor(ws, item_id) or {"title": item_id}, now, True)
         else:               # another change did the work: nothing this attempt was told helped or hurt
             item.pop("briefed", None)
+            item.pop("used", None)
             item.pop("seeded", None)
     return True
 

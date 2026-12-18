@@ -68,6 +68,29 @@ class Recall(unittest.TestCase):
         self.ws.write_json(library.path(self.ws, a), e)
         self.assertAlmostEqual(library.weights(self.ws)[a], library.ALPHA * library.GAMMA)   # timed at the entry's t
 
+    def test_only_lessons_the_agent_used_are_credited_and_a_used_entry_is_cited(self):
+        import types
+        from hamstercule import board, hub
+        les = [library.share(self.ws, library.LESSON, f"lesson {i}", text="x", summary="s", by="sam", now=1,
+                             lesson=True)["id"] for i in range(3)]
+        cited = self.share("a finding", now=1)
+        h = types.SimpleNamespace(ws=self.ws)
+        rec = {"item": "T050", "lessons": les[:2]}
+        used = hub.Hub.context_used(h, "T050.do", 1, rec, {"used": [les[0], cited, "T012", "bad id"],
+                                                             "shown": les[:2] + [cited]}, 9)
+        self.assertEqual(used, [les[0], cited, "T012"])
+        (ev,) = [e for e in self.ws.read_jsonl(self.ws.p("events.jsonl")) if e.get("event") == "context_used"]
+        self.assertEqual((ev["task"], ev["attempt"], ev["used"]), ("T050.do", 1, used))
+        self.assertGreater(library.weights(self.ws)[cited], 0)         # a used K-id is a citation of it
+        self.assertEqual(library.weights(self.ws)[les[2]], 0)
+        d = {"title": "t"}
+        board.learned(self.ws, "T050", {"briefed": les[:2], "used": used}, d, 10, True)
+        counts = lambda i: (lambda e: (e["helped"], e["hurt"], e["seen"]))(library.get(self.ws, i))  # noqa: E731
+        self.assertEqual((counts(les[0]), counts(les[1])), ((1, 0, 1), (0, 0, 2)))   # shown, unused: only seen
+        board.learned(self.ws, "T051", {"briefed": les[1:]}, d, 11, False)     # no `used`: tallied as before
+        self.assertEqual((counts(les[1]), counts(les[2])), ((0, 1, 2), (0, 1, 1)))
+        self.assertIsNone(hub.Hub.context_used(h, "T051.do", 1, rec, {}, 12))     # an older node says nothing
+
     def test_superseded_entry_is_replaced_by_its_successor_unless_all(self):
         old = self.share("gear ratio estimate", "the gear ratio is 3.1", now=1)
         new = self.share("revised drive numbers", "corrected after the bench run", now=2, supersedes=[old])

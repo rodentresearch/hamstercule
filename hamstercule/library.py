@@ -552,8 +552,8 @@ def _note_refs(ws) -> list:
 
 def weights(ws, every=None) -> dict:
     """Each library entry's citation weight in [0, 1): what later entries link to or supersede, what tasks and
-    directions adopted (`adopted_by`), and what members' notes name, in time order, with the update and decay
-    above. An entry citing itself does not count."""
+    directions adopted (`adopted_by`), what tasks' agents used (`used_by`, `cite`), and what members' notes name,
+    in time order, with the update and decay above. An entry citing itself does not count."""
     every = entries(ws) if every is None else every
     known = {e["id"] for e in every}
     events = []                                 # (t, order, cited id, citing id)
@@ -562,6 +562,8 @@ def weights(ws, every=None) -> dict:
         for k in dict.fromkeys([*(x for x in e.get("links") or [] if ID.fullmatch(str(x))), *(e.get("supersedes") or [])]):
             events.append((t, 0, k, e["id"]))
         for a in e.get("adopted_by") or []:
+            events.append((float(a.get("t") or t), 1, e["id"], None))
+        for a in e.get("used_by") or []:            # a task whose agent used it (cite)
             events.append((float(a.get("t") or t), 1, e["id"], None))
     events += [(t, 2, k, None) for t, k in _note_refs(ws)]
     s, step = {k: (0.0, 0) for k in known}, 0         # (weight, step it was last brought up to date at)
@@ -782,6 +784,40 @@ def learn(ws, items, task, origin, by, owner, now) -> list:
     if out:
         ws.write_text(ws.p("library", "INDEX.md"), index(ws))
     return out
+
+
+def cite(ws, ids, task, now) -> list:
+    """A task's agent used these entries (T206): each is a citation of it by the task, at `now`, kept in its
+    `used_by` (the last USED_BY of them) for `weights`. An entry the task itself wrote is not cited by it. Returns
+    the ids cited."""
+    out, item = [], str(task).split(".")[0]
+    for i in dict.fromkeys(x for x in ids or [] if ID.fullmatch(str(x))):
+        try:
+            e = get(ws, i)
+        except HamError:
+            continue
+        if str((e.get("origin") or {}).get("task") or "").split(".")[0] == item:
+            continue
+        e["used_by"] = (e.get("used_by") or [])[-(USED_BY - 1):] + [{"t": now, "task": item}]
+        ws.write_json(path(ws, i), e)
+        out.append(i)
+    return out
+
+
+USED_BY = 200
+
+
+def shown(ws, ids) -> None:
+    """These lessons were in a task's instructions and its agent did not use them: each counts one more task that
+    saw it (`seen`), and neither helped nor hurt."""
+    for i in dict.fromkeys(ids or []):
+        try:
+            e = get(ws, i)
+        except HamError:
+            continue
+        if e.get("kind") == LESSON:
+            e["seen"] = int(e.get("seen", 1)) + 1
+            ws.write_json(path(ws, i), e)
 
 
 def tally(ws, ids, helped, now, margin=3) -> list:

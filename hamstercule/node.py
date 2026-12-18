@@ -1095,8 +1095,9 @@ class Node:
     def prompt(ws, st, task, rec, errors) -> str:
         return (board.prompt if "item" in rec else render.prompt)(ws, st, task, errors)
 
-    def submit(self, tid) -> dict:
-        """Validate locally, commit exactly what the task may write, push it, and tell the hub."""
+    def submit(self, tid, used=None) -> dict:
+        """Validate locally, commit exactly what the task may write, push it, and tell the hub. `used` is what
+        `context_used` found its agent used, sent along when there is one."""
         lease = self.cfg["leases"].get(tid)
         if not lease:
             raise HamError(f"this node holds no lease on {tid}")
@@ -1124,7 +1125,7 @@ class Node:
         ref = f"refs/heads/ham/sub/{self.cfg['name']}/{tid}.{lease['attempt']}"
         git(wt, "push", "-q", "--force", self.push_remote(), f"{commit}:{ref}", timeout=NET, env=self.net())
         reply = self.send("submit", {"task": tid, "lease": lease["lease"], "sha": commit,
-                                     "attempt": lease["attempt"]})
+                                     "attempt": lease["attempt"], **(used or {})})
         if reply.get("ok") or "not leased" in reply.get("error", ""):
             self.drop(tid)
         elif reply.get("problems"):     # the hub's own checks refused it, and the lease stands: an agent that
@@ -1178,7 +1179,7 @@ class Node:
             text = read_plain(path) if lease and (self.localized(task.id) or {}).get("lease") == lease else None
             write_plain(path, retried(text, errors) if text is not None else self.prompt(ws, st, task, rec, errors))
 
-    def release(self, tid, why=None, stuck=False, refused=False, blocked=False):
+    def release(self, tid, why=None, stuck=False, refused=False, blocked=False, used=None):
         """Hand a task back. `why` goes on the event log and the task's thread; `stuck` says its agent was stopped
         for repeating itself, `refused` that its agent was refused calls it needed, `blocked` that it could run no
         command: the hub counts each as it counts a stalled lease, and a blocked one goes to another node."""
@@ -1186,8 +1187,27 @@ class Node:
         if lease:
             self.send("release", {"task": tid, "lease": lease["lease"], **({"why": why} if why else {}),
                                   **({"stuck": True} if stuck else {}), **({"refused": True} if refused else {}),
-                                  **({"blocked": True} if blocked else {})})
+                                  **({"blocked": True} if blocked else {}), **(used or {})})
         self.drop(tid)
+
+    def context_used(self, tid, ran) -> dict:
+        """{shown, used}: the ids of the library entries, lessons and earlier tasks' anchors and notes this
+        attempt's prompt and AGENTS.md showed, and those its agent used, from its log by the census's rule
+        (census.used_ids). Empty when it cannot be told: a log this node cannot read, or any failure. Never raises,
+        so a hand-in never waits on it."""
+        try:
+            from . import census
+            h = getattr(self, "harness", None)
+            log, program = getattr(ran, "log", None), getattr(h, "stream", None)
+            if not log or program not in ("claude", "agy") or not Path(log).is_file():
+                return {}
+            wt = self.dir / "wt" / tid
+            prompt = read_plain(wt / WS / "prompts" / f"{tid}.md")
+            agents = read_plain(wt / "AGENTS.md")
+            shown, used = census.used_ids(log, wt, prompt, agents, program)
+            return {"shown": shown[:400], "used": used[:400]}
+        except Exception:
+            return {}
 
     def drop(self, tid, why=None):
         with self.edit() as cfg:
@@ -1254,10 +1274,14 @@ class Node:
 
         def work(t):
             try:
-                res, denied, attempt, waits = {}, [], 0, 0
+                res, denied, attempt, waits, used = {}, [], 0, 0, {}
+                told = lambda: {"used": used} if used else {}      # noqa: E731  (nothing when it is not known)
                 while attempt < 2:
                     attempt += 1
                     ran = (agent or self.headless)(t)
+                    now_used = self.context_used(t["id"], ran)     # what its agent used, told with the hand-in
+                    used = {k: list(dict.fromkeys((used.get(k) or []) + now_used.get(k, []))) for k in now_used} \
+                        if now_used else used
                     act = getattr(self, "activity", {}).get(t["id"])
                     measure = act.measure() if act is not None else {}
                     empty = measure.get("ended") and measure.get("elapsed_ms", 10000) < 10000 and measure.get("calls") == 0
@@ -1300,13 +1324,13 @@ class Node:
                         return
                     if getattr(self, "closing", False):     # ended because this node is stopping: what it did
                         out(f"{t['id']} handed back: this node is stopping")    # is unfinished; the task is free
-                        self.release(t["id"], why="this node is stopping")      # said, so the hub does not count it
+                        self.release(t["id"], why="this node is stopping", **told())     # said: not counted
                         return
                     loop = getattr(ran, "loop", None)
                     if loop:            # going round in a circle: run again, it would most likely do the same
                         out(f"{t['id']} handed back: its agent was stopped, as {loop}")
                         self.release(t["id"], why=f"its agent ({self.harness.name}) was stopped as stuck: {loop}",
-                                     stuck=True)
+                                     stuck=True, **told())
                         return
                     limited = getattr(ran, "limited", None)
                     if limited:         # nothing it did counts, and the next task would fail the same way: hand
@@ -1315,7 +1339,8 @@ class Node:
                         pool.pause(limited["until"])
                         out(f"{t['id']} handed back: this node's {self.harness.name} account is out of usage; "
                             f"{limited['say']}")
-                        self.release(t["id"], why=f"this node's {self.harness.name} account is out of usage")
+                        self.release(t["id"], why=f"this node's {self.harness.name} account is out of usage",
+                                     **told())
                         return
                     login = getattr(ran, "login", None)
                     if login:           # every task would end the same: stop, and say what is wrong
@@ -1330,10 +1355,10 @@ class Node:
                     if blocked:         # nothing it wrote was checked, and run again here it would be the same
                         out(f"{t['id']} handed back: its agent {blocked}")
                         self.release(t["id"], why=f"its agent ({self.harness.name}) {blocked}; it goes to "
-                                                  "another node", blocked=True)
+                                                  "another node", blocked=True, **told())
                         return
                     denied = list(getattr(ran, "denied", None) or [])
-                    res = self.submit(t["id"])      # a refusal's problems go to the end of the prompt file
+                    res = self.submit(t["id"], **told())      # a refusal's problems go to the end of the prompt file
                     if not res.get("ok") and not res.get("jobs") and res.get("problems") and waits < self.JOB_WAITS:
                         # refused here, before the hub saw it (no report yet), while the task's own job is queued or
                         # running: released now, that job would be canceled unrun (T176). The agent ended to wait
@@ -1350,7 +1375,7 @@ class Node:
                             out(f"{t['id']} not handed in: it waited for its own compute job, and "
                                 + (why if t["id"] in self.cfg["leases"] else "its lease ended"))
                             if t["id"] in self.cfg["leases"]:
-                                self.release(t["id"], why=why)
+                                self.release(t["id"], why=why, **told())
                             return
                         waits += 1                  # its own job had not run: waited for, and the agent answers
                         attempt -= 1                # from it, which is not a second try
@@ -1364,7 +1389,7 @@ class Node:
                 else:
                     out(f"{t['id']} could not be handed in: {res.get('error')} {res.get('problems', '')}")
                     if t["id"] in self.cfg["leases"]:
-                        self.release(t["id"])
+                        self.release(t["id"], **told())
             except Unauthorized as e:
                 unauthorized(e)
             except Exception as e:                  # one task going wrong must not stop the others

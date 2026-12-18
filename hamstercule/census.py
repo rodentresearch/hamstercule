@@ -1379,6 +1379,37 @@ def used(part, item, t) -> bool:
     return _has(t["read"], item)
 
 
+NOTE_TASK = re.compile(r"^(T\d+)(?!\w)")
+
+
+def used_ids(log, root, prompt=None, agents=None, program="claude"):
+    """(shown, used) of one attempt: the ids of the library entries, lessons, earlier tasks' anchors and notes its
+    prompt and AGENTS.md section showed, and those of them its agent used by CONTEXT_DOC's rule (`used`). An
+    earlier task's seed note and the WHERE anchors under it count as that task's id. Paths are not ids."""
+    _, calls = (_agy_calls if program == "agy" else _calls)(log)
+    t = touched(calls, str(root))
+    parts = dict(prompt_parts(prompt)) if prompt else {}
+    sec = agents_section(agents)
+    if sec is not None:
+        parts.update(agents_parts(sec))
+    shown, got = [], []
+    for k in ("prompt_lessons", "agents_library", "context", "seed_notes"):
+        cur = None
+        for x in (parts.get(k) or {}).get("items") or []:
+            if k == "seed_notes":
+                m = NOTE_TASK.match(x["line"])
+                cur = m.group(1) if m else cur if x["line"].startswith("WHERE") else None
+                i = cur
+            else:
+                i = None if k == "context" and IS_PATH.match(x) else x
+            if not i:
+                continue
+            shown.append(i)
+            if used(k, x, t):
+                got.append(i)
+    return _uniq(shown), _uniq(got)
+
+
 INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
 
 

@@ -67,6 +67,7 @@ ABOUT_A_TASK = {"task_approved", "task_asked", "task_answered", "task_canceled",
 
 
 RUN_ID = re.compile(r"[0-9a-f]{8,32}")
+USED_ID = re.compile(r"K\d{3,}|T\d+(?:#\d+)?|[\w.-]{1,60}#\d+")     # what a node says its agent used (T206)
 PROGRAMS = ("claude", "codex", "agy")
 MEASURE_KINDS = ("read", "search", "edit", "run", "other", "unknown", "mixed")     # an exclusive split of calls
 MEASURE_CONTAINS = ("read", "search", "edit", "run")                             # overlapping, never summed
@@ -1273,6 +1274,7 @@ class Hub:
                        not_before=until, not_before_node=node if looping or blocked else None)
             if looping or blocked:          # other nodes may take it at once; a blocked node's agent, not soon
                 rec.setdefault("node_not_before", {})[node] = max(until, now + BLOCKED_WAIT) if blocked else until
+        self.context_used(tid, rec.get("attempt"), rec, body, now)
         self.ws.event("lease_released", task=tid, node=node, **({"why": why} if why else {}),
                       **({"stuck": True} if stuck else {}), **({"refused": True} if refused else {}),
                       **({"blocked": True} if blocked else {}), **({"given_back": bare} if looping else {}))
@@ -1290,6 +1292,25 @@ class Hub:
                 "its agents could run no command too many times" if blocked else
                 "its agents gave it back without handing anything in too many times"])
         return {"ok": True}
+
+    def context_used(self, tid, attempt, rec, body, now):
+        """What a node says this attempt's agent used of what it was shown (node.context_used): None when it says
+        nothing. Logged as `context_used`, and each library entry used is a citation of it by the task
+        (library.cite). A list that is not one of ids is taken as nothing said."""
+        def ids(x):
+            return list(dict.fromkeys(i for i in x if isinstance(i, str) and USED_ID.fullmatch(i)))[:400] \
+                if isinstance(x, list) else None
+        used = ids(body.get("used"))
+        if used is None:
+            return None
+        shown = ids(body.get("shown"))
+        shown = shown if shown is not None else list(rec.get("lessons") or [])
+        self.ws.event("context_used", task=tid, attempt=attempt, shown=shown, used=used)
+        try:
+            library.cite(self.ws, used, rec.get("item") or tid.split(".")[0], now)
+        except Exception:       # a citation that cannot be kept never stops a hand-in
+            pass
+        return used
 
     def on_submit(self, turn, node, body, now):
         tid, sha = body.get("task"), body.get("sha")
@@ -1333,6 +1354,11 @@ class Hub:
         turn.team["members"][node].update(quick_releases=[], release_backoffs=0)
         rec.update(state="submitted", node=node, sub=sha, until=0, expired_in_a_row=0, given_back={},
                    node_not_before={}, not_before_node=None)
+        used = self.context_used(tid, attempt, rec, body, now)
+        if used is None:                # a node that does not say (older code): its lessons are tallied as before
+            rec.pop("used", None)
+        else:
+            rec["used"] = used
         if task.role == "prover":       # published so that a verifier on another machine can start from it
             git(self.root, "update-ref", f"refs/heads/ham/draft/{tid[:4]}-{task.ctx['slot']['slot']}", sha)
         self.ws.event("submitted", task=tid, node=node, sha=sha)

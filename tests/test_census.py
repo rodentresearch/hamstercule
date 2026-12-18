@@ -379,6 +379,16 @@ Earlier tasks on these files:
             "- T12 (earlier task: x; changed `hamstercule/f.py`): <member-note>DID y</member-note>\n"
             "- T30#2 (note on this task's thread from a): <member-note>z</member-note>\n\n## Output files\n"))
 
+    def test_used_ids_of_an_attempt(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = os.path.realpath(d)
+            log = write_log(Path(root) / "T30.do.1.json", root, [
+                ("Bash", {"command": "ham task show T12"}), ("Bash", {"command": "ham notes T30"}),
+                ("Read", {"file_path": f"{root}/hamstercule/d.py"})])
+            shown, used = census.used_ids(log, root, self.PICKED, self.AGENTS)
+            self.assertEqual(shown, ["K045", "K082", "K050", "T12", "T30#2", "T10", "T11"])
+            self.assertEqual(used, ["T12", "T30#2", "T11"])     # T11 by its WHERE anchor's file; no path is an id
+
     def test_context_section_anchors_and_by_arm(self):
         with tempfile.TemporaryDirectory() as d:
             root = os.path.realpath(d)
