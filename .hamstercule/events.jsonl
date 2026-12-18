@@ -5048,3 +5048,4 @@
 {"t": 1797637364, "event": "task_completed", "task": "T213", "by": "Pommedeterre08314-dc730941", "commit": "d23e2a9d4f83ab05ce6788aa6fbb1c1031c97dd9"}
 {"t": 1797637364, "event": "seed_scored", "task": "T213", "files": ["hamstercule/node.py", "hamstercule/metrics.py", "hamstercule/hub.py", "tests/test_metrics.py", "tests/test_stream.py"], "changed": ["hamstercule/hub.py", "hamstercule/metrics.py", "hamstercule/node.py", "tests/test_metrics.py", "tests/test_node.py"], "recall5": 0.8, "hit": true, "off": true}
 {"t": 1797637365, "event": "leased", "task": "T212.do", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797637380, "event": "node_stale", "node": "Pommedeterre08314-dc730941", "commit": "2b11b36fd55ce8d16d64bc5586de531276a224fd", "offer": "d23e2a9d4f83ab05ce6788aa6fbb1c1031c97dd9", "why": "running 2b11b36fd5, hub runs d23e2a9d4f"}
