@@ -4959,3 +4959,4 @@
 {"t": 1797618973, "event": "task_answered", "task": "T213", "by": "Pommedeterre08314-dc730941"}
 {"t": 1797618973, "event": "steered", "task": "T216", "node": "Pommedeterre08314-dc730941", "target": "T213", "action": "answer"}
 {"t": 1797618976, "event": "task_open", "task": "T213.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": false, "context": true}}
+{"t": 1797618983, "event": "compute_job", "job": "Jbd92f7438a0d", "by": "Pommedeterre08314-dc730941", "gpu": false, "heavy": false, "task": "T205.do"}
