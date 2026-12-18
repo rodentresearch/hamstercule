@@ -1,0 +1,15 @@
+{
+ "id": "T212.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T212/report.md"
+ },
+ "ctx": {
+  "item": "T212",
+  "part": "do",
+  "kind": "do",
+  "title": "An agent that runs long, reads a huge output or wanders off its task gets a short refocus note mid-run, as an A/B arm",
+  "difficulty": "hard"
+ }
+}
