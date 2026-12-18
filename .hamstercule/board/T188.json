@@ -1,0 +1,22 @@
+{
+ "id": "T188",
+ "title": "Each task attempt's log folder keeps the AGENTS.md and prompt its agent was handed",
+ "body": "Goal: every task attempt's log folder keeps the exact AGENTS.md (and the prompt) its agent was handed, so the census can measure AGENTS.md's parts (code map, library and lessons, the T182 context skill) instead of rebuilding or guessing them.\n\nWhy: T180's report: \"The trusted AGENTS.md parts cannot be measured from saved logs. AGENTS.md is not saved per task ... have nodes keep each task's AGENTS.md and pass the folder as --agents.\" The T182 skill section lives in AGENTS.md, so its A/B effect cannot be measured without this.\n\nWhere: hamstercule/drive.py `run_task` creates the attempt's log with `new_log(...)` named `<task>.<attempt>`; the node passes `logs=self.dir / \"logs\"` (node.py:1812). Beside that log, save `<task>.<attempt>.AGENTS.md` (the file as written into the worktree just before the agent starts) and `<task>.<attempt>.prompt.md` if the prompt is not already saved. Make census `--agents DIR` accept that folder and match files by task and attempt. Keep it small: no change to what agents are handed, no new hub calls. Tests beside the existing drive/census tests.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797557504,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/drive.py",
+  "hamstercule/census.py",
+  "tests/test_drive.py",
+  "tests/test_census.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "After a task attempt, <task>.<attempt>.AGENTS.md sits beside its log and matches the worktree's AGENTS.md at agent start",
+  "census context --agents <logs folder> fills the AGENTS.md parts for that attempt"
+ ]
+}
