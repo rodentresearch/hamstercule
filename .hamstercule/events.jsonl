@@ -4806,3 +4806,4 @@
 {"t": 1797605287, "event": "checked", "task": "T200", "name": "tests", "ok": true, "seconds": 311, "queued": 9, "batch": ["T198", "T200"]}
 {"t": 1797605287, "event": "task_completed", "task": "T200", "by": "Pommedeterre08314-dc730941", "commit": "b04fa126cdfb82382f3e55ece903b0b7a70089d1"}
 {"t": 1797605287, "event": "seed_scored", "task": "T200", "files": ["hamstercule/executor.py", "tests/test_compute_cluster.py", "INFO.md", "hamstercule/compute.py", "hamstercule/node.py"], "changed": ["hamstercule/executor.py", "tests/test_compute_cluster.py"], "recall5": 1.0, "hit": true, "off": false}
+{"t": 1797605287, "event": "compute_job", "job": "Jecb36719273e", "by": "hub", "gpu": false, "heavy": true, "task": null}
