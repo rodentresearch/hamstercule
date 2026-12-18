@@ -4635,3 +4635,4 @@
 {"t": 1797573725, "event": "agent_measure", "task": "T207.do", "node": "Pommedeterre08314-dc730941", "v": 3, "run": "f13021ce2efa", "seq": 1, "program": "claude", "elapsed_ms": 2251, "ended": true, "status": "success", "calls": 0, "child": 0, "failed": 0, "kinds": {"read": 0, "search": 0, "edit": 0, "run": 0, "other": 0, "unknown": 0, "mixed": 0}, "contains": {"read": 0, "search": 0, "edit": 0, "run": 0}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}
 {"t": 1797573725, "event": "lease_released", "task": "T207.do", "node": "Pommedeterre08314-dc730941"}
 {"t": 1797573726, "event": "leased", "task": "T207.do", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797573754, "event": "compute_done", "job": "Jb765a459130a", "executor": "pve1-gpu", "exit": 1}
