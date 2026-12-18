@@ -3964,3 +3964,4 @@
 {"t": 1797554589, "event": "node_stale", "node": "Pommedeterre08314-dc730941", "commit": "b1fdcfd65560a1380ac5e146a072d548f81904a8", "offer": "4ca8311f79eea586445c54ee06196aa4f202f4e5", "why": "running b1fdcfd655, hub runs 4ca8311f79"}
 {"t": 1797554657, "event": "compute_done", "job": "J7368ee234fef", "executor": "pve1-cpu", "exit": 0}
 {"t": 1797554681, "event": "compute_job", "job": "J1b259b742584", "by": "Pommedeterre08314-dc730941", "gpu": false, "heavy": false, "task": "T183.do"}
+{"t": 1797554686, "event": "compute_done", "job": "J1b259b742584", "executor": "pve1-cpu", "exit": 0}
