@@ -4409,3 +4409,4 @@
 {"t": 1797570615, "event": "task_posted", "task": "T192", "by": "Pommedeterre08314-dc730941", "approved": true}
 {"t": 1797570615, "event": "task_open", "task": "T192.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true}}
 {"t": 1797570615, "event": "leased", "task": "T192.do", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797570618, "event": "lease_released", "task": "T192.do", "node": "Pommedeterre08314-dc730941", "why": "it could not be set up on this node: cannot read /Users/andrew/Rodent Research/hamstercule/.ham-node/state/.hamstercule/config.toml: [Errno 2] No such file or directory: '/Users/andrew/Rodent Research/hamstercule/.ham-node/state/.hamstercule/config.toml'"}
