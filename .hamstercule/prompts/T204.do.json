@@ -1,0 +1,15 @@
+{
+ "id": "T204.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T204/report.md"
+ },
+ "ctx": {
+  "item": "T204",
+  "part": "do",
+  "kind": "do",
+  "title": "context replay scores the selector's picks against what agents used on landed tasks, and its defaults are set from the sweep",
+  "difficulty": "hard"
+ }
+}
