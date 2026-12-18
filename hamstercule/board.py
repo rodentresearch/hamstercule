@@ -1394,8 +1394,8 @@ def task(ws, st, tid):
 
 
 def _ab_on(ws, st, key) -> bool:
-    """Is the A/B split `key` (seed_ab, codemap_ab) on? Set true in config.toml, yes; set false there, no; left
-    unset, it is on by itself only on Hamstercule's own live R&D loop, so other projects see no change."""
+    """Is the A/B split `key` (seed_ab, codemap_ab, context_skill_ab) on? Set true in config.toml, yes; set false
+    there, no; left unset, it is on by itself only on Hamstercule's own live R&D loop, so other projects see no change."""
     if ws.cfg["board"].get(key):
         return True
     if getattr(ws, "explicit_key", lambda *_: False)("board", key):
@@ -1451,10 +1451,12 @@ def issue(ws, st, item_id, part, now, errors=()):
         # which to credit or blame for how this attempt ends.
         rec["lessons"] = library.pick(ws, f"{d['title']}\n{d['body']}", int(ws.cfg["lessons"]["per_task"]))
         if d["kind"] == "do":       # where to start, chosen the same way and kept with the lease (seed.py)
-            # The 2x2 A/B split, by the task number's two low bits: bit 0 hides the seed, bit 1 the code map.
+            # The A/B splits, by the task number's low bits: bit 0 hides the seed, bit 1 the code map, bit 2 the
+            # context-management skill in AGENTS.md (instructions.CONTEXT_SKILL).
             num = int(re.sub(r"\D", "", item_id) or 0)
             seed_enabled = int(cfg.get("seed_files", 5)) > 0
             map_enabled = bool(cfg.get("codemap", True))
+            skill_enabled = bool(cfg.get("context_skill", True))
             try:
                 rec["seed"] = seed.choose(ws, st, d["title"], d["body"], int(cfg.get("seed_files", 5)),
                                           int(cfg.get("seed_symbols", 3)))
@@ -1465,10 +1467,13 @@ def issue(ws, st, item_id, part, now, errors=()):
                     rec["seed_off"] = True      # chosen and scored, but not shown
                 if map_enabled and (num >> 1) & 1 and _ab_on(ws, st, "codemap_ab"):
                     rec["codemap_off"] = True   # the node writes AGENTS.md without the code map (instructions.py)
+                if skill_enabled and (num >> 2) & 1 and _ab_on(ws, st, "context_skill_ab"):
+                    rec["context_skill_off"] = True     # AGENTS.md without "## Managing your context"
             except Exception:
                 pass
             arms = {"seed": seed_enabled and not rec.get("seed_off"),
-                    "map": map_enabled and not rec.get("codemap_off")}
+                    "map": map_enabled and not rec.get("codemap_off"),
+                    "skill": skill_enabled and not rec.get("context_skill_off")}
     st["tasks"][tid] = rec
     if d["kind"] == "do":
         ws.event("task_open", task=tid, cap=rec["cap"], arms=arms)

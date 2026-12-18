@@ -278,7 +278,7 @@ class ABSplit(unittest.TestCase):
             if e["event"] == "task_open":
                 opened.setdefault(e["task"], []).append((i, e.get("arms")))
         for a, (s, m) in cells.items():
-            self.assertEqual(opened[f"{a}.do"][-1][1], {"seed": s, "map": m})
+            self.assertEqual(opened[f"{a}.do"][-1][1], {"seed": s, "map": m, "skill": True})
             self.assertEqual(metrics.arms_of(opened, {}, f"{a}.do", len(ev)),
                              {"seed": "on" if s else "off", "map": "on" if m else "off"})
 
@@ -316,6 +316,60 @@ class ABSplit(unittest.TestCase):
             agents = (wt / "AGENTS.md").read_text()
             self.assertIn("E001", agents)
             (self.assertNotIn if off else self.assertIn)(codemap.HEADER, agents)
+
+    def test_bit_2_puts_a_do_task_in_the_context_skill_off_arm_and_task_open_says_so(self):
+        t = BoardTeam(self.tmp.name)
+        self.addCleanup(t.close)
+        for ws in {id(t.ws): t.ws, id(t.hub.ws): t.hub.ws}.values():
+            ws.cfg["board"].update(context_skill_ab=True)
+        ids = [t.post(f"add mul {i}", body="Add mul(a, b) to calc.py.", check="tests") for i in range(5)]
+        t.hub.cycle(now=t.clock)
+        tasks = board.load(t.ws)["tasks"]
+        self.assertEqual({a: bool(tasks[f"{a}.do"].get("context_skill_off")) for a in ids},
+                         {"T001": False, "T002": False, "T003": False, "T004": True, "T005": True})
+        arms = {e["task"]: e["arms"] for e in t.ws.read_jsonl(t.ws.p("events.jsonl")) if e["event"] == "task_open"}
+        self.assertEqual({a: arms[f"{a}.do"]["skill"] for a in ids},
+                         {"T001": True, "T002": True, "T003": True, "T004": False, "T005": False})
+
+    def test_a_skill_off_task_gets_no_managing_your_context_section(self):
+        import unittest.mock
+        from hamstercule import instructions
+        from hamstercule.ws import Workspace
+        from test_codemap import make, package
+
+        class WS:
+            protected = staticmethod(lambda rel: False)
+            read_json = staticmethod(Workspace.read_json)
+
+            def __init__(self, wt):
+                self.dir = Path(wt) / ".hamstercule"
+
+            def p(self, *parts):
+                return self.dir.joinpath(*map(str, parts))
+
+            def ledger(self):
+                return [{"id": "E001", "kind": "fact", "statement": "a trusted fact"}]
+
+            def rel(self, p):
+                return str(p)
+
+        self.assertLess(len(instructions.CONTEXT_SKILL), 1200)
+        for off in (True, False):
+            wt = make(Path(self.tmp.name) / f"T004.do-{off}", package())
+            state = wt / ".hamstercule" / "board" / "state.json"
+            state.parent.mkdir(parents=True)
+            rec = {"state": "open", **({"context_skill_off": True} if off else {})}
+            state.write_text(json.dumps({"version": 1, "items": {}, "tasks": {"T004.do": rec}}))
+            with unittest.mock.patch.object(instructions.library, "entries", return_value=[]), \
+                    unittest.mock.patch.object(instructions.skills, "approved", return_value=[]):
+                self.assertIn("AGENTS.md", instructions.write(wt, WS(wt), tid="T004.do"))
+            agents = (wt / "AGENTS.md").read_text()
+            self.assertIn("E001", agents)
+            (self.assertNotIn if off else self.assertIn)("## Managing your context", agents)
+            if not off:
+                start = agents.index("## Managing your context")
+                self.assertLess(start, agents.index("## Code map"))
+                self.assertLess(len(agents[start:agents.index("## Code map")]), 1200)
 
     def test_ab_on_by_itself_only_on_hamsterculess_own_live_loop_and_an_explicit_false_wins(self):
         from hamstercule.ws import Workspace

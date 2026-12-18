@@ -43,21 +43,42 @@ BUDGET = 12_000     # characters: Codex reads at most 32 KiB of AGENTS.md in all
 MAP_BUDGET = 6_000  # characters the code map may take at most, within BUDGET
 MIN_MAP_HEADROOM = 800      # room the trusted records must leave for a code map to be written at all
 
+# A short skill on managing one's own context, for any agent program (after Context Language Models, arXiv
+# 2609.37725: a plain-language skill document steers how a model keeps and drops context). It goes into the
+# section after the trusted records and before the code map, unless the task is in the A/B split's off arm
+# (`context_skill_off`, board.issue) or [board] context_skill is false. Kept under 1,200 characters.
+CONTEXT_SKILL = """## Managing your context
 
-def section(ws, wt=None, with_map=True) -> str:
-    """The shared section's text: what the run trusts, then the code map of the worktree `wt` in the room left
-    within BUDGET (none when `with_map` is False); "" when there is neither."""
+Your context is finite and everything in it competes for attention. Keep it to what the next step needs.
+
+- Keep a running progress note in the task's workspace (`.hamstercule/progress.md`): what is verified, what is \
+ruled out, what is next. Re-read it instead of scrolling back through the conversation.
+- Start from the files and anchors the prompt's "Where to start" names. Open other files only when those do not \
+answer your question.
+- Never paste a whole file or a long log into the conversation. Grep for, or read, the lines you need; reduce a \
+long output to the part that matters before you move on.
+- When a subtask ends, write its result into the note in a line or two, then stop carrying its details.
+- To find what the run knows, use `ham recall` with a precise query rather than reading the library index top \
+to bottom."""
+
+
+def section(ws, wt=None, with_map=True, with_skill=False) -> str:
+    """The shared section's text: what the run trusts, then CONTEXT_SKILL when `with_skill`, then the code map of
+    the worktree `wt` in the room left within BUDGET (none when `with_map` is False); "" when there is neither
+    trusted record nor map (the skill alone never makes a project's worktree get an AGENTS.md)."""
     trusted = _trusted(ws)
-    if wt is None or not with_map:
-        return trusted
-    room = BUDGET - len(trusted) - (2 if trusted else 0)
+    skill = CONTEXT_SKILL if with_skill and len(trusted) + len(CONTEXT_SKILL) + 2 <= BUDGET else ""
     cmap = ""
-    if room >= MIN_MAP_HEADROOM:
-        try:
-            cmap = codemap.build(Path(wt), min(MAP_BUDGET, room))
-        except Exception:       # a map that cannot be made must never keep a task from starting
-            cmap = ""
-    return "\n\n".join(x for x in (trusted, cmap) if x)
+    if wt is not None and with_map:
+        room = BUDGET - len(trusted) - (2 if trusted else 0) - (len(skill) + 2 if skill else 0)
+        if room >= MIN_MAP_HEADROOM:
+            try:
+                cmap = codemap.build(Path(wt), min(MAP_BUDGET, room))
+            except Exception:       # a map that cannot be made must never keep a task from starting
+                cmap = ""
+    if not (trusted or cmap):
+        return ""
+    return "\n\n".join(x for x in (trusted, skill, cmap) if x)
 
 
 def _trusted(ws) -> str:
@@ -156,28 +177,38 @@ def _text(path):
         return None
 
 
-def _map_enabled(ws, wt, tid=None) -> bool:
-    """Does this task's AGENTS.md get the code map? Not when [board] codemap is off, nor when the hub put the task
-    in the A/B split's map-off arm: `codemap_off` on its record in the board state materialised into the worktree
-    (board.issue). The task is the worktree's name unless `tid` says. Anything unreadable means yes."""
+def _arm_on(ws, wt, tid, key, off) -> bool:
+    """Is this task in the on arm of a switch? Not when [board] `key` is false, nor when the hub put the task in
+    the A/B split's off arm: `off` on its record in the board state materialised into the worktree (board.issue).
+    The task is the worktree's name unless `tid` says. Anything unreadable means yes."""
     try:
         cfg = getattr(ws, "cfg", None)
-        if isinstance(cfg, dict) and isinstance(cfg.get("board"), dict) and not cfg["board"].get("codemap", True):
+        if isinstance(cfg, dict) and isinstance(cfg.get("board"), dict) and not cfg["board"].get(key, True):
             return False
         if hasattr(ws, "read_json") and hasattr(ws, "p"):
             st = ws.read_json(ws.p("board", "state.json"))
             rec = ((st.get("tasks") if isinstance(st, dict) else None) or {}).get(tid or Path(wt).name)
-            if isinstance(rec, dict) and rec.get("codemap_off"):
+            if isinstance(rec, dict) and rec.get(off):
                 return False
     except Exception:
         pass
     return True
 
 
+def _map_enabled(ws, wt, tid=None) -> bool:
+    """Does this task's AGENTS.md get the code map? ([board] codemap, `codemap_off`)"""
+    return _arm_on(ws, wt, tid, "codemap", "codemap_off")
+
+
+def _skill_enabled(ws, wt, tid=None) -> bool:
+    """Does this task's AGENTS.md get CONTEXT_SKILL? ([board] context_skill, `context_skill_off`)"""
+    return _arm_on(ws, wt, tid, "context_skill", "context_skill_off")
+
+
 def write(wt, ws, tid=None) -> list:
     """Write the shared section into AGENTS.md at the root of a task's worktree, and the imports that let Claude
     Code and Gemini CLI read it. Returns the names written."""
-    body = section(ws, wt=wt, with_map=_map_enabled(ws, wt, tid))
+    body = section(ws, wt=wt, with_map=_map_enabled(ws, wt, tid), with_skill=_skill_enabled(ws, wt, tid))
     if not body:
         return []
     root = Path(wt).resolve()
