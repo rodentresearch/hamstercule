@@ -1248,18 +1248,47 @@ class StandingAgent(unittest.TestCase):
         for i in range(4):
             t.post(f"explain thing {i}", kind="research")
         t.hub.handle([])
-        starts, release = [], threading.Event()
+        starts, release, fourth, working, beside = [], threading.Event(), threading.Event(), set(), []
 
         def agent(task):
             starts.append(task["id"])
+            if len(starts) == 4:            # the slot the first freed, filled: is the second still at work?
+                beside.append(starts[1] in working)
+                fourth.set()
             if task["id"] != starts[0]:     # the first is done at once (and handed back); the rest keep working
+                working.add(task["id"])
                 release.wait(30)
+                working.discard(task["id"])
             return "x"
         self.serve(t, 2, agent, release)
-        deadline = time.time() + 20
-        while len(starts) < 4 and time.time() < deadline:
-            time.sleep(0.1)
-        self.assertGreaterEqual(len(starts), 4)     # the first twice (it is tried again), then one beside the second
+        # the first twice (it is tried again), then one beside the second
+        self.assertTrue(fourth.wait(20), f"only these started: {starts}")
+        self.assertEqual(beside, [True])
+
+    def test_the_nodes_locks_are_taken_in_one_order_by_every_thread(self):
+        # T185: localized() took the file lock, then self.mu (in leases()); a serve thread in edit() holds self.mu
+        # and waits for the file lock. The two waited LOCK_WAIT on each other, and the node took no task meanwhile
+        t = BoardTeam(self.tmp.name)
+        self.addCleanup(t.close)
+        n, held, failed = t.nodes["alice"], threading.Event(), []
+        n.LOCK_WAIT = 2
+        n.localized("T001.do", {"lease": "x"}, change=True)     # an entry: localized() then asks leases()
+
+        def other():
+            with n.mu:
+                held.set()
+                time.sleep(0.3)             # the main thread is in localized() meanwhile
+                try:
+                    with n.edit():
+                        pass
+                except HamError as e:
+                    failed.append(e)
+        th = threading.Thread(target=other)
+        th.start()
+        held.wait(5)
+        n.localized("T001.do")
+        th.join(10)
+        self.assertEqual(failed, [])
 
     def test_tasks_the_hub_holds_back_are_not_asked_for_again_and_again(self):
         t = BoardTeam(self.tmp.name)

@@ -1074,7 +1074,9 @@ class Node:
         host/hub_paths.json. With `change`, record `rec`, or forget it with None (the prompt was rendered here).
         Kept in host/, which no agent writes: an agent must not make the node take its prompt file for the hub's."""
         path = self.host / "hub_paths.json"
-        with self.locked():
+        # self.mu first, as edit() takes them: this calls leases() (self.mu) under the file lock, and the other
+        # order would hold the file lock while a thread in edit() holds self.mu and waits LOCK_WAIT for it (T185)
+        with self.mu, self.locked():
             try:
                 cur = json.loads(read_plain(path) or "{}")
             except ValueError:
@@ -1825,7 +1827,7 @@ class Node:
         host/, which no agent can write, since the node ends a process it names: and even so a session id is
         used only if it looks like one, and a process is ended only if its start time is the one recorded."""
         path = self.host / "sessions.json"
-        with self.locked():
+        with self.mu, self.locked():     # in edit()'s order (T185)
             try:
                 cur = json.loads(read_plain(path) or "{}")
             except ValueError:
@@ -2036,7 +2038,7 @@ class Node:
     def cursor(self, key, value=None, default=0):
         """Where this node has read up to: the event stream (`watch`, `inbox`) and each task's notes."""
         path = self.var / "cursors.json"
-        with self.locked():
+        with self.mu, self.locked():     # in edit()'s order (T185)
             try:
                 cur = json.loads(read_plain(path) or "{}")
             except ValueError:
