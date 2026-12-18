@@ -149,6 +149,23 @@ class Seed(unittest.TestCase):
         self.assertEqual(([], "old note"), (r["notes"][0]["anchors"], r["notes"][0]["note"]))
         self.assertIn("Worth knowing: old note", seed.text(r))
 
+    def test_where_anchor_to_a_changed_file_is_rechecked_at_the_base(self):
+        # T208: a WHERE line is checked only when its file changed since its task landed
+        (self.board / "T001" / "report.md").write_text(
+            "# T001\n\n## Anchors\n\n- DID added a retry\nWHERE a.py:4 load_settings\nWHERE `c.py:8-9` retry\n"
+            "WHERE c.py:4 parse_config\nWHERE broken.py:1 oops\n")
+        git(self.repo, "rm", "-q", "broken.py")
+        head = commit(self.repo, "move retry down 20 lines, drop parse_config",
+                      {"c.py": '"""Charlie: parsing configuration."""\n' + "# pad\n" * 24 +
+                       "\n\ndef retry(fn):\n    return fn()\n"})
+        git(self.repo, "update-ref", "refs/heads/ham/main", head)
+        s = seed.choose(self.ws, self.st, "Make b.py frobnicate faster", "The jobs wait too long.", n_files=2)
+        self.assertEqual(["DID added a retry", "WHERE a.py:4 load_settings", "WHERE `c.py:28-29` retry",
+                          "WHERE c.py:4 parse_config (may have moved)"], s["notes"][0]["anchors"])
+        # git failing (an unknown commit) passes the anchors on unchanged
+        lines = ["WHERE c.py:8 retry"]
+        self.assertEqual(lines, seed.recheck_anchors(self.repo, "0" * 40, head, lines))
+
     def test_nothing_to_give(self):
         self.assertEqual({}, seed.choose(self.ws, self.st, "b.py", "", n_files=0))
         self.assertEqual({}, seed.choose(self.ws, self.st, "b.py", ""))            # no ham/main

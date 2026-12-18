@@ -649,6 +649,62 @@ def live_anchors(lines, exists):
     return out[:ANCHORS_MAX]
 
 
+MOVED = " (may have moved)"             # appended to a WHERE anchor whose symbol is no longer found in its changed file
+WHERE_AT = re.compile(r"^WHERE\s+`?([^\s`:]+):(\d+)(?:-(\d+))?`?\s*(.*)$")
+
+
+def _find(src, ident):
+    """The 1-based line of `ident` in `src`: where it is defined (def, class, an assignment, a Markdown heading)
+    if anywhere, else its first whole-word occurrence; None when it is not there."""
+    w = re.escape(ident)
+    for pat in (rf"^[ \t]*(?:async[ \t]+def|def|class)[ \t]+{w}\b", rf"^[ \t]*{w}[ \t]*[:=]", rf"^#+[ \t]+{w}\b",
+                rf"\b{w}\b"):
+        m = re.search(pat, src, re.M)
+        if m:
+            return src.count("\n", 0, m.start()) + 1
+    return None
+
+
+def recheck_anchors(repo, since, head, lines):
+    """`lines`, an earlier task's anchors written at its landed commit `since`, as they stand at `head`: a WHERE
+    anchor to a path that did not change in between is kept as it is; one to a changed path gets its line number
+    moved to where its symbol now is, or MOVED appended when the symbol is not found. One diff for the task, one
+    file read per changed path; any git failure keeps the anchors unchanged. At most ANCHORS_MAX of ANCHOR_CHARS."""
+    lines = list(lines or [])[:ANCHORS_MAX]
+    if not since or not head or since == head or not any(where_path(a) for a in lines):
+        return lines
+    rc, out, _ = gitio.git_rc(repo, "diff", "--name-only", "--no-renames", since, head, "--")
+    if rc:
+        return lines
+    moved = set(out.splitlines())
+    texts, res = {}, []
+    for a in lines:
+        p = where_path(a)
+        m = WHERE_AT.match(a)
+        if p is None or p not in moved or not m:
+            res.append(a)
+            continue
+        if p not in texts:
+            try:
+                texts[p] = gitio.git(repo, "show", f"{head}:{p}", raw=True)
+            except Exception:
+                texts[p] = None
+        src = texts[p]
+        if src is None:
+            res.append(a)
+            continue
+        sym = m.group(4).split()[0].strip("`()") if m.group(4).split() else ""
+        ident = sym.split(".")[-1]
+        at = _find(src, ident) if re.fullmatch(r"\w+", ident or "") else None
+        if at is None:
+            res.append(a[:ANCHOR_CHARS - len(MOVED)].rstrip() + MOVED)
+            continue
+        start = int(m.group(2))
+        span = f"{at}-{at + int(m.group(3)) - start}" if m.group(3) and int(m.group(3)) >= start else str(at)
+        res.append(a[:m.start(2)] + span + a[m.end(3) if m.group(3) else m.end(2):])
+    return [x[:ANCHOR_CHARS] for x in res]
+
+
 def _tree_paths(repo, sha):
     """Every path of the tree at `sha`."""
     raw = gitio.git(repo, "ls-tree", "-r", "--name-only", "-z", "--end-of-options", sha, raw=True)
@@ -707,6 +763,7 @@ def earlier_tasks(ws, st, cdir):
             report = ""
         out.append({"id": tid, "title": d.get("title") or tid, "body": d.get("body") or "",
                     "changed": _changed_cached(ws.root, item["landed"], cdir), "note": worth_knowing(report),
+                    "landed": item["landed"],
                     "anchors": anchors(report)})
     return out
 
@@ -726,6 +783,10 @@ def choose(ws, st, title, body, n_files=5, n_syms=3) -> dict:
         exists = _tree_paths(ws.root, head) if any(e.get("anchors") for e in earlier) else None
         res = rank(title or "", body or "", files, earlier, n_files, n_syms, exists=exists)
         res["head"] = head
+        landed = {e["id"]: e.get("landed") for e in earlier}
+        for n in res.get("notes") or []:        # anchors written at their task's commit, re-checked at this base
+            if n.get("anchors"):
+                n["anchors"] = recheck_anchors(ws.root, landed.get(n["task"]), head, n["anchors"])
         order = res.pop("order", [])        # kept only as the pack: the seed stored with the task stays as it was
         budget = _pack_budget(ws)
         if budget > 0:                      # off by default: no blob is read for it
