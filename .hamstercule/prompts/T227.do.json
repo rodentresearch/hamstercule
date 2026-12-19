@@ -1,0 +1,15 @@
+{
+ "id": "T227.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T227/report.md"
+ },
+ "ctx": {
+  "item": "T227",
+  "part": "do",
+  "kind": "do",
+  "title": "A node run from its joined clone follows the hub's code by default whenever it is clean, on ham/main and a fast-forward",
+  "difficulty": "medium"
+ }
+}

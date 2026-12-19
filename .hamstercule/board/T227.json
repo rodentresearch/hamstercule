@@ -1,0 +1,19 @@
+{
+ "id": "T227",
+ "title": "A node run from its joined clone follows the hub's code by default whenever it is clean, on ham/main and a fast-forward",
+ "body": "A node run from its joined project clone (the usual setup: `ham join`, then `ham agent` from the same clone) never updates its own code unless its person has written `\"follow_clone\": true` in .ham-node/node.json (T217). Few people know to do that. For example, node Pommedeterre08314-dc730941 runs from its clone without that setting. Its log says \"does not follow: ... is the joined project clone itself\" after every landing, and it falls one or more commits behind each time work lands. T221 will stop such a node from taking work once it is far behind, but it does not bring the node up to date, so the node just sits idle.\n\nWanted: a node run from its joined clone keeps its code current by itself whenever that is safe, without any setting.\n- Following becomes the default for the joined clone, under the conditions T217 already enforces: no uncommitted change to a tracked file, `ham/main` checked out, and the hub's commit a fast-forward of HEAD. It moves only when no task of its own is running, tries the new code first, and rolls back as for other nodes.\n- `\"follow_clone\": false` in node.json (or `--no-follow-clone`) opts out. `--no-self-update` and `HAM_SELF_UPDATE=0` still turn off all moving.\n- When it cannot follow (dirty, another branch, local commits, diverged), the log says which, once per stretch rather than on every landing, with the exact command to fix it. That reason is also reported to the hub, so `ham status` and the dashboard show it next to the node. It is not a bare \"stale\".\n- `ham join` and ONBOARDING.md say that the clone will follow ham/main by default and how to opt out.\n- Tests in tests/test_node_update.py cover: default follow on a clean ham/main clone, opt-out, dirty, other branch, local commit ahead, and no move while a task runs. INFO.md replaces T217's opt-in text.\n",
+ "kind": "do",
+ "check": null,
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797659656,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/selfupdate.py",
+  "hamstercule/cli.py",
+  "tests/test_node_update.py",
+  "INFO.md",
+  "ONBOARDING.md"
+ ],
+ "difficulty": "medium"
+}
