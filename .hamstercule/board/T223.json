@@ -1,0 +1,18 @@
+{
+ "id": "T223",
+ "title": "A task sent back starts its next attempt with the last diff, the failing check's output tail and the failed agent's reflection, as an A/B arm",
+ "body": "When a task is sent back, the hub writes a pitfall that names the failing check and its outcome, never what it printed (board.py ~1775, ~2364). The next attempt starts with little idea of why the last one failed. Reflexion (arXiv 2303.11366) and ExpeL (2308.10144) found that a short written account of the failure, handed to the next attempt, raises success a lot.\n\nWanted: a task's next attempt starts knowing what went wrong with the last one.\n- When a task is sent back or given back, its task folder keeps: a summary of the earlier diff (the files and a short stat), the last ~40 lines of the failing check's output with secrets and paths outside the repo stripped, and the reason.\n- The agent that failed is asked to write a three-line reflection when it hands back or is sent back: what it tried, why it thinks that failed, and what to try next. It is kept with the attempt.\n- The next attempt's prompt includes these in a short \"Last attempt\" section. Library pitfalls stay as they are: still without check output.\n- This is an A/B arm (reflection on or off) like the existing seed/map/skill/context arms. `ham metrics` shows attempts-to-land and tokens per landed rework task by arm.\n- Tests cover what the folder keeps, the prompt section, stripping, the arm split and the metrics line.\n",
+ "kind": "do",
+ "check": null,
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797659126,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/board.py",
+  "hamstercule/instructions.py",
+  "hamstercule/metrics.py",
+  "tests/test_board.py"
+ ],
+ "difficulty": "medium"
+}

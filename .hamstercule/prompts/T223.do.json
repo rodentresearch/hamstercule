@@ -1,0 +1,15 @@
+{
+ "id": "T223.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T223/report.md"
+ },
+ "ctx": {
+  "item": "T223",
+  "part": "do",
+  "kind": "do",
+  "title": "A task sent back starts its next attempt with the last diff, the failing check's output tail and the failed agent's reflection, as an A/B arm",
+  "difficulty": "medium"
+ }
+}
