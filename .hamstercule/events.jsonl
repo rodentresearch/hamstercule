@@ -5113,3 +5113,4 @@
 {"t": 1797638834, "event": "lesson", "id": "K199", "what": "lesson", "title": "A new A/B arm on the own tree changes two existing tests", "summary": "When you add an arm to board.issue and metrics.ARMS, update test_seed's own-tree arms set and test_metrics' set(effects) == set(ARMS) assertion in the same change.", "node": "Pommedeterre08314-dc730941"}
 {"t": 1797638835, "event": "task_open", "task": "T214.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": false, "context": true}}
 {"t": 1797638835, "event": "leased", "task": "T214.do", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797638862, "event": "node_stale", "node": "Pommedeterre08314-dc730941", "commit": "c159970217068a93f1fbca5b81900a1a5e21bd22", "offer": "f663a12ff942b2242bb6892ae3f119987a8eb547", "why": "running c159970217, hub runs f663a12ff9"}
