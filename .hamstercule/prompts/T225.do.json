@@ -1,0 +1,15 @@
+{
+ "id": "T225.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T225/report.md"
+ },
+ "ctx": {
+  "item": "T225",
+  "part": "do",
+  "kind": "do",
+  "title": "Every approach and loop blueprint states its expected result before the work, and ham metrics shows calibration per agent",
+  "difficulty": "medium"
+ }
+}

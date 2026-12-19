@@ -1,0 +1,15 @@
+{
+ "id": "T226.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T226/report.md"
+ },
+ "ctx": {
+  "item": "T226",
+  "part": "do",
+  "kind": "do",
+  "title": "eval.cascade runs cheap evaluator stages first and spends the full evaluation only on candidates that pass them",
+  "difficulty": "medium"
+ }
+}

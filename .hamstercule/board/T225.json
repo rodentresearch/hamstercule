@@ -1,0 +1,21 @@
+{
+ "id": "T225",
+ "title": "Every approach and loop blueprint states its expected result before the work, and ham metrics shows calibration per agent",
+ "body": "Ideas that sound good often do not work. The Ideation–Execution Gap study (Si et al., arXiv 2506.20803) found that ideas from AI researchers lost far more of their score than human ideas once they were actually carried out. Hamstercule records no prediction before it builds, so it cannot tell which stage, agent family or brainstorm style is well calibrated.\n\nWanted: every approach and every loop blueprint says in advance what it expects. The run records how that compares with what happened.\n- `ham approach` (rounds) and loop blueprint tasks require an expected result: a score range, or an effect for loops, a chance of success, and one line on what result would show the idea is wrong. It is frozen when submitted.\n- When the gate scores the approach, or the test/feedback stage settles the track, the outcome is stored next to the prediction.\n- A large miss in the good direction also triggers the existing surprise rule (a verifier from another model family).\n- `ham metrics` shows calibration per agent program and per stage: interval coverage, and a Brier score on the success chances.\n- Tests cover the required fields and refusal without them, freezing, scoring, the surprise trigger and the metrics block. INFO.md describes it.\n",
+ "kind": "do",
+ "check": null,
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797659131,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/cli.py",
+  "hamstercule/hub.py",
+  "hamstercule/loop.py",
+  "hamstercule/engine.py",
+  "hamstercule/metrics.py",
+  "tests/test_rounds.py",
+  "INFO.md"
+ ],
+ "difficulty": "medium"
+}

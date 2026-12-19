@@ -1,0 +1,20 @@
+{
+ "id": "T226",
+ "title": "eval.cascade runs cheap evaluator stages first and spends the full evaluation only on candidates that pass them",
+ "body": "Every candidate today is scored with the full `eval.cmd` (and `eval.confirm` repeats), however obviously bad it is. AlphaEvolve (arXiv 2506.13131) and Hyperband (1603.06560) save most of the evaluation compute by screening cheaply first and spending the full budget only on candidates that survive.\n\nWanted: an optional cascade of evaluator stages, from cheap to costly.\n- `eval.cascade` is an ordered list of stages. Each stage has a command, a threshold to pass, and where it runs (on the node, or as a compute job). The last stage is the existing `eval.cmd`, followed by `eval.confirm` and `eval.heldout_cmd` as now.\n- The gate stops at the first stage a candidate fails, records which stage, and never spends later stages on it. Provers can run stage 0 themselves before handing in.\n- Cascade stage commands are frozen and fingerprinted like `eval.cmd`, so agents cannot edit them.\n- `ham metrics` shows evaluator time per candidate and per accepted champion, and how many candidates were stopped at each stage.\n- With no cascade set, nothing changes. Tests cover the early stop, the stage records, the fingerprinting, and the no-cascade path, using examples/binpack or a small fixture. INFO.md describes it.\n",
+ "kind": "do",
+ "check": null,
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797659133,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/gate.py",
+  "hamstercule/engine.py",
+  "hamstercule/ws.py",
+  "hamstercule/metrics.py",
+  "tests/test_gate_review.py",
+  "INFO.md"
+ ],
+ "difficulty": "medium"
+}
