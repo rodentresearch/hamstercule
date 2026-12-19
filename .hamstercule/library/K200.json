@@ -1,0 +1,30 @@
+{
+ "id": "K200",
+ "kind": "lesson",
+ "title": "A node whose agent quits at once backs off, and its give-backs never fail other people's tasks: failed its check `tests`",
+ "summary": "The check `tests` failed (exit 1) on the change merged onto the integration branch.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T218.do"
+ ],
+ "by": "hub",
+ "owner": "hub",
+ "t": 1797658469,
+ "status": "open",
+ "chars": 130,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "hub",
+  "owner": "hub",
+  "hub": true,
+  "task": "T218.do",
+  "commit": "a0f0020176b99278f09e16406495dcdb5bcbeef5"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
