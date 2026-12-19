@@ -1,0 +1,15 @@
+{
+ "id": "T218.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T218/report.md"
+ },
+ "ctx": {
+  "item": "T218",
+  "part": "do",
+  "kind": "do",
+  "title": "A node whose agent quits at once backs off, and its give-backs never fail other people's tasks",
+  "difficulty": "medium"
+ }
+}

@@ -1,0 +1,22 @@
+{
+ "id": "T218",
+ "title": "A node whose agent quits at once backs off, and its give-backs never fail other people's tasks",
+ "body": "Goal: a node whose agent program quits at once (spent usage, expired login, broken CLI) stops taking tasks and backs off, and its give-backs never push other people's tasks to `failed`.\n\nEvidence (hub events.jsonl on ham/state): on 2026-12-17 node Pommedeterre08314-dc730941's agents ended in ~2 s with no tool calls (usage limit). The node leased T191.do and gave it back 54 times in one hour (lease_released given_back 1..54, about one a minute); T186, T187, T188 and T190 were each given back 6 times by that one node and ended `failed: taken and abandoned too many times`, so their work had to be re-posted as T192-T195. Codex node codex-laptop-7104f128 did the same for four days (22 of 27 agent_measure runs `failed` in 3-6 s with 0 calls, 12-01 to 12-04).\n\nWhy T172's protection did not fire:\n- hub.py `release` (~line 1271) calls a give-back `quick` when lease-to-release wall time is under 10 s. The node's own setup (worktree, prompt, AGENTS.md) took ~60 s, so a 2-second agent run was never `quick`, and each bare give-back counted toward the task's `expiries` (GIVE_BACKS = 3, then counted; max_expiries then fails it).\n- The node-level pause needs QUICK_RELEASES = 5 *distinct* tasks; one node looping on one task never trips it.\n- node.py (~line 1421) pauses the node a fixed 60 s after 3 runs in a row where `quit_at_once(measure)` holds; it never grows, and the hub is only told in free text (the release `why`, \"its agent quit at once ...\", T213).\n\nChange:\n1. The node sends a structured flag with the release when `quit_at_once(measure)` holds (e.g. `\"quit\": true`, with elapsed_ms and calls), beside the existing `why`.\n2. The hub treats a `quit` give-back as the node's fault, not the task's: it does not count toward the task's `expiries`/`expired_in_a_row`, and it counts toward the node's backoff per give-back (same task or not), so 3 in a row pause the node with the existing doubling (`release_backoffs`, 60 s doubling to the 1800 s cap), and the owner and maintainers get the existing `node-backoff` note with the agent's last output.\n3. The node's own pause after consecutive empty runs doubles too (60 s, 120 s, ... up to 30 min) and resets on the first run with tool calls.\n4. Keep the lease-time `quick` rule for nodes that send no flag (older nodes).\n\nMust not change: how explained give-backs (`stuck`, `refused`, `blocked`, a real `why`) count; stalled-lease handling; T203's usage-limit pause (a recognised usage limit should still pause by its own reset time).\n\nTests (tests/test_node.py, where T172's tests live): a node whose agent quits at once 54 times on one task leaves that task `open`, never `failed`, and is paused with growing waits; three quit give-backs on one task pause the node; a give-back with a real `why` still counts toward the task as today.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797641702,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/node.py",
+  "hamstercule/hub.py",
+  "tests/test_node.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "54 quit-at-once give-backs of one task by one node leave the task open, never failed",
+  "Three quit-at-once give-backs in a row pause the node, with waits that double up to the cap",
+  "A give-back with a real reason still counts toward the task as today"
+ ]
+}
