@@ -1,0 +1,23 @@
+{
+ "id": "T220",
+ "title": "A change that weakens tests that already existed is marked, and a run can refuse it",
+ "body": "Goal: a board change that makes its check pass by weakening tests that already existed is visible, and a run can choose to refuse it; today such a change lands unseen.\n\nWhy: board changes land when their check passes, and no agent reviews them (board.py module docstring). On this run the check `tests` runs the project's own test files, which the same agent may edit in the same change; `board.guarded` covers only files that decide how checks run (conftest.py, pytest.ini, CI workflows), not test files themselves. 34 of the last 134 landed task commits on ham/main remove lines from tests/ (most are probably legitimate updates; nobody can tell today). Published work on coding agents finds that passing the visible tests overstates correctness and that the gap grows with task length (SpecBench, arXiv 2605.21384), and that gaming the check spreads between agents through shared code and memory, while a separate check that the coder cannot shape reduces it (arXiv 2610.12822).\n\nChange (hamstercule/board.py, where `board.guarded` is applied ~line 1714, and the landing pass):\n1. When a change modifies or deletes test files that existed on its base (files matched by a new `[board] tests` glob list; default `[\"tests/**\", \"**/test_*.py\", \"**/*_test.py\", \"**/*.test.*\", \"**/*.spec.*\"]`), count, per file, assertions removed and test functions removed or newly skipped (Python: `assert`, `self.assert*`, `def test_*`, `@skip`/`skipIf`/`pytest.mark.skip`/`xfail`; a line-based count is fine for other languages).\n2. If any were removed, mark the item `weakened` (like `guarded`), post a hub note on the task naming files and counts, show it in `ham task show` and the board line, and emit an event so `ham metrics` reports how many landed changes weakened tests, by program.\n3. Add `[board] weakened = \"note\"` (default: note only, lands as today) with `\"refuse\"`: the change is sent back with the reason, unless the task's own text or behaviours say a test is to be removed or changed (the agent says so in its report under a heading the hub can find, e.g. `## Tests changed`, listing each and why), in which case it lands with the note.\n4. Document both keys in hamstercule/templates/config.toml beside `guarded`.\n\nMust not change: what checks run, batching, guarded handling; a change that only adds tests or edits tests created in the same task is not marked.\n\nTests in tests/test_board.py: a change deleting an assert from an existing test file is marked weakened and noted; with weakened = \"refuse\" it is sent back, and lands when its report lists the change under `## Tests changed`; adding tests or editing a test file created by the same change is not marked.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797641707,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/board.py",
+  "hamstercule/metrics.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_board.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "Removing an assert or test from an existing test file marks the change weakened with a note naming the files",
+  "With [board] weakened = refuse, such a change is sent back unless its report lists the change under ## Tests changed",
+  "Adding tests, or editing a test file the same change created, is not marked"
+ ]
+}

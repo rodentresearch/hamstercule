@@ -1,0 +1,15 @@
+{
+ "id": "T220.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T220/report.md"
+ },
+ "ctx": {
+  "item": "T220",
+  "part": "do",
+  "kind": "do",
+  "title": "A change that weakens tests that already existed is marked, and a run can refuse it",
+  "difficulty": "medium"
+ }
+}
