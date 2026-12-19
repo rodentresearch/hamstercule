@@ -98,6 +98,23 @@ def measure(m) -> dict | None:
             if isinstance(before, dict) else None}
 
 
+def check_passed(c) -> dict | None:
+    """When a run's check first passed after its last edit, as a node says it (drive.CheckWatch.result): only these
+    fields, each of a known type and size; None when it is not whole."""
+    num = lambda x: isinstance(x, int) and not isinstance(x, bool) and 0 <= x <= 10 ** 9     # noqa: E731
+    if not isinstance(c, dict) or not isinstance(c.get("run"), str) or not RUN_ID.fullmatch(c["run"]) \
+            or not num(c.get("call")) or not num(c.get("calls_total_at_end")) or c["call"] > c["calls_total_at_end"] \
+            or not isinstance(c.get("seconds_after"), (int, float)) or isinstance(c.get("seconds_after"), bool):
+        return None
+    prog = c.get("program") if isinstance(c.get("program"), str) else ""
+    return {"run": c["run"], "program": prog if prog in PROGRAMS else "other" if prog else "",
+            "call": c["call"], "calls_total_at_end": c["calls_total_at_end"],
+            "seconds_after": round(max(0.0, min(float(c["seconds_after"]), 10.0 ** 7)), 1),
+            "notes": max(0, min(c["notes"], 9)) if num(c.get("notes")) else 0, "note_on": c.get("note_on") is True,
+            "commit": c["commit"].lower() if isinstance(c.get("commit"), str) and CODE_SHA.fullmatch(c["commit"].lower())
+            else ""}
+
+
 def activity(act) -> dict | None:
     """A node's summary of what its agent did since its last beat (stream.Activity), as the event log keeps it:
     only these fields, each of a known type and size. Whatever a node sends, the log stays small. A `measure` (the
@@ -1539,7 +1556,8 @@ class Hub:
                               # folder scopes (board.blocking); until then they block as declared
                               "reported": isinstance(body.get("files"), list) or bool(old.get("reported")),
                               "told": old.get("told", {}), "activity": old.get("activity", 0),
-                              "measured": old.get("measured", []), "refocused": old.get("refocused", 0)}
+                              "measured": old.get("measured", []), "refocused": old.get("refocused", 0),
+                              "passed": old.get("passed", [])}
         if digest:
             same = digest == old.get("progress") and old.get("changed_at")
             live[body["task"]].update(progress=digest, changed_at=old["changed_at"] if same else now)
@@ -1561,6 +1579,12 @@ class Hub:
                 continue
             live[body["task"]]["refocused"] += 1
             self.ws.event("refocus", task=body["task"], node=node, trigger=why, call=max(0, min(call, 10 ** 9)))
+        # Its agent run ended after the task's check passed after its last edit (T214, drive.CheckWatch): one
+        # `check_passed_in_run` event a run.
+        cp = check_passed(body.get("check_passed"))
+        if cp and cp["run"] not in live[body["task"]]["passed"]:
+            live[body["task"]]["passed"] = (live[body["task"]]["passed"] + [cp["run"]])[-10:]
+            self.ws.event("check_passed_in_run", task=body["task"], node=node, attempt=rec.get("attempt"), **cp)
         if rec.get("role") == "worker" and rec.get("item"):
             self.overlap(turn, body["task"], rec, live, now)
         self.ws.write_json(self.ws.p("local", "live.json"), live)

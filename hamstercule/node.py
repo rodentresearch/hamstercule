@@ -512,10 +512,12 @@ class Node:
         self.paused = 0             # until when this node takes no task: its agents' account is out of usage
         self.activity = {}          # task -> what its agent did since the last heartbeat (stream.Activity)
         self.refocusing = {}        # task -> its running agent's drive.Refocus (T212), while it runs
+        self.watching = {}          # task -> its agent run's drive.CheckWatch (T214), until its result is sent
         self.load()
         self.harness = drive.harness(self.cfg.get("harness"), self.cfg.get("agent_cmd"))
 
-    _MADE = {"mu": threading.RLock, "sending": threading.Lock, "orphans": set, "stops": dict, "refocusing": dict}
+    _MADE = {"mu": threading.RLock, "sending": threading.Lock, "orphans": set, "stops": dict, "refocusing": dict,
+             "watching": dict}
 
     def __getattr__(self, name):
         """What __init__ makes, for a node put together without it (as tests do): made when first wanted."""
@@ -1986,6 +1988,9 @@ class Node:
         refocus = self.refocuser(t, ws) if self.harness.stdin else None
         if refocus is not None:
             self.refocusing[t["id"]] = refocus
+        watch = self.watcher(t, ws)
+        if watch is not None:
+            self.watching[t["id"]] = watch
         resume = self.resumable(t, ws)
         if resume:
             print(f"  {t['id']}: carrying on session {resume}, cut off when this node stopped", flush=True)
@@ -1995,15 +2000,18 @@ class Node:
         try:
             ran = drive.run_task(ws, t, logs=self.dir / "logs", stop=stop, h=self.harness, activity=act,
                                  steer=steer, resume=resume, started=remember, box=self.box,
-                                 **({"refocus": refocus} if refocus is not None else {}))
+                                 **({"refocus": refocus} if refocus is not None else {}),
+                                 **({"watch": watch} if watch is not None else {}))
             # The process has exited: its run's final measure (ended) goes to the hub now, before the work is handed
-            # in, with the refocus notes it was given. A beat that cannot be sent is kept in the outbox and sent
-            # ahead of the next envelope.
+            # in, with the refocus notes it was given and when its check first passed after its last edit (T214). A
+            # beat that cannot be sent is kept in the outbox and sent ahead of the next envelope.
             with contextlib.suppress(HamError, OSError):
                 self.beat(t["id"])
         finally:
             if refocus is not None and self.refocusing.get(t["id"]) is refocus:
                 del self.refocusing[t["id"]]
+            if watch is not None and self.watching.get(t["id"]) is watch:
+                del self.watching[t["id"]]
         # Ended, however it ended. A run stopped as stuck starts afresh next time, whoever takes the task.
         with contextlib.suppress(OSError, HamError):
             if t["id"] in self.sessions():          # not one whose lease went meanwhile
@@ -2046,6 +2054,36 @@ class Node:
                                  [*scope, *seed, *ctx], ws.root, cfg, given=given if isinstance(given, int) else 0,
                                  said=said)
         except (OSError, ValueError, TypeError, AttributeError, HamError):
+            return None
+
+    def watcher(self, t, ws):
+        """The drive.CheckWatch of a board task's worker (T214) whose task names a check: it measures how long the
+        agent works on after that check first passed after its last edit, and tells it once (twice at most) to
+        finish, when its program reads messages while it works and [drive] stop_note is not false. Notes an earlier
+        run of the same lease was given count. Anything unreadable, or no check: None (nothing measured)."""
+        if t.get("role") != "worker":
+            return None
+        try:
+            st = ws.read_json(ws.p("board", "state.json")) or {}
+            rec = (st.get("tasks") or {}).get(t["id"]) if isinstance(st, dict) else None
+            item = rec.get("item") if isinstance(rec, dict) else None
+            d = (ws.read_json(ws.p("board", f"{item}.json")) or {}) if item else {}
+            name = d.get("check") if isinstance(d, dict) else None
+            cmd = board.check_cmd(ws, name) if isinstance(name, str) and name else ""
+            if not cmd.strip():
+                return None
+            lease = t.get("lease")
+            had = (self.sessions().get(t["id"]) or {}).get("stopnoted")
+            given = had.get("n", 0) if isinstance(had, dict) and had.get("lease") == lease else 0
+            behaviours = [str(b) for b in d.get("behaviours") or [] if isinstance(b, str)]
+
+            def said(n):
+                with contextlib.suppress(OSError, HamError):
+                    self.sessions(t["id"], stopnoted={"lease": lease, "n": n})
+            notes = bool(self.harness.stdin) and ws.cfg["drive"].get("stop_note", True) is not False
+            return drive.CheckWatch(item, name, cmd, behaviours, ws.root, notes, self.harness.name,
+                                    given=given if isinstance(given, int) else 0, said=said)
+        except (OSError, ValueError, TypeError, AttributeError, KeyError, HamError):
             return None
 
     def sessions(self, tid=None, drop=False, **change) -> dict:
@@ -2203,6 +2241,13 @@ class Node:
             rf = rf.take() if rf is not None else None
             if rf:                                  # the refocus notes its agent was given since (T212)
                 body["refocus"] = rf
+            cw = (getattr(self, "watching", None) or {}).get(t)
+            cw = cw.take() if cw is not None else None
+            if cw:                                  # its run ended after its check passed (T214)
+                body["check_passed"] = {**cw, "attempt": int(lease.get("attempt") or 0)
+                                        if isinstance(lease, dict) else 0,
+                                        "commit": str(body["code"].get("commit") or "")[:40]
+                                        if isinstance(body.get("code"), dict) else ""}
             out[t] = self.send("beat", body, wait)
         return out
 

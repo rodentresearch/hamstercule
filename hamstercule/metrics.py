@@ -1178,6 +1178,45 @@ def give_back_lines(g) -> list:
     return out
 
 
+def termination_lag(ev) -> dict:
+    """The "Termination lag" block (T214): per program, the calls and minutes an agent run went on after its task's
+    check first passed after its last edit (`check_passed_in_run`, one per run), median and p90 with n, apart for
+    runs given the stop note (`note_on`: the node's code has T214 and the program reads messages while it works) and
+    runs not given it ([drive] stop_note off, or a program that reads nothing mid-run): the change's after and its
+    before, since a node on code before T214 logs no such event."""
+    rows = {}
+    for e in ev:
+        if e["event"] != "check_passed_in_run":
+            continue
+        try:
+            calls = int(e["calls_total_at_end"]) - int(e["call"])
+            mins = float(e["seconds_after"]) / 60
+        except (KeyError, TypeError, ValueError):
+            continue
+        rows[(e.get("task"), e.get("attempt"), e.get("run"))] = (str(e.get("program") or "unknown"),
+                                                                "with note" if e.get("note_on") is True
+                                                                else "without note", max(0, calls), max(0.0, mins))
+    out = {}
+    for prog, arm, calls, mins in rows.values():
+        out.setdefault(prog, {}).setdefault(arm, []).append((calls, mins))
+    return {"n": len(rows), "by_program": {
+        p: {a: {"calls": spread([c for c, _ in xs]), "minutes": spread([round(m, 2) for _, m in xs]), "n": len(xs)}
+            for a, xs in sorted(arms.items())} for p, arms in sorted(out.items())}}
+
+
+def termination_lag_lines(tl) -> list:
+    """The 'Termination lag' lines of `text`."""
+    if not tl or not tl.get("n"):
+        return ["Termination lag: no agent run has passed its check after its last edit yet (check_passed_in_run)."]
+    f = lambda x: "n/a" if x is None else f"{x:.0f}" if float(x).is_integer() else f"{x:.1f}"     # noqa: E731
+    out = ["Termination lag (calls and minutes a run went on after its check first passed after its last edit):"]
+    for prog, arms in tl["by_program"].items():
+        for arm, c in arms.items():
+            out.append(f"  {prog}, {arm}: calls median {f(c['calls']['median'])}, p90 {f(c['calls']['p90'])}; "
+                       f"minutes median {f(c['minutes']['median'])}, p90 {f(c['minutes']['p90'])}; n={c['n']}")
+    return out
+
+
 def compute(ws) -> dict:
     ev = [e for e in ws.read_jsonl(ws.p("events.jsonl")) if isinstance(e, dict) and isinstance(e.get("event"), str)]
     n = Counter(e["event"] for e in ev)
@@ -1307,6 +1346,7 @@ def compute(ws) -> dict:
     out["agents"]["baseline"] = baseline(ws, out["agents"])
     out["context_focus"] = context_focus(ev, bool(out["agents"].get("ab_window_ended")))
     out["give_backs"] = give_backs(ev, time.time())
+    out["termination_lag"] = termination_lag(ev)
     out["agents"] = mask(out["agents"])     # last: baseline read the unmasked blocks; text and --json see these
     out["not_measured"] = NOT_MEASURED
     return out
@@ -1360,6 +1400,7 @@ def text(m) -> str:
     lines += agent_lines(m.get("agents"))
     lines += context_focus_lines(m.get("context_focus"))
     lines += give_back_lines(m.get("give_backs"))
+    lines += termination_lag_lines(m.get("termination_lag"))
     lines.append("Not measured here:")
     lines += [f"  - {x}" for x in m["not_measured"]]
     return "\n".join(lines)

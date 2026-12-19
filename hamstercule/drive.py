@@ -1023,8 +1023,227 @@ class Refocus:
         return out
 
 
+STOP_NOTE_MAX = 400     # characters of one stop note
+STOP_NOTES = 2          # stop notes one attempt is given at most
+_REDIRECT = {">", ">>", ">&", "&>", "&>>", ">|", "<", "<&", "<<<"}
+_PIPE = {"|", "|&"}
+_SEP = {";", "&&", "||", "&", "(", ")", ";;"}
+
+
+def stop_note(name, behaviours=()) -> str:
+    """The note that tells an agent its task's check passed after its last edit (T214): built from the task, never by
+    a model, at most STOP_NOTE_MAX characters; the behaviours are cut short, never the words before them."""
+    head = (f"Your task's check `{str(name)[:40]}` passed after your last edit. If every behaviour below is met, "
+            "write the report and stop now; do not polish or widen the change.")
+    beh = "".join("\n- " + " ".join(str(b).split()) for b in behaviours or () if str(b).strip())
+    room = STOP_NOTE_MAX - len(head)
+    if len(beh) > room:
+        beh = beh[:max(0, room - 1)].rstrip() + "…" if room > 4 else ""
+    return head + beh
+
+
+def _words(cmd):
+    """A shell command as words and operators, or None when it cannot be read as such."""
+    try:
+        lex = shlex.shlex(str(cmd), posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        return [w for w in lex]
+    except ValueError:
+        return None
+
+
+def runs_check(command, check) -> bool:
+    """Does the shell `command` run the check command `check` whole, so that the call's exit is the check's? Its
+    words in a row, as a command of its own (first, after `;`, `&&`, `||`, `(`, environment assignments, or after
+    `ham compute run [options] --`), with nothing after them but redirections, not piped into another command and
+    followed by nothing but `&&` (after `;`, `||` or `&` the exit would be another command's)."""
+    want, got = _words(check), _words(command)
+    if not want or not got:
+        return False
+    for i in range(len(got) - 1, 0, -1):    # `ham compute run -- "python3 tests/run.py"`: the quoted command's words
+        if got[i - 1] == "--" and any(c.isspace() for c in got[i]):
+            got[i:i + 1] = _words(got[i]) or [got[i]]
+    n = len(want)
+    for i in range(len(got) - n + 1):
+        if got[i:i + n] != want or not _starts(got[:i]):
+            continue
+        rest, j = got[i + n:], 0
+        while j < len(rest):
+            w = rest[j]
+            if w in _REDIRECT:
+                j += 2
+            elif w.isdigit() and j + 1 < len(rest) and rest[j + 1] in _REDIRECT:
+                j += 3
+            elif w == "&&":
+                return True
+            else:
+                break       # an argument more, a pipe, or `;`/`||`/`&` after it
+        else:
+            return True
+    return False
+
+
+def _starts(before) -> bool:
+    """The words before a match leave it a command of its own: nothing, a separator, `--`, or environment
+    assignments (`X=1`) after one of those."""
+    k = len(before)
+    while k and "=" in before[k - 1] and before[k - 1].split("=", 1)[0].isidentifier():
+        k -= 1
+    return k == 0 or before[k - 1] in _SEP or before[k - 1] == "--"
+
+
+class CheckWatch:
+    """Termination lag (T214): watches one agent run's tool calls, from its program's stream (Claude Code, Codex or
+    Antigravity), for the task's own check (`board.check_cmd`, run directly or through `ham compute run -- ...`)
+    ending with success after the agent's last edit of the project (a run that edited nothing has no pass that
+    counts: a check that passes on the code as it was given says nothing of the change). The first such pass after an edit queues one
+    stop note (stop_note) when `notes` is on; another needs a project edit and a pass after it, and an attempt gets
+    STOP_NOTES at most (`given` counts those of earlier runs of the attempt; `said(n)` keeps the count). Whether
+    notes go or not, `result()` says when the run ended (after end()) the first call that passed after the last
+    edit and how many calls and seconds came after it: the hub logs it as `check_passed_in_run`."""
+
+    def __init__(self, tid, name, cmd, behaviours=(), root=None, notes=True, program="", given=0, said=None,
+                 clock=time.monotonic):
+        self.tid, self.name, self.cmd = tid, str(name or "check"), str(cmd or "")
+        self.behaviours, self.notes, self.program = list(behaviours or ()), bool(notes), str(program or "")
+        self.given, self.said, self.clock = int(given or 0), said, clock
+        self.act = stream.Activity(str(root) if root is not None else None)     # project_edit's rule, only that
+        self.calls, self.edit, self.passes, self.armed = 0, 0, [], True
+        self.open, self.seen, self.buf, self.ready, self.log = {}, set(), b"", [], []
+        self.t0, self.t_end, self.taken, self.run = clock(), None, False, uuid.uuid4().hex[:12]
+        self.lock = threading.Lock()
+
+    # -- reading the stream --
+    def feed(self, data: bytes):
+        self.buf += data
+        *lines, self.buf = self.buf.split(b"\n")
+        if len(self.buf) > stream.Stream.MAX_LINE:
+            self.buf = b""
+        for raw in lines:
+            try:
+                e = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(e, dict):
+                with contextlib.suppress(TypeError, ValueError, AttributeError, KeyError):
+                    self.event(e)
+
+    def event(self, e):
+        if e.get("type") in ("assistant", "user"):                                      # Claude Code
+            msg = e.get("message") if isinstance(e.get("message"), dict) else {}
+            for b in msg.get("content") if isinstance(msg.get("content"), list) else []:
+                if not isinstance(b, dict):
+                    continue
+                if e["type"] == "assistant" and b.get("type") == "tool_use" and isinstance(b.get("id"), str):
+                    self.placed(("c", b["id"]), str(b.get("name") or "tool"), b.get("input") or {})
+                elif e["type"] == "user" and b.get("type") == "tool_result":
+                    self.ended(("c", b.get("tool_use_id")), not b.get("is_error"))
+        elif str(e.get("type") or "").startswith("item.") and isinstance(e.get("item"), dict):     # Codex
+            item, t = e["item"], e["type"]
+            kind = item.get("type")
+            key = ("x", item["id"] if isinstance(item.get("id"), (str, int))
+                   else stream.digest(kind, item.get("command") or item.get("changes")))
+            if kind == "command_execution":
+                c = item.get("command")
+                name, args = "command_execution", " ".join(map(str, c)) if isinstance(c, list) else c
+            elif kind == "file_change":
+                name, args = "file_change", item
+            elif kind in ("mcp_tool_call", "web_search"):
+                name, args = "codex." + kind, {}
+            else:
+                return
+            self.placed(key, name, args)
+            if t == "item.completed":
+                ok = str(item.get("status") or "completed").lower() == "completed" and not item.get("error") \
+                    and item.get("exit_code") in (0, None)
+                self.ended(key, ok)
+        elif (e.get("type") or e.get("event")) == "step_update" and e.get("step_type") == "tool":     # Antigravity
+            info = e.get("tool_info") if isinstance(e.get("tool_info"), dict) else {}
+            idx = e.get("step_index")
+            key = ("a", idx if isinstance(idx, (str, int)) else str(info.get("id")))
+            state = str(e.get("state")).upper()
+            if info.get("parameters") or state in stream.Stream.AGY_ENDED:
+                self.placed(key, str(info.get("name") or e.get("tool_name") or "tool"), info.get("parameters") or {})
+            if state in stream.Stream.AGY_ENDED:
+                self.ended(key, state == "DONE" and not info.get("error"))
+
+    def placed(self, key, name, args):
+        """A call started (counted once, however often it is said): what it is, kept until it ends."""
+        if key in self.seen:
+            return
+        self.seen.add(key)
+        self.calls += 1
+        a = args
+        if isinstance(a, str) and a[:1] == "{":
+            with contextlib.suppress(ValueError):
+                a = json.loads(a)
+        keys = stream.SHELL_TOOLS.get(name)
+        cmd = (next((a[k] for k in keys if isinstance(a, dict) and a.get(k)), None) if isinstance(a, dict) else a) \
+            if keys else None
+        kind = stream.classify(name, args)
+        check = isinstance(cmd, str) and runs_check(cmd, self.cmd)
+        self.open[key] = (self.calls, kind, check)
+        if len(self.open) > stream.Stream.MAX_OPEN:
+            del self.open[next(iter(self.open))]
+
+    def ended(self, key, ok):
+        got = self.open.pop(key, None)
+        if got is None or not ok:
+            return
+        call, kind, check = got
+        if self.act.project_edit(kind):
+            self.edit, self.armed = max(self.edit, call), True
+        elif check and self.edit and call > self.edit:
+            with self.lock:
+                self.passes.append((call, self.clock()))
+            if self.armed and self.given < STOP_NOTES:
+                self.armed = False
+                if self.notes:
+                    self.given += 1
+                    self.ready.append(stop_note(self.name, self.behaviours))
+                    with self.lock:
+                        self.log.append(call)
+                    if self.said is not None:
+                        with contextlib.suppress(Exception):    # a count that cannot be kept costs a note, not the run
+                            self.said(self.given)
+
+    def due(self) -> list:
+        """The stop notes to give the agent now, as text."""
+        out, self.ready = self.ready, []
+        return out
+
+    def end(self):
+        """The run is over: its calls and its time stop here."""
+        with self.lock:
+            if self.t_end is None:
+                self.t_end = self.clock()
+
+    def result(self) -> dict | None:
+        """Once the run ended: the first call whose check passed after the run's last project edit, with the calls
+        and seconds that came after it, and the notes given ({run, program, call, calls_total_at_end,
+        seconds_after, notes, note_on}); None while it runs and when no check passed after the last edit."""
+        with self.lock:
+            if self.t_end is None:
+                return None
+            first = next(((c, t) for c, t in self.passes if c > self.edit), None) if self.edit else None
+            if first is None:
+                return None
+            return {"run": self.run, "program": self.program, "call": first[0], "calls_total_at_end": self.calls,
+                    "seconds_after": round(max(0.0, self.t_end - first[1]), 1), "notes": len(self.log),
+                    "note_on": self.notes}
+
+    def take(self) -> dict | None:
+        """result(), once: for the beat that carries it to the hub."""
+        r = self.result()
+        with self.lock:
+            if r is None or self.taken:
+                return None
+            self.taken = True
+        return r
+
+
 def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=None, steer=None,
-             resume=None, started=None, deadline=None, copies=True, box=None, refocus=None) -> str:
+             resume=None, started=None, deadline=None, copies=True, box=None, refocus=None, watch=None) -> str:
     """Run one task as a headless agent, with no permission prompts (`trusted`). Its log (what the agent said,
     turns, usage, refused calls) goes to `logs`, or to the workspace's own logs/. `stop` is an event: once it is
     set the agent is ended, because nobody is waiting for its work any more.
@@ -1041,7 +1260,9 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     `resume` is such a session's id. `steer`, for a program that reads messages while it works, has `due()`, the
     urgent notes to give it now as [(ids, text)], and `delivered(ids)`, called once the program has read them.
     `refocus` (a Refocus, for a task in the refocus arm) is fed the same stream and its notes go in the same way,
-    apart from the urgent notes and their STEER_MAX; a program that reads nothing while it works gets none."""
+    apart from the urgent notes and their STEER_MAX; a program that reads nothing while it works gets none.
+    `watch` (a CheckWatch) is fed the stream of any program that streams, and told when the run ends; its stop
+    notes go in as the refocus notes do, to a program that reads messages while it works, and to no other."""
     h = h or HARNESSES["claude"]
     cfg = ws.cfg["drive"]
     streaming = bool(h.stream) and not h.custom and cfg.get("stream", True) is not False
@@ -1066,6 +1287,8 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     prompt = carry_on(task) if resumed else first_words(h, task)
     piped = streaming and h.stdin               # the prompt, and any note after it, go on stdin
     refocus = refocus if piped else None
+    if watch is not None and not piped:         # it reads nothing while it works: measured, never told
+        watch.notes = False
     cmd = command(h, base, args, prompt, model, effort, line,
                   {"session": session, "timeout": f"{max(60, int(limit) - 60)}s"})
     log = new_log(Path(logs) if logs else ws.p("logs"), f"{task['id']}.{task['attempt']}")
@@ -1107,6 +1330,8 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
                         reader.feed(data)
                         if refocus is not None:
                             refocus.feed(data)
+                        if watch is not None:
+                            watch.feed(data)
                         if quiet is not None:
                             *lines, rest = (rest + data).split(b"\n")
                             if any(map(progress, lines)) or len(rest) > 1 << 20:     # no keep_alive is that long
@@ -1135,6 +1360,9 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
                         if feed and refocus is not None and not reader.results:
                             for text in refocus.due():
                                 feed.put(stream.user_message(text))
+                        if feed and watch is not None and not reader.results:
+                            for text in watch.due():
+                                feed.put(stream.user_message(text))
                     if ended(p):
                         note = ""
                     elif reader is not None and reader.loop:
@@ -1158,8 +1386,12 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
             if feed:
                 feed.close()
             if reader is not None:
-                reader.feed(tail.read())
+                rest_out = tail.read()
+                reader.feed(rest_out)
                 reader.close()
+                if watch is not None:
+                    watch.feed(rest_out + b"\n")
+                    watch.end()
                 for u in [u for u in sent if u in reader.acked]:
                     steer.delivered(sent.pop(u))
             if not note:
