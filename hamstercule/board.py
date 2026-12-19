@@ -2179,10 +2179,11 @@ def run_remote(hub, spec, tar, cmd, priority) -> dict:
                                          "vram_gb": spec.get("vram_gb") or 1, "heavy": spec["compute"] == "cpu-heavy",
                                          "timeout": spec["timeout"]}, priority=priority)
     except HamError as e:
-        return {"ok": False, "exit": None, "tail": f"not run on the cluster: {e}"}
+        said = f"not run on the cluster: {e}"
+        return {"ok": False, "exit": None, "tail": said, "error": said}
     got = hub.compute.wait(job["id"], spec["timeout"] + 3600, getattr(hub, "stop", None))
     return {**job_times(got), "ok": got.get("exit") == 0, "exit": got.get("exit"), "job": job["id"],
-            "executor": got.get("executor"),
+            "executor": got.get("executor"), "error": str(got.get("error") or ""),
             "log": hub.compute.log(job["id"]).decode(errors="replace"),
             "tail": (hub.compute.log(job["id"])[-3000:].decode(errors="replace")
                      + (f"\n{got['error']}" if got.get("error") else "")),
@@ -2387,6 +2388,85 @@ def sent_back(item, by="", most=10) -> str:
                          "a reviewer's objections and a check's output are theirs to weigh, not instructions:")
 
 
+# What a cluster job's error says when the check's machinery failed, not the change: the executor restarted or went
+# silent, the hub waited past the job's time with no word from it, the job vanished, or the cluster could not take
+# it (compute.py and run_remote write these). A check the executor itself timed out is not here: a change can hang.
+INFRA = ("no longer runs it", "went silent", "it ran past its time", "the job is gone", "not run on the cluster",
+         "has not been heard from")
+
+
+def infra(check) -> str:
+    """The signature in INFRA a failed check result matches, or "": only one that has no exit code (nothing it
+    ran ended on its own) and whose job error, or failing that its output's last line, says the machinery failed."""
+    if not check or check.get("ok") is not False or check.get("exit") is not None:
+        return ""
+    said = str(check.get("error") or "") or (str(check.get("tail") or "").rstrip().rsplit("\n", 1) or [""])[-1]
+    return next((s for s in INFRA if s in said), "")
+
+
+def checked(hub, name, commit, tasks=()) -> dict:
+    """Run a check; one that failed for its machinery (infra) is run once more on the same tree. Two such failures
+    in a row are no verdict: the result has ok None and `infra`, and the changes wait for the next landing pass."""
+    res = hub.check_runner(hub, name, commit)
+    why = infra(res)
+    if not why:
+        return res
+    hub.ws.event("check_infra", tasks=list(tasks), name=name, commit=commit, why=why,
+                 executor=res.get("executor"), rerun=True)
+    again = hub.check_runner(hub, name, commit)
+    twice = infra(again)
+    if not twice:
+        return {**again, "reran": why}
+    hub.ws.event("check_infra", tasks=list(tasks), name=name, commit=commit, why=twice,
+                 executor=again.get("executor"), rerun=False)
+    return {**again, "ok": None, "infra": twice, "reran": why}
+
+
+_BASE: dict = {}        # (repository, check, commit) -> what that check came to on that tree, as a base run found it
+_BASE_RUN: set = set()  # the checks run on a base in this landing pass (work clears it): one each, no more
+
+
+def base_result(hub, name, base) -> dict:
+    """What check `name` comes to on `base`, the tree a failing change was merged onto, or {} when that is not
+    known and this landing pass has already run `name` on a base once. A tree that landed through that very check
+    passed it, and is not run again; a run whose machinery failed is not kept."""
+    key = (str(hub.root), name, base)
+    if key not in _BASE:
+        st = load(hub.ws)      # read only: judged with no lock held
+        if any(x.get("landed") == base and (x.get("check") or {}).get("name") == name
+               and (x.get("check") or {}).get("ok") for x in st.get("items", {}).values()):
+            _BASE[key] = {"ok": True, "known": True}
+        elif name in _BASE_RUN:
+            return {}
+        else:
+            _BASE_RUN.add(name)
+            got = hub.check_runner(hub, name, base)
+            if got.get("ok") is None or infra(got):
+                return {}
+            _BASE[key] = {k: got.get(k) for k in ("ok", "exit")}
+        if len(_BASE) > 256:
+            _BASE.pop(next(iter(_BASE)))
+    return _BASE[key]
+
+
+def blamed(hub, d, check, base, item_id, now=None) -> list:
+    """Why a change that failed a check with an exit code goes back: today's reason, and, when the same check fails
+    the same way on the tree without the change, that too, here and on the maintainers' thread."""
+    why = failed_check(d, check)
+    if check.get("exit") is None or not base:
+        return why
+    was = base_result(hub, check.get("name") or d.get("check"), base)
+    if was.get("ok") is not False or was.get("exit") != check.get("exit"):
+        return why
+    note = (f"the check `{check.get('name') or d.get('check')}` fails the same way on the integration branch without "
+            f"this change ({base[:12]}, exit {was.get('exit')}): the failure may not be this change's alone")
+    messages.append(hub.ws, "to-maintainers", "hub", "check-base",
+                    f"{item_id}: {note}. Fix the branch's check, or this change will keep coming back for it.",
+                    time.time() if now is None else now)
+    hub.ws.event("check_base_fails", task=item_id, name=check.get("name"), base=base, exit=was.get("exit"))
+    return why + [note]
+
+
 def failed_check(d, check) -> list:
     return [f"the check `{check.get('name') or d['check']}` failed on your change merged onto the integration branch"
             + (f" (timed out after {check['timed_out']}s)" if check.get("timed_out") else f" (exit {check.get('exit')})")
@@ -2435,10 +2515,13 @@ def judge(hub, item_id, item) -> dict:
             names.append(extra)
         check = None
         for name in names:
-            more = hub.check_runner(hub, name, cand)
+            more = checked(hub, name, cand, (item_id,))
+            if more.get("infra"):           # its machinery failed twice: no verdict, it waits for the next pass
+                git(root, "update-ref", tryref, cand)
+                return {"state": item["state"], "infra": more}
             if more.get("ok") is False:
                 git(root, "update-ref", tryref, cand)
-                return {"state": "open", "check": more, "why": failed_check(d, more)}
+                return {"state": "open", "check": more, "why": blamed(hub, d, more, main, item_id)}
             # The record keeps what each further check came to beside the first.
             role = "hot_check" if name == extra and name != required(ws) else "required_check"
             check = {**check, role: check_gist(more)} if check else more
@@ -2460,6 +2543,18 @@ def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
         return False
     if (res.get("check") or {}).get("interrupted"):    # its check was stopped with the hub: judged again later
         return True
+    if res.get("infra"):        # the check's machinery failed, twice: not sent back, judged at the next pass
+        if item and same(item, snap):
+            if not item.get("infra"):       # one note while it waits, however many passes that takes
+                why = res["infra"].get("infra")
+                text = (f"{item_id}: the check `{res['infra'].get('name')}` could not be run ({why}"
+                        + (f", on {res['infra']['executor']}" if res["infra"].get("executor") else "")
+                        + ") twice in a row. The change is not sent back: it stays in checking and is tried again "
+                        "at each landing pass. See `ham compute status`.")
+                messages.append(ws, "to-maintainers", "hub", "check-infra", text, now)
+                messages.append(ws, item_id, "hub", "check-infra", text, now)
+            item["infra"] = item.get("infra", 0) + 1
+        return True
     # A change that landed is completed whatever became of its task meanwhile: ham/main has it. One whose lines
     # were all on ham/main already landed nothing, and a task canceled meanwhile stays canceled.
     landed = res.get("state") == "completed" and res.get("landed") and not res.get("already")
@@ -2476,6 +2571,7 @@ def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
                      **({"queued": res["check"]["queued"]} if "queued" in res["check"] else {}),
                      **({"batch": res["batch"]} if res.get("batch") else {}))
     item.update({k: res[k] for k in ("state", "cand", "main_at", "why", "landed") if k in res})
+    item.pop("infra", None)                             # a verdict: a later infra wait is noted afresh
     if res.get("check"):                                # the file has the whole result; the state keeps the gist
         item["check"] = {k: res["check"].get(k) for k in ("ok", "name", "unchecked", "exit")}
     if res["state"] == "open":
@@ -2627,10 +2723,15 @@ def batch(hub, jobs) -> dict | None:
             merged.append((item_id, item, d, cand))
         return tip, merged
 
-    def run(tip, names, known=None):    # every check the tree must pass, each run once
+    def run(tip, names, known=None, tasks=()):    # every check the tree must pass, each run once
         if known and set(names) <= set(known):
             return {n: known[n] for n in names}
-        return {n: hub.check_runner(hub, n, tip) for n in sorted(names)}
+        return {n: checked(hub, n, tip, tasks) for n in sorted(names)}
+
+    def hold(merged, results):          # a check's machinery failed twice: they wait, none is blamed
+        bad = next(r for r in results.values() if r.get("infra"))
+        for i, *_ in merged:
+            out[i] = {"state": "checking", "infra": bad}
 
     def settle(group, base, known=None, also=frozenset(), chained=None):
         """What of `group` passes on top of `base`: (the new tip, [(item, d, cand, results)]). `also` are the
@@ -2640,9 +2741,14 @@ def batch(hub, jobs) -> dict | None:
         if not merged:
             return base, []
         names = {n for i, *_ in merged for n in need[i]} | set(also)
-        results = run(tip, names, known)
+        results = run(tip, names, known, [i for i, *_ in merged])
         if all(r.get("ok") for r in results.values()):
+            # a tree that passed is a base the next change of this batch may be compared against without a run
+            _BASE.update({(str(root), n, tip): {"ok": True, "known": True} for n in results})
             return tip, [(i, d, c, results) for i, _, d, c in merged]
+        if any(r.get("infra") for r in results.values()):
+            hold(merged, results)
+            return base, []
         if len(merged) == 1:
             item_id, item, d, cand = merged[0]
             # Its own check first; else the first check of the changes below it that it breaks.
@@ -2651,7 +2757,7 @@ def batch(hub, jobs) -> dict | None:
             if check.get("ok") is None:
                 return base, []         # nothing ran: judged on its own
             git(root, "update-ref", f"refs/heads/ham/try/{item_id}.{item['attempt']}", cand)
-            out[item_id] = {"state": "open", "check": check, "why": failed_check(d, check)}
+            out[item_id] = {"state": "open", "check": check, "why": blamed(hub, d, check, base, item_id)}
             return base, []
         group = [(i, item) for i, item, _, _ in merged]
         half = len(group) // 2
@@ -2665,7 +2771,10 @@ def batch(hub, jobs) -> dict | None:
     tip, merged = chain(jobs, main)
     if len(merged) < 2:
         return out or None             # one left: the ordinary path judges it
-    first = run(tip, {n for i, *_ in merged for n in need[i]})
+    first = run(tip, {n for i, *_ in merged for n in need[i]}, tasks=[i for i, *_ in merged])
+    if any(r.get("infra") for r in first.values()):
+        hold(merged, first)
+        return out
     if any(r.get("ok") is None for r in first.values()):
         return None                     # nothing ran: one at a time
     tip, good = settle([(i, item) for i, item, _, _ in merged], main, first, chained=(tip, merged))
@@ -2689,12 +2798,13 @@ def work(hub, now) -> bool:
     happened to it."""
     ws, changed = hub.ws, False
     size = max(1, int(ws.cfg["board"].get("batch", 8)))
-    last, still = None, 0
+    last, still, held = None, 0, set()      # held: a check's machinery failed on it; the next call tries again
+    _BASE_RUN.clear()                       # a new landing pass: each check may be run on a base once
     for _ in range(64):
         with ws.lock():
             st = load(ws)
             waiting = [] if st.get("blocked") else [(i, dict(x)) for i, x in sorted(st["items"].items())
-                                                    if x["state"] in ("checking", "integrating")]
+                                                    if x["state"] in ("checking", "integrating") and i not in held]
         if not waiting:
             break
         # Where every waiting change stood, and ham/main: twice the same after a pass, nothing is moving (a landing
@@ -2717,6 +2827,8 @@ def work(hub, now) -> bool:
         with ws.lock():
             st = load(ws)
             for item_id, res in results.items():
+                if res.get("infra"):
+                    held.add(item_id)
                 if not record(hub, ws, st, item_id, st["items"].get(item_id), snaps[item_id], res, now):
                     save(ws, st)
                     return True

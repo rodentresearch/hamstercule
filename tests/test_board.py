@@ -1120,6 +1120,76 @@ class Repairs(unittest.TestCase):
         files = sh(ws.root, "ls-tree", "--name-only", board.MAIN).split()
         self.assertEqual([f in files for f in ("A.md", "B.md", "BROKEN", "D.md")], [True, True, False, True])
 
+    def scripted(self, *files):
+        """One change waiting in checking, and a hub whose check fails where BROKEN is, with an exit code, unless
+        a scripted result is next in `hub.said`."""
+        base, (sub,) = self.changes(*files)
+        with self.ws.lock():
+            st = board.load(self.ws)
+            a = board.post(self.ws, st, "change", "x", "do", "tests", (), "human", True, 0)
+            st["items"][a].update(state="checking", attempt=1, sub=sub, base=base, by="alice")
+            board.save(self.ws, st)
+        hub = Hub(self.ws)
+        hub.said = []
+
+        def runner(h, name, commit):
+            hub.runs.append(commit)
+            ok = "BROKEN" not in sh(self.ws.root, "ls-tree", "--name-only", commit).split()
+            return {"name": name, "cmd": "python3 check.py", "commit": commit, "ok": ok, "exit": 0 if ok else 1,
+                    "tail": "" if ok else "FAILED test_x", **(hub.said.pop(0) if hub.said else {})}
+        hub.check_runner = runner
+        return a, hub
+
+    LOST = {"ok": False, "exit": None, "executor": "pve1-gpu", "tail": "FF..\npve1-gpu no longer runs it (the "
+            "executor restarted?)", "error": "pve1-gpu no longer runs it (the executor restarted?)"}
+
+    def test_a_check_whose_machinery_failed_is_rerun_and_twice_waits_in_checking(self):
+        ws = self.ws
+        self.assertEqual(board.infra(self.LOST), "no longer runs it")
+        self.assertEqual(board.infra({"ok": False, "exit": None, "tail": "....\nit ran past its time"}),
+                         "it ran past its time")
+        self.assertEqual(board.infra({"ok": False, "exit": None, "tail": "not run on the cluster: refused"}),
+                         "not run on the cluster")
+        self.assertEqual(board.infra({"ok": False, "exit": 1, "tail": "it ran past its time"}), "")
+        self.assertEqual(board.infra({"ok": False, "exit": None, "timed_out": 600, "tail": "...."}), "")
+        a, hub = self.scripted(("NOTES.md", "notes\n"))
+        hub.said = [self.LOST]                          # lost once, then the rerun passes: it lands
+        board.work(hub, 100)
+        self.assertEqual(board.load(ws)["items"][a]["state"], "completed")
+        self.assertEqual(len(hub.runs), 2)
+        b, hub = self.scripted(("MORE.md", "more\n"))
+        hub.said = [self.LOST] * 4                      # lost twice in a pass, twice more in the next: it waits
+        board.work(hub, 200)
+        board.work(hub, 300)
+        item = board.load(ws)["items"][b]
+        self.assertEqual((item["state"], item["attempt"], item.get("why") or []), ("checking", 1, []))
+        self.assertEqual((len(hub.runs), item["infra"]), (4, 2))
+        notes = [m for m in messages.read(ws, "to-maintainers") if m["kind"] == "check-infra"]
+        self.assertEqual(len(notes), 1)                 # one note while it waits
+        self.assertEqual(len([e for e in ws.read_jsonl(ws.p("events.jsonl")) if e["event"] == "check_infra"]), 5)
+        board.work(hub, 400)                            # the cluster is back
+        item = board.load(ws)["items"][b]
+        self.assertEqual((item["state"], "infra" in item), ("completed", False))
+
+    def test_a_real_failure_goes_back_as_today_and_one_the_base_shares_says_so(self):
+        ws = self.ws
+        a, hub = self.scripted(("BROKEN", "x\n"))
+        board.work(hub, 100)
+        item = board.load(ws)["items"][a]
+        self.assertEqual(item["state"], "open")
+        self.assertEqual(item["why"], board.failed_check({"check": "tests"},
+                                                         {"name": "tests", "exit": 1, "tail": "FAILED test_x"}))
+        self.assertEqual(len(hub.runs), 2)              # the change, then its base once
+        broken = hub.runs[0]
+        b, hub = self.scripted(("OTHER.md", "y\n"))
+        sh(ws.root, "update-ref", board.MAIN, broken)    # the branch itself fails the check now
+        board.work(hub, 200)
+        item = board.load(ws)["items"][b]
+        self.assertEqual(item["state"], "open")
+        self.assertIn("fails the same way on the integration branch without this change", item["why"][1])
+        self.assertTrue(item["why"][0].startswith("the check `tests` failed on your change merged"))
+        self.assertIn(b, [m["text"] for m in messages.read(ws, "to-maintainers") if m["kind"] == "check-base"][0])
+
     def test_a_task_canceled_while_it_is_checked_stays_off_the_branch(self):
         ws = self.ws
         base, subs = self.changes(("calc.py", CALC + MUL), ("NOTES.md", "notes\n"))
