@@ -1,0 +1,5 @@
+J8d3d2e4a663b on pve1-cpu: python3 tests/run.py -j 16 test_node test_stream test_team test_hub
+.......................................................................................F
+89 tests in 35s on 16 workers; slowest: test_one_command_serves_a_run_and_works_it_with_lo 35s, test_an_existing_project_is_adopted_and_its_first_ 33s, test_any_agent_program_that_takes_a_prompt_can_wor 31s, test_from_the_password_to_a_finished_run 26s, test_joining_with_an_address_and_a_password_and_wo 23s
+==== FAILED unittest.loader._FailedTest.test_hub
+AttributeError: type object '_FailedTest' has no attribute 'test_hub'   (no such module: my mistake in the command)
