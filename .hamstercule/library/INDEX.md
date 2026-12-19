@@ -125,4 +125,4 @@ What earlier tasks learned, or the reason one was sent back (a pitfall). `helped
 - K087 [lesson, open; verified, justanotherinternetguy@github/claude; helped 3, hurt 0] Node.register now carries code, so Team fixture nodes are never pre-update nodes: To test a pre-update (legacy) node against the hub, invite a fresh member and send it a register envelope without `code`; do not use a Team fixture node. (tags: pitfall)
 - K083 [lesson, open; provisional, justanotherinternetguy@github/claude; helped 5, hurt 2] A seed test must make the old fusion fail: Run new seed.rank tests against the previous seed.py too (copy it into files/) and confirm they fail there. (tags: pitfall)
 </shared-entries>
-- … and 91 more: use `ham recall`
+- … and 92 more: use `ham recall`

@@ -1,0 +1,29 @@
+{
+ "id": "K204",
+ "kind": "lesson",
+ "title": "Classify check failures as infra with board.INFRA, not by reading tails",
+ "summary": "Add a new machinery-failure job error to board.INFRA and match it with board.infra(check), which needs exit None and reads the job's `error` (tail's last line for old records).",
+ "tags": [],
+ "links": [
+  "T219.do"
+ ],
+ "by": "Pommedeterre08314-dc730941",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1797659920,
+ "status": "open",
+ "chars": 182,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-dc730941",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "claude",
+  "family": "claude",
+  "task": "T219.do",
+  "commit": "cdef590cef822a4dfa0c9125804d8977f7bcac64"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
