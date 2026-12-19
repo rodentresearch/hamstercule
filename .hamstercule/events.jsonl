@@ -5318,3 +5318,5 @@
 {"t": 1797660259, "event": "compute_done", "job": "J7a592b64d015", "executor": "pve1-gpu", "exit": 0}
 {"t": 1797661089, "event": "lease_expired", "task": "T221.do", "node": "Pommedeterre08314-dc730941", "lapsed": true}
 {"t": 1797661089, "event": "lease_expired", "task": "T223.do", "node": "Pommedeterre08314-dc730941", "lapsed": true}
+{"t": 1797693648, "event": "leased", "task": "T221.do", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797693648, "event": "leased", "task": "T223.do", "node": "Pommedeterre08314-dc730941"}
