@@ -1,0 +1,15 @@
+{
+ "id": "T222.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T222/report.md"
+ },
+ "ctx": {
+  "item": "T222",
+  "part": "do",
+  "kind": "do",
+  "title": "The hub plants canary tasks and flawed drafts, and ham metrics shows cheat rate per agent and catch rate per verifier",
+  "difficulty": "hard"
+ }
+}
