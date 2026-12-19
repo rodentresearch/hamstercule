@@ -813,10 +813,11 @@ class Keep:
     """An executor keeps to the commit its hub runs: it takes no new job while it runs another, and once its
     last job has ended fetches the hub's, tries it and restarts onto it."""
 
-    def __init__(self, workdir, d=HERE, out=print, proj=None):
+    def __init__(self, workdir, d=HERE, out=print, proj=None, follow_clone=False):
         self.path, self.d, self.out = Path(workdir) / MARK, Path(d), out
-        self.proj = proj                    # the joined project's clone (a worker node): never moved
-        self._commit, self.said = None, ""
+        self.proj = proj                    # the joined project's clone (a worker node): not moved unless...
+        self.follow_clone = follow_clone    # ...its person opted in (`"follow_clone": true` in node.json)
+        self._commit, self.said, self.want = None, "", None
 
     @property
     def commit(self):
@@ -824,18 +825,41 @@ class Keep:
             self._commit = head(self.d) or ""
         return self._commit
 
-    def why_unmovable(self, status=None) -> str:
-        """Why this process's code cannot be moved, or ''. `status`: what _dirty_status(self.d) gave."""
+    def is_proj(self) -> bool:
+        return self.proj is not None and self.d.resolve() == Path(self.proj).resolve()
+
+    def why_unmovable(self, status=None, want=None) -> str:
+        """Why this process's code cannot be moved, or ''. `status`: what _dirty_status(self.d) gave; `want`: the
+        hub's commit, when known (the joined clone must not have a commit that one does not)."""
         why = unmovable(self.d, status)
-        if not why and self.proj is not None and self.d.resolve() == Path(self.proj).resolve():
-            why = f"{self.d} is the joined project clone itself"
+        if not why and self.is_proj():
+            why = self.why_clone_stays(want)
         return why
+
+    def why_clone_stays(self, want=None) -> str:
+        """Why the joined project clone itself is not moved, or '': it moves only with `follow_clone`, on ham/main,
+        and to a commit that follows its own (fast-forward only: a local commit is never dropped). A `want` this
+        clone does not have yet is checked once fetched (`take`)."""
+        if not self.follow_clone:
+            return f"{self.d} is the joined project clone itself"
+        rc, branch, _ = git_rc(self.d, "symbolic-ref", "-q", "HEAD")
+        if rc or branch != MAIN:
+            on = branch.removeprefix("refs/heads/") if not rc and branch else "a detached HEAD"
+            return f"{self.d}, the joined project clone (follow_clone), has {on} checked out, not ham/main"
+        if want and self.commit and rev(self.d, want) and not follows(self.d, self.commit, want):
+            return self.off_line(want)
+        return ""
+
+    def off_line(self, want) -> str:
+        return (f"{self.d}, the joined project clone (follow_clone), has commits the hub's {want[:10]} does not "
+                f"({self.commit[:10]} is not in it): it is not moved. Bring them onto ham/main through the board, "
+                "or reset that clone to ham/main")
 
     def report(self) -> dict:
         failed = read(self.path).get("failed") or {}
         status = _dirty_status(self.d)              # one git status gives both what follows
         return {"commit": self.commit or None, "failed": failed if shown(failed, self.commit) else None,
-                "unmovable": self.why_unmovable(status) or None, "dirty": bool(status[0])}
+                "unmovable": self.why_unmovable(status, self.want) or None, "dirty": bool(status[0])}
 
     def wants(self, want) -> bool:
         """Should this executor move to the commit `want` its hub runs?"""
@@ -849,7 +873,8 @@ class Keep:
             fail(self.path, want, why)
             self.out(f"not moving to {want[:10]}: {why}")
             return False
-        why = self.why_unmovable()
+        self.want = want
+        why = self.why_unmovable(want=want)
         if why and why != self.said:
             self.out(f"the hub runs {want[:10]}, and this executor's code cannot follow: {why}")
         self.said = why
@@ -858,8 +883,10 @@ class Keep:
     def take(self, want, fetch, restart=None) -> str:
         """Fetch `want` (fetch() gives the hub's bundle), try it and restart onto it. Returns only when it did
         not, with why. `restart`: as for `switch`."""
-        if self.proj is not None and self.d.resolve() == Path(self.proj).resolve():
-            return f"{self.d} is the joined project clone itself"
+        if self.is_proj():
+            why = self.why_clone_stays()
+            if why:
+                return why
         fd, name = tempfile.mkstemp(suffix=".bundle", prefix="ham-code-")
         try:
             with os.fdopen(fd, "wb") as f:
@@ -876,7 +903,10 @@ class Keep:
         # Anything else that goes wrong is remembered, so that this executor goes back to work at once (it takes
         # no job while it waits to move); the next commit that lands is tried afresh.
         why = f"could not fetch the hub's code: {err[-300:]}" if rc else "" if follows(self.d, self.commit, want) \
+            else self.off_line(want) if self.is_proj() \
             else f"{want[:10]} does not follow {self.commit[:10]}, the commit {self.d} has: it is not moved"
+        if not why and self.is_proj():          # the clone's branch or files may have changed since `wants`
+            why = self.why_unmovable(want=want)
         if not why:
             trial_why = trial(self.d, want)
             if trial_why:

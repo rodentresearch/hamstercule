@@ -729,6 +729,53 @@ class NodeFollowsTheHub(unittest.TestCase):
                 self.assertNotIn("/v1/code", self.hub.gets)
                 self.assertEqual(self.head(), self.c1)
 
+    def test_with_follow_clone_a_clean_joined_clone_on_ham_main_moves_and_any_other_stays_and_says_why(self):
+        import threading
+        why = {"clean": None, "dirty": "uncommitted changes", "branch": "has feature checked out, not ham/main",
+               "local": "has commits the hub's"}
+        for case, said in why.items():
+            with self.subTest(case):
+                self.hub.got.clear()
+                self.code = self.d / f"code-{case}"                    # the joined clone, which the node runs
+                sh(self.d, "clone", "-q", str(self.hubcode), str(self.code), "-b", "ham/main")
+                sh(self.code, "reset", "-q", "--hard", self.c1)
+                if case == "dirty":
+                    (self.code / "hamstercule" / "hub.py").write_text("X = 9\n")
+                elif case == "branch":
+                    sh(self.code, "checkout", "-q", "-b", "feature")
+                elif case == "local":
+                    (self.code / "mine.txt").write_text("a local commit\n")
+                    sh(self.code, "add", "-A")
+                    sh(self.code, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "mine")
+                start, lines = self.head(), []
+                n = self.nodemod.Node(self.proj)
+                n.keep = selfupdate.Keep(n.host / case, self.code, out=lines.append, proj=self.code,
+                                         follow_clone=True)
+                n.RETRY = 0.05
+                pool = self.pool(1)
+                if case == "clean":
+                    with patch.object(selfupdate, "exec_again", side_effect=SystemExit("exec")):
+                        with self.assertRaises(SystemExit):
+                            n.serve(parallel=1, out=QUIET, stop=threading.Event(), pool=pool, idle=5)
+                    self.assertEqual(self.head(), self.c2)              # fast-forwarded, then restarted
+                    m = selfupdate.read(n.keep.path)
+                    self.assertEqual((m["phase"], m["from"], m["to"]), ("switching", self.c1, self.c2))
+                    self.assertEqual(sh(self.code, "symbolic-ref", "HEAD"), "refs/heads/ham/main")
+                    continue
+                n.serve(parallel=1, out=QUIET, pool=pool, idle=1)        # stops after a second with nothing
+                self.assertEqual(self.head(), start)
+                self.assertIn(said, self.hub.sent("want")[-1]["code"]["unmovable"])
+                self.assertTrue(any(said in x for x in lines), lines)
+                self.assertFalse(pool.draining or n.draining)
+
+        # without the opt-in, the clean joined clone on ham/main stays as before
+        self.code = self.d / "code-clean"
+        sh(self.code, "reset", "-q", "--hard", self.c1)
+        keep = selfupdate.Keep(self.d / "w", self.code, out=QUIET, proj=self.code)
+        self.assertFalse(keep.wants(self.c2))
+        self.assertIn("is the joined project clone itself", keep.take(self.c2, self.nodemod.Node(self.proj).get_code))
+        self.assertEqual(self.head(), self.c1)
+
     def test_a_stop_while_starting_does_not_go_back(self):
         import _thread
         import threading

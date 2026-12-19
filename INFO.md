@@ -414,6 +414,15 @@ Members' agents take board tasks in one of three ways:
   `--dangerously-bypass-approvals-and-sandbox`, Antigravity `--dangerously-skip-permissions`, ...), and, by
   default, inside a bubblewrap sandbox (see [The agents' sandbox](#the-agents-sandbox)) that is the limit of what
   it can do. Each agent's own report (turns, tokens or cost, refused calls) is kept in `.ham-node/logs/`.
+  On a run whose project is Hamstercule itself, the node's own code follows the hub's: once no task of it is
+  running it fetches the hub's commit, tries it in a copy, fast-forwards its code clone, restarts, and goes back if
+  the new code fails its first cycle (`--no-self-update` or `HAM_SELF_UPDATE=0` turns this off). A node run from
+  the joined clone itself is never moved by default (it is a member's own checkout), so it falls behind each time
+  work lands; `"follow_clone": true` in `.ham-node/node.json` (written by a person; no agent can write node.json),
+  or `ham agent --follow-clone` for one process, lets it follow too, but only while the clone has no uncommitted
+  change to a tracked file, has `ham/main` checked out and the hub's commit follows its HEAD (fast-forward only:
+  no local commit is ever dropped). Otherwise it stays and its log says which, in its "cannot follow: ..." line.
+  Task worktrees in `.ham-node/wt/` are git worktrees of their own and are not touched.
 - **An agent session**: the `work` skill, which has each task done by a fresh agent (a subagent where the
   program has them: Claude Code, Codex, Cursor, Kimi, Droid, ...; otherwise one task at a time in a fresh context)
   and reacts to `ham watch` as things happen.

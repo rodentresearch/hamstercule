@@ -2223,8 +2223,11 @@ def _agent_nodes(args, roots, mark, off, emit):
     keep = None
     if mark is not None:
         here = selfupdate.HERE.resolve()
-        proj = next((n.proj for n in nodes if n.proj.resolve() == here), nodes[0].proj)
-        keep = selfupdate.Keep(mark.parent, selfupdate.HERE, out=emit, proj=proj)
+        own = next((n for n in nodes if n.proj.resolve() == here), nodes[0])
+        # The joined clone itself moves only when its person opted in: `"follow_clone": true` in node.json (which
+        # no agent can write) or --follow-clone now; even then only clean, on ham/main and fast-forward (Keep).
+        follow = own.cfg.get("follow_clone") is True or bool(getattr(args, "follow_clone", False))
+        keep = selfupdate.Keep(mark.parent, selfupdate.HERE, out=emit, proj=own.proj, follow_clone=follow)
     if keep is not None:                # a code move does not idle the free slots behind one long task
         pool.handoff = nodemod.Handoff(mark.parent / "handoff")
         if not os.environ.get(nodemod.Handoff.TOP):
@@ -2866,6 +2869,10 @@ def main(argv=None) -> int:
     p.add_argument("--no-self-update", action="store_true",
                    help="keep this process's code as it is, even when the hub runs a newer commit "
                         "(also HAM_SELF_UPDATE=0)")
+    p.add_argument("--follow-clone", action="store_true",
+                   help="let the code follow the hub's even when this process runs from the joined clone itself: "
+                        "fast-forward it to the hub's commit when idle, only while it is clean and on ham/main "
+                        "(`\"follow_clone\": true` in .ham-node/node.json keeps this for the clone)")
     harness_flags(p)
     sandbox_flags(p)
     p = add("notes", cmd_notes, "notes left on the board task(s) this node holds since they were last read")
