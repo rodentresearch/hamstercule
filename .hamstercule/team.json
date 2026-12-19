@@ -164,7 +164,8 @@
    },
    "load": 1.52,
    "quick_releases": [],
-   "release_backoffs": 0
+   "release_backoffs": 0,
+   "quit_releases": 0
   },
   "CrippledJevil-fe6bf337": {
    "roles": [

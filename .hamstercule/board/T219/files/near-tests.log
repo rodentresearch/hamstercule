@@ -1,0 +1,19 @@
+J1e931d47492f: queued, next to start
+J1e931d47492f: placed on pve1-gpu
+J1e931d47492f: running on pve1-gpu
+..................................................  T001.do ok (1s)
+  T001.do ok (1s)
+......................................................../usr/lib/python3.13/subprocess.py:1140: ResourceWarning: subprocess 1316117 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./usr/lib/python3.13/subprocess.py:1140: ResourceWarning: subprocess 1316140 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./usr/lib/python3.13/subprocess.py:1140: ResourceWarning: subprocess 1316141 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.............................
+----------------------------------------------------------------------
+Ran 137 tests in 137.546s
+
+OK
