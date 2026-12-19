@@ -5160,3 +5160,4 @@
 {"t": 1797640647, "event": "checked", "task": "T217", "name": "tests", "ok": true, "seconds": 311, "queued": 5}
 {"t": 1797640647, "event": "task_completed", "task": "T217", "by": "Pommedeterre08314-dc730941", "commit": "a0f0020176b99278f09e16406495dcdb5bcbeef5"}
 {"t": 1797640647, "event": "seed_scored", "task": "T217", "files": ["tests/test_node_update.py", "hamstercule/selfupdate.py", "hamstercule/cli.py", "INFO.md", "hamstercule/node.py"], "changed": ["INFO.md", "hamstercule/cli.py", "hamstercule/selfupdate.py", "tests/test_node_update.py"], "recall5": 1.0, "hit": true, "off": true}
+{"t": 1797640680, "event": "node_stale", "node": "Pommedeterre08314-dc730941", "commit": "c159970217068a93f1fbca5b81900a1a5e21bd22", "offer": "a0f0020176b99278f09e16406495dcdb5bcbeef5", "why": "running c159970217, hub runs a0f0020176"}
