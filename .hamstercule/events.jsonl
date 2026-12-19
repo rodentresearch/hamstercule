@@ -5135,3 +5135,4 @@
 {"t": 1797639874, "event": "checked", "task": "T214", "name": "tests", "ok": true, "seconds": 312, "queued": 10}
 {"t": 1797639874, "event": "task_completed", "task": "T214", "by": "Pommedeterre08314-dc730941", "commit": "bb5045635152a8ab7fd05934d4762975bdda6773"}
 {"t": 1797639874, "event": "seed_scored", "task": "T214", "files": ["hamstercule/node.py", "hamstercule/drive.py", "hamstercule/metrics.py", "hamstercule/board.py", "hamstercule/stream.py"], "changed": ["hamstercule/drive.py", "hamstercule/hub.py", "hamstercule/metrics.py", "hamstercule/node.py"], "recall5": 0.75, "hit": true, "off": false}
+{"t": 1797639888, "event": "node_stale", "node": "Pommedeterre08314-dc730941", "commit": "c159970217068a93f1fbca5b81900a1a5e21bd22", "offer": "bb5045635152a8ab7fd05934d4762975bdda6773", "why": "running c159970217, hub runs bb50456351"}
