@@ -1,0 +1,23 @@
+{
+ "id": "T219",
+ "title": "A check that fails because its executor or the cluster failed is rerun, not blamed on the change",
+ "body": "Goal: a board change is never sent back because the check's machinery failed (an executor restarted, a job ran past its time with almost nothing run, the cluster was unreachable); only a check that fails because of the change sends it back.\n\nEvidence (hub events.jsonl on ham/state): of 18 board changes sent back for a failed `tests` check, about 7 failed for reasons outside the change, for example T174 and T179 \"(exit None): it ran past its time\" with a few dots of output, T175 \"(exit None) ... pve1-gpu no longer runs it (the executor restarted?)\", T021 and T034 on a test matching git's push error text. Each was redone by a fresh agent. Studies of CI (Aidasso et al., arXiv 2509.14347 and 2501.04976) find intermittent infrastructure failures are a large share of CI failures and recommend triage that reruns and compares against the base before blaming the change.\n\nWhere: hamstercule/board.py. `run_remote` (~line 2047) returns `{\"ok\": False, \"exit\": None, ...}` when the job never ran or was lost; compute.py sets job errors \"it ran past its time\" (~line 901) and \"<executor> no longer runs it (the executor restarted?)\" (~line 743). `settle` (~line 2510) turns a single failing change into `out[item_id] = {\"state\": \"open\", ..., \"why\": failed_check(d, check)}`; it already treats `ok is None` as \"nothing ran\".\n\nChange:\n1. Classify a failed check result as `infra` when exit is None and the job error is a lost executor, a timeout, or the cluster being unreachable (a small, tested function; keep the list of signatures in one place).\n2. For an `infra` failure, rerun that check once on the same tree before judging. If the rerun passes, the change goes on as passing. If it fails again as `infra`, the change is not sent back: it waits (stays in checking) and is retried at the next landing pass, and the run's maintainers get one note; record `check_infra` events so `ham metrics` can count them.\n3. When a change fails a check with an exit code, run the same check on the base (`ham/main` without the change) when it is not already known whether the base passes it; if the base fails the same way, say so in the send-back reason and on the maintainers' thread instead of blaming the change alone. Keep this bounded: at most one base run per check per landing pass.\n\nMust not change: a real failure (exit code non-zero with the change, passing on the base) sends the change back exactly as today, with the same reason text; batching and the half-splitting in `settle`.\n\nTests beside the existing check tests (tests/test_board.py or tests/test_board_more.py): an executor-lost result is rerun once and a pass lands the change; two infra failures leave the change in checking, not sent back; a genuine failing test still sends the change back with today's reason.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797641705,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/board.py",
+  "hamstercule/compute.py",
+  "tests/test_board.py",
+  "tests/test_board_more.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "An executor-lost or timed-out check with no exit code is rerun once, and a pass lands the change",
+  "Two infrastructure failures in a row leave the change in checking, not sent back",
+  "A real failing test still sends the change back with today's reason"
+ ]
+}

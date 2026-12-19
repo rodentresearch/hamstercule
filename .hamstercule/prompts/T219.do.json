@@ -1,0 +1,15 @@
+{
+ "id": "T219.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T219/report.md"
+ },
+ "ctx": {
+  "item": "T219",
+  "part": "do",
+  "kind": "do",
+  "title": "A check that fails because its executor or the cluster failed is rerun, not blamed on the change",
+  "difficulty": "medium"
+ }
+}
