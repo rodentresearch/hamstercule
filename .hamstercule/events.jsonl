@@ -5156,3 +5156,7 @@
 {"t": 1797640329, "event": "context_scored", "task": "T217.do", "attempt": 1, "arms": {"seed": false, "map": true, "skill": true, "context": false, "refocus": false}, "handed": 0, "used": 0, "chars": 0, "used_chars": 0, "off_task": 0.0857, "longest_off": 2}
 {"t": 1797640329, "event": "submitted", "task": "T217.do", "node": "Pommedeterre08314-dc730941", "sha": "7d992e927981949e439e315929ad64f64ed40846"}
 {"t": 1797640330, "event": "compute_job", "job": "J4ec29e0bc521", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1797640646, "event": "compute_done", "job": "J4ec29e0bc521", "executor": "pve1-gpu", "exit": 0}
+{"t": 1797640647, "event": "checked", "task": "T217", "name": "tests", "ok": true, "seconds": 311, "queued": 5}
+{"t": 1797640647, "event": "task_completed", "task": "T217", "by": "Pommedeterre08314-dc730941", "commit": "a0f0020176b99278f09e16406495dcdb5bcbeef5"}
+{"t": 1797640647, "event": "seed_scored", "task": "T217", "files": ["tests/test_node_update.py", "hamstercule/selfupdate.py", "hamstercule/cli.py", "INFO.md", "hamstercule/node.py"], "changed": ["INFO.md", "hamstercule/cli.py", "hamstercule/selfupdate.py", "tests/test_node_update.py"], "recall5": 1.0, "hit": true, "off": true}
