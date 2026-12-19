@@ -5254,3 +5254,10 @@
 {"t": 1797659394, "event": "context_scored", "task": "T220.do", "attempt": 1, "arms": {"seed": true, "map": true, "skill": false, "context": false, "refocus": false}, "handed": 0, "used": 0, "chars": 0, "used_chars": 0, "off_task": 0.1633, "longest_off": 3}
 {"t": 1797659394, "event": "submitted", "task": "T220.do", "node": "Pommedeterre08314-dc730941", "sha": "39c28663830684eda548c53ceb6c123f63273073"}
 {"t": 1797659394, "event": "task_outside_scope", "task": "T220", "files": ["hamstercule/ws.py"]}
+{"t": 1797659418, "event": "compute_done", "job": "J267c3444dbfd", "executor": "pve1-gpu", "exit": 0}
+{"t": 1797659419, "event": "checked", "task": "T218", "name": "tests", "ok": true, "seconds": 61, "queued": 302}
+{"t": 1797659419, "event": "task_completed", "task": "T218", "by": "Pommedeterre08314-dc730941", "commit": "e5847facb3ee03e6811a31c4e7402c38f33f5a1f"}
+{"t": 1797659419, "event": "seed_scored", "task": "T218", "files": ["hamstercule/hub.py", "hamstercule/node.py", "tests/test_node.py", "tests/test_stream.py", "hamstercule/stream.py"], "changed": ["hamstercule/hub.py", "hamstercule/node.py", "tests/test_node.py"], "recall5": 1.0, "hit": true, "off": false}
+{"t": 1797659419, "event": "lesson", "id": "K201", "what": "lesson", "title": "fake_agent runs look like quit-at-once", "summary": "Count a run as 'quit at once' for pauses only when it was not handed in; tests/fake_agent.py hands in real work in under 10 s with 0 tool calls.", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797659419, "event": "compute_job", "job": "J862af5b4953a", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1797659419, "event": "leased", "task": "T221.do", "node": "Pommedeterre08314-dc730941"}

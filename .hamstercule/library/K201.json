@@ -1,0 +1,31 @@
+{
+ "id": "K201",
+ "kind": "lesson",
+ "title": "fake_agent runs look like quit-at-once",
+ "summary": "Count a run as 'quit at once' for pauses only when it was not handed in; tests/fake_agent.py hands in real work in under 10 s with 0 tool calls.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T218.do"
+ ],
+ "by": "Pommedeterre08314-dc730941",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1797659055,
+ "status": "open",
+ "chars": 216,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-dc730941",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "claude",
+  "family": "claude",
+  "task": "T218.do",
+  "commit": "e5847facb3ee03e6811a31c4e7402c38f33f5a1f"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
