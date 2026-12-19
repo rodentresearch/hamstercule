@@ -252,6 +252,7 @@ LOGIN_TRIES, LOGIN_WINDOW = 20, 600     # wrong logins one caller may make in te
 BLOCKED_WAIT = 1800                     # seconds a node whose agent could run no command waits to take that task again
 GIVE_BACKS = 3                          # unexplained give-backs of a task in a row by one node: then each counts
 QUICK_RELEASES = 5                      # distinct tasks returned in under ten seconds: pause the node
+QUIT_RELEASES = 3                       # give-backs in a row whose agent quit at once (T218): pause the node
 CODE_SHA = re.compile(r"[0-9a-f]{40}")      # a node's reported commit (`code.commit` on register/want/beat/ping)
 CODE_FLUSH = 60                         # seconds: local/node_code.json is rewritten for a record's time no oftener
 CODE_ONLINE = 600                       # a node heard from this recently is online (httpd.ONLINE_MINUTES)
@@ -1153,7 +1154,7 @@ class Hub:
         family = lambda n: (members.get(n) or {}).get("family")
         gate = self.code_gate(node, body, now)          # old code: it keeps what it holds, and takes nothing new
         if members[node].get("release_until", 0) > now:
-            gate = f"this node is paused after quick bare releases until {members[node]['release_until']}"
+            gate = f"this node is paused after quick or quit-at-once give-backs until {members[node]['release_until']}"
         stale = lambda n: self.node_stale(n, around, now)[0]
         lagging = not gate and stale(node)
         for _, tid in sorted((r.get("opened", 0), t) for t, r in turn.tasks.items() if r["state"] == "open"):
@@ -1246,6 +1247,8 @@ class Hub:
         calls it needed), the release counts as a stalled lease does: toward `max_expiries`, and with the same wait
         before the task is handed out again.
         Quick bare give-backs never spend a task's failure budget. Five distinct tasks pause the node instead.
+        Nor does one flagged `quit` (the node's agent quit at once, T218): QUIT_RELEASES of those in a row, of one task
+        or several, pause the node, each pause twice the last (to 1800 s) until it hands something in.
         A slower give-back with no `why` is one the node did not explain: its agent ended without handing anything in,
         or it failed on the node. A node that does that `GIVE_BACKS` times in a row with one task is in a loop
         (take it, start an agent that quits at once, give it back, take it again): from then on each such give-back
@@ -1268,8 +1271,24 @@ class Hub:
         said = (why and not unexplained) or stuck or refused or blocked
         bare = 0
         member = turn.team["members"][node]
-        quick = not said and 0 <= now - rec.get("leased_at", -10) < 10
-        if quick:
+        # the node says its agent quit at once (T218): the node's fault, not the task's. It never counts toward
+        # the task; QUIT_RELEASES of them in a row (one task or several) pause the node, as quick releases do
+        quit = body.get("quit") is True and not (stuck or refused or blocked)
+        quick = not said and not quit and 0 <= now - rec.get("leased_at", -10) < 10
+        if quit:
+            member["quick_releases"] = []
+            member["quit_releases"] = member.get("quit_releases", 0) + 1
+            if member["quit_releases"] >= QUIT_RELEASES:
+                level = min(member.get("release_backoffs", 0) + 1, 6)
+                wait = min(60 * 2 ** (level - 1), 1800)
+                member.update(release_until=now + wait, release_backoffs=level, quit_releases=0)
+                note = (f"Node {node}'s agent quit at once (no tool calls) {QUIT_RELEASES} times in a row; paused "
+                        f"for {wait} seconds. Check its agent program (usage, login, CLI). "
+                        f"Last: {why or 'nothing said'}")
+                self.ws.event("node_backoff", node=node, until=now + wait, why=note)
+                for thread in (messages.to_owner(self.owner(turn.team, node)), "to-maintainers"):
+                    messages.append(self.ws, thread, "hub", "node-backoff", note, now)
+        elif quick:
             tasks = member.setdefault("quick_releases", [])
             if tid not in tasks:
                 tasks.append(tid)
@@ -1283,10 +1302,12 @@ class Hub:
                     messages.append(self.ws, thread, "hub", "node-backoff", note, now)
         else:
             member["quick_releases"] = []
+        if not quit:
+            member["quit_releases"] = 0
         if not said:
             given = rec.setdefault("given_back", {})
             bare = given[node] = given.get(node, 0) + 1
-        looping = bare >= GIVE_BACKS
+        looping = bare >= GIVE_BACKS and not quit
         if quick and looping:
             rec.setdefault("node_not_before", {})[node] = now + 60
         counted = stuck or refused or blocked or looping and not quick
@@ -1301,7 +1322,9 @@ class Hub:
         self.ws.event("lease_released", task=tid, node=node, **({"why": why} if why else {}),
                       **({"unexplained": True} if unexplained else {}),
                       **({"stuck": True} if stuck else {}), **({"refused": True} if refused else {}),
-                      **({"blocked": True} if blocked else {}), **({"given_back": bare} if looping else {}))
+                      **({"blocked": True} if blocked else {}), **({"given_back": bare} if looping else {}),
+                      **({"quit": True, **{k: body[k] for k in ("elapsed_ms", "calls")
+                                           if isinstance(body.get(k), int)}} if quit else {}))
         if stuck:                           # the next holder starts where this one went round in circles
             self.takeover(turn, tid, rec, beat, now, f"its agent was stopped for repeating itself: {why}", lease)
         elif why and "item" in rec:
@@ -1395,7 +1418,7 @@ class Hub:
             return {"ok": False, "error": "the submission was refused", "problems": errors[:20]}
         git(self.root, "update-ref", f"refs/ham/kept/{task_branch(self.ws, rec, tid, attempt)}", sha)
         self.unbeat(tid, rec.get("lease"))
-        turn.team["members"][node].update(quick_releases=[], release_backoffs=0)
+        turn.team["members"][node].update(quick_releases=[], quit_releases=0, release_backoffs=0)
         rec.update(state="submitted", node=node, sub=sha, until=0, expired_in_a_row=0, given_back={},
                    node_not_before={}, not_before_node=None)
         used = self.context_used(tid, attempt, rec, body, now)

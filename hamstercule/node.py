@@ -1272,18 +1272,23 @@ class Node:
             text = read_plain(path) if lease and (self.localized(task.id) or {}).get("lease") == lease else None
             write_plain(path, retried(text, errors) if text is not None else self.prompt(ws, st, task, rec, errors))
 
-    def release(self, tid, why=None, stuck=False, refused=False, blocked=False, used=None, unexplained=False):
+    def release(self, tid, why=None, stuck=False, refused=False, blocked=False, used=None, unexplained=False,
+                quit=None):
         """Hand a task back. `why` goes on the event log and the task's thread; `stuck` says its agent was stopped
         for repeating itself, `refused` that its agent was refused calls it needed, `blocked` that it could run no
         command: the hub counts each as it counts a stalled lease, and a blocked one goes to another node.
         `unexplained`: the `why` only describes a give-back the node cannot account for (its agent's output was not
-        valid, or the task failed on this node), and the hub counts it as one with no `why` (T213)."""
+        valid, or the task failed on this node), and the hub counts it as one with no `why` (T213). `quit`: the
+        measure of a run whose agent quit at once (quit_at_once): the hub counts it against this node, not the task
+        (T218)."""
         lease = self.cfg["leases"].get(tid)
         if lease:
             self.send("release", {"task": tid, "lease": lease["lease"], **({"why": why} if why else {}),
                                   **({"unexplained": True} if unexplained and why else {}),
                                   **({"stuck": True} if stuck else {}), **({"refused": True} if refused else {}),
-                                  **({"blocked": True} if blocked else {}), **(used or {})})
+                                  **({"blocked": True} if blocked else {}), **(used or {}),
+                                  **({"quit": True, "elapsed_ms": int(quit.get("elapsed_ms") or 0),
+                                      "calls": int(quit.get("calls") or 0)} if quit else {})})
         self.drop(tid)
 
     def context_used(self, tid, ran) -> dict:
@@ -1405,6 +1410,29 @@ class Node:
                 out(f"hub rejected this node's token ({err}); stopping. Rejoin the run with `ham join` "
                     "using a new key or invite, then start the node again.")
 
+        def empty_pause(t, ran) -> bool:
+            """A run that quit at once and was not handed in: the third in a row pauses the node, 60 s and then
+            twice as long each time, to 30 minutes (T218), saying its agent's last output. True when it paused."""
+            with guard:
+                self.empty_runs = getattr(self, "empty_runs", 0) + 1
+                if self.empty_runs < 3:
+                    return False
+                self.empty_pauses = getattr(self, "empty_pauses", 0) + 1
+                wait = min(60 * 2 ** (self.empty_pauses - 1), 1800)
+                self.paused = max(self.paused, time.time() + wait)
+            pool.pause(self.paused)
+            tail = str(ran)
+            log = getattr(ran, "log", None)
+            if log:
+                with contextlib.suppress(OSError):
+                    with open(log, "rb") as f:
+                        f.seek(0, os.SEEK_END)
+                        f.seek(max(0, f.tell() - 2000))
+                        tail = f.read().decode("utf-8", errors="replace")
+            out(f"{t['id']}: paused {wait} seconds after consecutive runs under ten seconds with zero calls; "
+                f"last output: {tail}")
+            return True
+
         def work(t):
             try:
                 res, denied, attempt, waits, used = {}, [], 0, 0, {}
@@ -1418,23 +1446,11 @@ class Node:
                         if now_used else used
                     act = getattr(self, "activity", {}).get(t["id"])
                     measure = act.measure() if act is not None else {}
-                    empty = quit_at_once(measure)
-                    with guard:
-                        self.empty_runs = getattr(self, "empty_runs", 0) + 1 if empty else 0
-                        pause_empty = self.empty_runs >= 3
-                        if pause_empty:
-                            self.paused = max(self.paused, time.time() + 60)
-                    if pause_empty:
-                        pool.pause(self.paused)
-                        tail = str(ran)
-                        log = getattr(ran, "log", None)
-                        if log:
-                            with contextlib.suppress(OSError):
-                                with open(log, "rb") as f:
-                                    f.seek(0, os.SEEK_END)
-                                    f.seek(max(0, f.tell() - 2000))
-                                    tail = f.read().decode("utf-8", errors="replace")
-                        out(f"{t['id']}: paused 60 seconds after consecutive runs under ten seconds with zero calls; last output: {tail}")
+                    if not quit_at_once(measure):   # its agent works: the streak and the pauses start again
+                        with guard:
+                            self.empty_runs = 0
+                            if measure.get("calls", 0) > 0:     # the next pause starts at 60 s (T218)
+                                self.empty_pauses = 0
                     handback = {}
                     if hasattr(self, "dir"):
                         with self.mu, self.locked():
@@ -1515,6 +1531,12 @@ class Node:
                         waits += 1                  # its own job had not run: waited for, and the agent answers
                         attempt -= 1                # from it, which is not a second try
                         continue
+                    pause_empty = False
+                    if res.get("ok"):           # handed in: a short run with no calls did its work (a scripted
+                        with guard:             # agent's), so it is not one that quit at once
+                            self.empty_runs = self.empty_pauses = 0
+                    elif quit_at_once(measure):
+                        pause_empty = empty_pause(t, ran)
                     if res.get("ok") or not res.get("problems") or attempt == 2 or denied or pause_empty:
                         break                       # (run again, it would be refused the same calls)
                 if res.get("ok"):
@@ -1530,7 +1552,8 @@ class Node:
                         how = how_it_ran(measure, ran)
                         why = (f"{how}; {what}" if quit_at_once(measure) else f"{what}; {how}" if how else what)
                         # said, but counted by the hub as a give-back with no explanation, as before (T213)
-                        self.release(t["id"], why=why[:400], unexplained=True, **told())
+                        self.release(t["id"], why=why[:400], unexplained=True, **told(),
+                                     quit=measure if quit_at_once(measure) else None)
             except Unauthorized as e:
                 unauthorized(e)
             except Exception as e:                  # one task going wrong must not stop the others

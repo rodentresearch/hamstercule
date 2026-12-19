@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 from pathlib import Path
@@ -15,7 +16,7 @@ sys.path.insert(0, str(HERE))
 
 import fake_agent  # noqa: E402
 import json  # noqa: E402
-from hamstercule import drive  # noqa: E402
+from hamstercule import drive, messages  # noqa: E402
 from test_board import BoardTeam  # noqa: E402
 from test_census import write_log  # noqa: E402
 
@@ -128,6 +129,65 @@ class GiveBack(unittest.TestCase):
         self.assertTrue(ev["why"].startswith("its agent quit at once (1.5 s, no tool calls)"), ev["why"])
         self.assertIn("its last output: API Error: 429 rate limit reached", ev["why"])
         self.assertIn("report.md", ev["why"])
+
+    def quitter(self, log=None):
+        def agent(x):
+            self.n.activity[x["id"]] = types.SimpleNamespace(
+                total=0, failed_total=0, take=lambda: None,
+                measure=lambda: {"ended": True, "elapsed_ms": 1500, "calls": 0})
+            return drive.Done(f"{x['id']} ok")
+        return agent
+
+    def test_a_quit_at_once_give_back_carries_the_flag_and_the_nodes_own_pause_doubles(self):
+        self.n.empty_runs, self.n.empty_pauses = 2, 2           # two pauses already: the third is 240 s
+        ev, rec = self.served(self.quitter())
+        self.assertEqual((ev.get("quit"), ev.get("elapsed_ms"), ev.get("calls")), (True, 1500, 0))
+        self.assertAlmostEqual(self.n.paused - time.time(), 240, delta=30)
+        self.assertEqual(self.n.empty_pauses, 3)
+        task = self.t.board()["tasks"][self.tid]
+        self.assertEqual((task["state"], task.get("expiries", 0)), ("open", 0))
+
+    def quit_back(self, tid):
+        self.t.clock += 70                                      # past the lease-time `quick` rule
+        self.n.release(tid, why="its agent quit at once (1.5 s, no tool calls); its output was not valid",
+                       unexplained=True, quit={"ended": True, "elapsed_ms": 1500, "calls": 0})
+
+    def test_54_quit_give_backs_of_one_task_leave_it_open_and_pause_the_node_with_doubling_waits(self):
+        waits = []
+        for i in range(54):
+            got = self.n.next(1)["tasks"]
+            if not got:                                         # paused: wait it out, as the node would
+                until = self.t.hub.team()["members"]["alice"]["release_until"]
+                waits.append(until - self.t.clock)
+                self.t.clock = until + 1
+                got = self.n.next(1)["tasks"]
+            self.assertEqual(got[0]["id"], self.tid)
+            self.quit_back(self.tid)
+            if i == 2:                                          # three in a row: paused at once
+                self.assertEqual(self.n.next(1)["tasks"], [])
+            rec = self.t.board()["tasks"][self.tid]
+            self.assertEqual((rec["state"], rec.get("expiries", 0), rec.get("expired_in_a_row", 0)), ("open", 0, 0))
+        self.assertEqual(waits, [60, 120, 240, 480, 960] + [1800] * 12)
+        self.assertEqual(len(self.t.events("node_backoff")), 18)
+        self.assertEqual(self.t.events("task_failed"), [])
+        self.assertTrue(all(e.get("quit") for e in self.t.events("lease_released")))
+        self.assertTrue(messages.read(self.t.ws, "to-maintainers"))
+
+    def test_a_give_back_with_a_real_why_still_counts_toward_the_task(self):
+        for i in range(3):
+            if i:
+                self.t.clock += 20                              # past the node's wait on this task
+                self.assertEqual(self.n.next(1)["tasks"][0]["id"], self.tid)
+            self.t.clock += 30
+            self.n.release(self.tid, why="its output was not valid: no report", unexplained=True)
+        rec = self.t.board()["tasks"][self.tid]
+        self.assertEqual((rec.get("expiries"), rec["given_back"]), (1, {"alice": 3}))   # the third counts, as today
+        self.assertEqual(self.t.events("node_backoff"), [])
+        self.t.clock += 400
+        self.assertEqual(self.n.next(1)["tasks"][0]["id"], self.tid)
+        self.n.release(self.tid, why="it made the same call 3 times", stuck=True,
+                       quit={"ended": True, "elapsed_ms": 1500, "calls": 0})            # stuck wins over quit
+        self.assertEqual(self.t.board()["tasks"][self.tid]["expiries"], 2)
 
     def test_a_why_without_the_flag_is_not_counted_as_a_bare_give_back(self):
         self.n.release(self.tid, why="this node is stopping")
