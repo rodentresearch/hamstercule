@@ -5210,3 +5210,4 @@
 {"t": 1797658877, "event": "lesson", "id": "K200", "what": "lesson", "title": "A node whose agent quits at once backs off, and its give-backs never fail other people's tasks: failed its check `tests`", "summary": "The check `tests` failed (exit 1) on the change merged onto the integration branch.", "node": "hub"}
 {"t": 1797658878, "event": "task_open", "task": "T218.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": true, "context": false, "refocus": false}}
 {"t": 1797658878, "event": "leased", "task": "T218.do", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797658895, "event": "compute_done", "job": "J68bb78d84d00", "executor": "pve1-gpu", "exit": 1}
