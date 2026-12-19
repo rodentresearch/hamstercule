@@ -1,0 +1,8 @@
+[{"title": "A compute job has no .git, so ship a bundle to test git-reading code on real history",
+  "sentence": "To run code that reads git history on the cluster, `git bundle create .hamstercule/board/<T>/files/repo.bundle HEAD`, clone it inside the job, and delete the bundle after.",
+  "content": "ham compute jobs get the worktree's files but no .git (git log fails there); a full bundle of HEAD is about 3.4 MB and clones in seconds. A thin bundle (A..B) cannot be cloned without its base.",
+  "pitfall": true},
+ {"title": "Every key in templates/config.toml must be in ws.DEFAULTS",
+  "sentence": "When documenting a new config key in hamstercule/templates/config.toml, add it to ws.DEFAULTS too, even if ws.py is outside your task's scope.",
+  "content": "test_fix_f.Template.test_every_setting_named_exists_with_the_default_the_code_uses fails otherwise; an out-of-scope file is flagged, not refused.",
+  "pitfall": true}]

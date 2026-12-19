@@ -1,0 +1,7 @@
+Jdcf3aaa2b24b: queued, next to start
+Jdcf3aaa2b24b: placed on pve1-gpu
+d94714b8c3 T037: R&D loops: ham launch and ham adopt start a loop, ham loop, plan | tests/test_board.py (25 asserts removed, 1 test removed)
+1 of 134 commits marked
+{'asserts': 1, 'tests': 1, 'skipped': 0}
+{'asserts': 0, 'tests': 0, 'skipped': 2}
+{'asserts': 0, 'tests': 0, 'skipped': 0}
