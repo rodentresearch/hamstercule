@@ -1,0 +1,15 @@
+{
+ "id": "T214.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T214/report.md"
+ },
+ "ctx": {
+  "item": "T214",
+  "part": "do",
+  "kind": "do",
+  "title": "An agent whose check passed after its last edit is told to finish and hand in, and ham metrics measures termination lag",
+  "difficulty": "medium"
+ }
+}

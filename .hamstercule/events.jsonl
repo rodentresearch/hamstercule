@@ -5106,3 +5106,9 @@
 {"t": 1797638514, "event": "submitted", "task": "T212.do", "node": "Pommedeterre08314-dc730941", "sha": "59cd3f6a6770cb2571fe1a11d3541d74c8fbf282"}
 {"t": 1797638514, "event": "task_outside_scope", "task": "T212", "files": ["hamstercule/hub.py", "tests/test_metrics.py", "tests/test_seed.py"]}
 {"t": 1797638514, "event": "compute_job", "job": "Jb982a2350619", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1797638833, "event": "compute_done", "job": "Jb982a2350619", "executor": "pve1-gpu", "exit": 0}
+{"t": 1797638834, "event": "checked", "task": "T212", "name": "tests", "ok": true, "seconds": 311, "queued": 8}
+{"t": 1797638834, "event": "task_completed", "task": "T212", "by": "Pommedeterre08314-dc730941", "commit": "f663a12ff942b2242bb6892ae3f119987a8eb547"}
+{"t": 1797638834, "event": "seed_scored", "task": "T212", "files": ["hamstercule/node.py", "hamstercule/drive.py", "hamstercule/board.py", "hamstercule/stream.py", "hamstercule/census.py"], "changed": ["hamstercule/board.py", "hamstercule/drive.py", "hamstercule/hub.py", "hamstercule/metrics.py", "hamstercule/node.py", "tests/test_metrics.py", "tests/test_seed.py"], "recall5": 0.429, "hit": true, "off": false}
+{"t": 1797638834, "event": "lesson", "id": "K199", "what": "lesson", "title": "A new A/B arm on the own tree changes two existing tests", "summary": "When you add an arm to board.issue and metrics.ARMS, update test_seed's own-tree arms set and test_metrics' set(effects) == set(ARMS) assertion in the same change.", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797638835, "event": "task_open", "task": "T214.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": false, "context": true}}

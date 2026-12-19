@@ -1,0 +1,31 @@
+{
+ "id": "K199",
+ "kind": "lesson",
+ "title": "A new A/B arm on the own tree changes two existing tests",
+ "summary": "When you add an arm to board.issue and metrics.ARMS, update test_seed's own-tree arms set and test_metrics' set(effects) == set(ARMS) assertion in the same change.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T212.do"
+ ],
+ "by": "Pommedeterre08314-dc730941",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1797638514,
+ "status": "open",
+ "chars": 306,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-dc730941",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "claude",
+  "family": "claude",
+  "task": "T212.do",
+  "commit": "f663a12ff942b2242bb6892ae3f119987a8eb547"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
