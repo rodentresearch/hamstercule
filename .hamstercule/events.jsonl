@@ -5131,3 +5131,7 @@
 {"t": 1797639552, "event": "submitted", "task": "T214.do", "node": "Pommedeterre08314-dc730941", "sha": "97c07a9ba38406e10de7b22ad328933f47893806"}
 {"t": 1797639552, "event": "task_outside_scope", "task": "T214", "files": ["hamstercule/hub.py"]}
 {"t": 1797639552, "event": "compute_job", "job": "Jaf51e3db78c8", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1797639874, "event": "compute_done", "job": "Jaf51e3db78c8", "executor": "pve1-gpu", "exit": 0}
+{"t": 1797639874, "event": "checked", "task": "T214", "name": "tests", "ok": true, "seconds": 312, "queued": 10}
+{"t": 1797639874, "event": "task_completed", "task": "T214", "by": "Pommedeterre08314-dc730941", "commit": "bb5045635152a8ab7fd05934d4762975bdda6773"}
+{"t": 1797639874, "event": "seed_scored", "task": "T214", "files": ["hamstercule/node.py", "hamstercule/drive.py", "hamstercule/metrics.py", "hamstercule/board.py", "hamstercule/stream.py"], "changed": ["hamstercule/drive.py", "hamstercule/hub.py", "hamstercule/metrics.py", "hamstercule/node.py"], "recall5": 0.75, "hit": true, "off": false}
