@@ -67,6 +67,8 @@ ABOUT_A_TASK = {"task_approved", "task_asked", "task_answered", "task_canceled",
 
 
 RUN_ID = re.compile(r"[0-9a-f]{8,32}")
+REFOCUS_TRIGGERS = ("off_task", "output", "calls")     # drive.REFOCUS_TRIGGERS: why a node refocused its agent
+REFOCUS_EVENTS = 20                                    # `refocus` events logged for one lease at most
 USED_ID = re.compile(r"K\d{3,}|T\d+(?:#\d+)?|[\w.-]{1,60}#\d+")     # what a node says its agent used (T206)
 PROGRAMS = ("claude", "codex", "agy")
 MEASURE_KINDS = ("read", "search", "edit", "run", "other", "unknown", "mixed")     # an exclusive split of calls
@@ -1537,7 +1539,7 @@ class Hub:
                               # folder scopes (board.blocking); until then they block as declared
                               "reported": isinstance(body.get("files"), list) or bool(old.get("reported")),
                               "told": old.get("told", {}), "activity": old.get("activity", 0),
-                              "measured": old.get("measured", [])}
+                              "measured": old.get("measured", []), "refocused": old.get("refocused", 0)}
         if digest:
             same = digest == old.get("progress") and old.get("changed_at")
             live[body["task"]].update(progress=digest, changed_at=old["changed_at"] if same else now)
@@ -1549,6 +1551,16 @@ class Hub:
         if m and m["ended"] and m["run"] not in live[body["task"]]["measured"]:    # a run's final count, once, uncapped
             live[body["task"]]["measured"] = (live[body["task"]]["measured"] + [m["run"]])[-10:]
             self.ws.event("agent_measure", task=body["task"], node=node, **m)
+        # The refocus notes its agent was given since (T212, drive.Refocus): one `refocus` event each, at most
+        # REFOCUS_EVENTS a lease whatever a node sends.
+        for r in body.get("refocus") if isinstance(body.get("refocus"), list) else ():
+            r = r if isinstance(r, dict) else {}
+            call, why = r.get("call"), r.get("trigger")
+            if live[body["task"]]["refocused"] >= REFOCUS_EVENTS or not isinstance(why, str) \
+                    or why not in REFOCUS_TRIGGERS or not isinstance(call, int) or isinstance(call, bool):
+                continue
+            live[body["task"]]["refocused"] += 1
+            self.ws.event("refocus", task=body["task"], node=node, trigger=why, call=max(0, min(call, 10 ** 9)))
         if rec.get("role") == "worker" and rec.get("item"):
             self.overlap(turn, body["task"], rec, live, now)
         self.ws.write_json(self.ws.p("local", "live.json"), live)

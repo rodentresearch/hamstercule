@@ -887,10 +887,144 @@ def probe_commands(h: Harness, base, args, box=None, where=None, timeout=PROBE_T
 
 
 STEER_MAX = 5           # notes given to one running agent; any more reach it the ordinary way, after a tool call
+REFOCUS_TRIGGERS = ("off_task", "output", "calls")     # why a refocus note was given, first named first
+REFOCUS_GAP = 10        # tool calls at least between two refocus notes
+REFOCUS_NOTE_MAX = 600  # characters of one refocus note
+REFOCUS_TAIL = ("Re-read .hamstercule/progress.md. If what you are doing now does not serve one of these, stop it "
+                "and go back to the task.")
+
+
+def refocus_note(tid, title, behaviours=(), scope=(), why="") -> str:
+    """The short note that reminds a running agent of its task (T212): built from the task, never by a model, at most
+    REFOCUS_NOTE_MAX characters. The behaviours are cut short before the title, the scope or the closing words."""
+    clip = lambda s, n: s if len(s) <= n else s[:n - 1].rstrip() + "…"         # noqa: E731
+    head = f"Refocus ({why}; from the node, not a person). Your task: {tid} \"{clip(str(title), 120)}\"."
+    sc = f"Scope: {clip(', '.join(map(str, scope)), 140)}" if scope else ""
+    sc += "" if not sc or sc.endswith("…") else "."
+    beh = "; ".join(" ".join(str(b).split()) for b in behaviours or () if str(b).strip())
+    room = REFOCUS_NOTE_MAX - len(head) - len(sc) - len(REFOCUS_TAIL) - 3 - len("It must show: .")
+    beh = f"It must show: {clip(beh, max(room, 1))}" if beh and room > 20 else ""
+    beh += "" if not beh or beh.endswith("…") else "."
+    return "\n".join(x for x in (head, beh, sc, REFOCUS_TAIL) if x)[:REFOCUS_NOTE_MAX]
+
+
+def _chars(content) -> int:
+    """Characters of what a tool call gave back (a tool_result's content: text, or a list of blocks)."""
+    if isinstance(content, str):
+        return len(content)
+    if isinstance(content, list):
+        return sum(_chars(x.get("text") if isinstance(x, dict) else x) for x in content)
+    return 0
+
+
+class Refocus:
+    """The refocus arm (T212): a running agent that has gone a long way, taken in a lot of output or wandered off its
+    task is given one short note (refocus_note) through the channel urgent notes take (run_task's stdin feed), only
+    where its program reads messages while it works. Checked after each tool call ends, from the program's stream:
+    every `[drive] refocus_every` calls (40; trigger `calls`), after one result over `refocus_chars` characters
+    (20000; `output`), after `refocus_off_task` placed calls in a row off the task's footprint (8; `off_task`), by
+    `census focus`'s rule (census.on_footprint: the footprint is scope, seed files, context item paths and the files
+    the run has edited so far; a call that names no path neither breaks nor extends the run). At most `refocus_max`
+    notes an attempt (4; `given` counts those of earlier runs of the attempt, `said(n)` keeps the count), counted
+    apart from urgent notes, at least REFOCUS_GAP calls apart. `take()` gives the notes given since, as
+    [{trigger, call}], for the hub's `refocus` events."""
+
+    def __init__(self, tid, title, behaviours=(), scope=(), footprint=(), root=None, cfg=None, given=0,
+                 said=None):
+        cfg = cfg or {}
+        num = lambda k, d: max(0, int(cfg.get(k, d) or 0))     # noqa: E731
+        self.every, self.chars = num("refocus_every", 40), num("refocus_chars", 20000)
+        self.off_max, self.max = num("refocus_off_task", 8), num("refocus_max", 4)
+        self.tid, self.title = tid, title or tid
+        self.behaviours, self.scope = list(behaviours or ()), list(scope or ())
+        from . import census                # census reads logs; it imports stream only
+        self.census = census
+        self.footprint = list(dict.fromkeys(census._norm(p) for p in footprint or () if p))
+        self.root = str(root) if root is not None else None
+        self.given, self.said = int(given or 0), said
+        self.calls, self.run, self.last = 0, 0, None
+        self.open, self.buf, self.ready, self.log = {}, b"", [], []
+        self.lock = threading.Lock()
+
+    def feed(self, data: bytes):
+        """What the program wrote since, as stream.Stream is fed it (Claude Code's stream-json)."""
+        self.buf += data
+        *lines, self.buf = self.buf.split(b"\n")
+        if len(self.buf) > stream.Stream.MAX_LINE:
+            self.buf = b""
+        for raw in lines:
+            try:
+                e = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(e, dict):
+                with contextlib.suppress(TypeError, ValueError, AttributeError, KeyError):
+                    self.event(e)
+
+    def event(self, e):
+        msg = e.get("message") if isinstance(e.get("message"), dict) else {}
+        blocks = msg.get("content") if isinstance(msg.get("content"), list) else []
+        for b in blocks:
+            if not isinstance(b, dict):
+                continue
+            if e.get("type") == "assistant" and b.get("type") == "tool_use" and isinstance(b.get("id"), str) \
+                    and b["id"] not in self.open:
+                self.calls += 1
+                self.placed(str(b.get("name") or "tool"), b.get("input") or {})
+                self.open[b["id"]] = self.calls
+                if len(self.open) > stream.Stream.MAX_OPEN:
+                    del self.open[next(iter(self.open))]
+            elif e.get("type") == "user" and b.get("type") == "tool_result" and b.get("tool_use_id") in self.open:
+                self.ended(self.open.pop(b["tool_use_id"]), _chars(b.get("content")))
+
+    def placed(self, name, args):
+        """One call started: the files it edits join the footprint; one that names paths, all off it, extends the
+        run of off-task calls, one that names a path on it ends the run."""
+        if self.root is None or not self.off_max:
+            return
+        seen, edits, _ = self.census._call_targets({"name": name, "args": args}, self.root)
+        self.footprint += [p for p in map(self.census._norm, edits) if p not in self.footprint
+                           and not p.startswith("..")]
+        targets = seen + edits
+        if targets:
+            on = any(self.census.on_footprint(p, self.footprint) for p in targets)
+            self.run = 0 if on else self.run + 1
+
+    def ended(self, call, size):
+        """Call number `call` ended with `size` characters of output: give a note if one is due."""
+        fired = {"off_task": bool(self.off_max) and self.run >= self.off_max,
+                 "output": bool(self.chars) and size > self.chars,
+                 "calls": bool(self.every) and call % self.every == 0}
+        trigger = next((k for k in REFOCUS_TRIGGERS if fired[k]), None)
+        if trigger is None or self.given >= self.max or (self.last is not None and call - self.last < REFOCUS_GAP):
+            return
+        why = {"off_task": f"after {self.run} calls in a row outside the task's files",
+               "output": f"after a tool result of {size:,} characters",
+               "calls": f"after {call} tool calls"}[trigger]
+        if trigger == "off_task":
+            self.run = 0
+        self.given, self.last = self.given + 1, call
+        self.ready.append((refocus_note(self.tid, self.title, self.behaviours, self.scope, why), trigger, call))
+        if self.said is not None:
+            with contextlib.suppress(Exception):    # a count that cannot be kept costs a note, never the run
+                self.said(self.given)
+
+    def due(self) -> list:
+        """The notes to give the agent now, as text; each is logged for take() as it is handed over."""
+        out, self.ready = self.ready, []
+        with self.lock:
+            self.log += [{"trigger": t, "call": c} for _, t, c in out]
+        return [text for text, _, _ in out]
+
+    def take(self) -> list:
+        """The notes given since the last take, as [{trigger, call}]."""
+        with self.lock:
+            out, self.log = self.log, []
+        return out
 
 
 def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=None, steer=None,
-             resume=None, started=None, deadline=None, copies=True, box=None) -> str:
+             resume=None, started=None, deadline=None, copies=True, box=None, refocus=None) -> str:
     """Run one task as a headless agent, with no permission prompts (`trusted`). Its log (what the agent said,
     turns, usage, refused calls) goes to `logs`, or to the workspace's own logs/. `stop` is an event: once it is
     set the agent is ended, because nobody is waiting for its work any more.
@@ -905,7 +1039,9 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     one call with one result `loop_repeats` times is ended as stuck. `started` is told the process (`pid`,
     `start`) and the session's id as soon as each is known, so that a run cut off by a crash can be carried on:
     `resume` is such a session's id. `steer`, for a program that reads messages while it works, has `due()`, the
-    urgent notes to give it now as [(ids, text)], and `delivered(ids)`, called once the program has read them."""
+    urgent notes to give it now as [(ids, text)], and `delivered(ids)`, called once the program has read them.
+    `refocus` (a Refocus, for a task in the refocus arm) is fed the same stream and its notes go in the same way,
+    apart from the urgent notes and their STEER_MAX; a program that reads nothing while it works gets none."""
     h = h or HARNESSES["claude"]
     cfg = ws.cfg["drive"]
     streaming = bool(h.stream) and not h.custom and cfg.get("stream", True) is not False
@@ -929,6 +1065,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
         limit = min(limit, max(0, deadline - time.time()))
     prompt = carry_on(task) if resumed else first_words(h, task)
     piped = streaming and h.stdin               # the prompt, and any note after it, go on stdin
+    refocus = refocus if piped else None
     cmd = command(h, base, args, prompt, model, effort, line,
                   {"session": session, "timeout": f"{max(60, int(limit) - 60)}s"})
     log = new_log(Path(logs) if logs else ws.p("logs"), f"{task['id']}.{task['attempt']}")
@@ -968,6 +1105,8 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
                     if reader is not None:
                         data = tail.read()
                         reader.feed(data)
+                        if refocus is not None:
+                            refocus.feed(data)
                         if quiet is not None:
                             *lines, rest = (rest + data).split(b"\n")
                             if any(map(progress, lines)) or len(rest) > 1 << 20:     # no keep_alive is that long
@@ -993,6 +1132,9 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
                                 u = str(uuid.uuid4())
                                 feed.put(stream.user_message(text, u))
                                 sent[u], given = ids, given + 1
+                        if feed and refocus is not None and not reader.results:
+                            for text in refocus.due():
+                                feed.put(stream.user_message(text))
                     if ended(p):
                         note = ""
                     elif reader is not None and reader.loop:

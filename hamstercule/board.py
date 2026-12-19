@@ -1394,9 +1394,9 @@ def task(ws, st, tid):
 
 
 def _ab_on(ws, st, key) -> bool:
-    """Is the A/B split `key` (seed_ab, codemap_ab, context_skill_ab, context_ab) on? Set true in config.toml, yes;
-    set false there, no; left unset, it is on by itself on Hamstercule's own tree, R&D loop or not, so every do task
-    there adds a unit to each experiment and other projects see no change. `st` is kept for callers."""
+    """Is the A/B split `key` (seed_ab, codemap_ab, context_skill_ab, context_ab, refocus_ab) on? Set true in
+    config.toml, yes; set false there, no; left unset, it is on by itself on Hamstercule's own tree, R&D loop or not,
+    so every do task there adds a unit to each experiment and other projects see no change. `st` is kept for callers."""
     if ws.cfg["board"].get(key):
         return True
     if getattr(ws, "explicit_key", lambda *_: False)("board", key):
@@ -1457,7 +1457,7 @@ def issue(ws, st, item_id, part, now, errors=()):
         if d["kind"] == "do":       # where to start, chosen the same way and kept with the lease (seed.py)
             # The A/B splits, by the task number's low bits: bit 0 hides the seed, bit 1 the code map, bit 2 the
             # context-management skill in AGENTS.md (instructions.CONTEXT_SKILL), bit 3 the context selector
-            # (context.py: off, the task gets the prompt it always had).
+            # (context.py: off, the task gets the prompt it always had), bit 4 the refocus notes (drive.Refocus).
             num = int(re.sub(r"\D", "", item_id) or 0)
             seed_enabled = int(cfg.get("seed_files", 5)) > 0
             map_enabled = bool(cfg.get("codemap", True))
@@ -1491,6 +1491,12 @@ def issue(ws, st, item_id, part, now, errors=()):
                     except Exception:   # a selector that fails leaves the task today's prompt
                         rec.pop("context", None)
                 arms["context"] = "context" in rec
+            # The refocus notes (T212, drive.Refocus): on wherever [drive] refocus is not false; split half and
+            # half by bit 4 where refocus_ab is on (as context_ab), and only then is a `refocus` arm recorded.
+            if (ws.cfg.get("drive") or {}).get("refocus", True) is not False and _ab_on(ws, st, "refocus_ab"):
+                if (num >> 4) & 1:
+                    rec["refocus_off"] = True   # node.refocuser gives its agent no refocus note
+                arms["refocus"] = not rec.get("refocus_off")
             rec["arms"] = dict(arms)    # the hub logs them with the hand-in's context_scored (T211)
     st["tasks"][tid] = rec
     if d["kind"] == "do":

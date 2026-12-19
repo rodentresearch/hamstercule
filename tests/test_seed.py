@@ -404,12 +404,13 @@ class ABSplit(unittest.TestCase):
         self.assertFalse(st.get("loop"))
         arms = {e["task"]: e["arms"] for e in t.ws.read_jsonl(t.ws.p("events.jsonl")) if e["event"] == "task_open"}
         for a in ids:
-            self.assertEqual(set(arms[f"{a}.do"]), {"seed", "map", "skill", "context"})
+            self.assertEqual(set(arms[f"{a}.do"]), {"seed", "map", "skill", "context", "refocus"})
         num = {a: int(a[1:]) for a in ids}
         self.assertEqual({a: arms[f"{a}.do"]["seed"] for a in ids}, {a: not num[a] & 1 for a in ids})
         self.assertEqual({a: arms[f"{a}.do"]["map"] for a in ids}, {a: not num[a] >> 1 & 1 for a in ids})
         self.assertEqual({a: arms[f"{a}.do"]["skill"] for a in ids}, {a: not num[a] >> 2 & 1 for a in ids})
         self.assertEqual({a: arms[f"{a}.do"]["context"] for a in ids}, {a: a != "T008" for a in ids})
+        self.assertEqual({a: arms[f"{a}.do"]["refocus"] for a in ids}, {a: True for a in ids})     # bit 4 unset
         self.assertNotIn("context", st["tasks"]["T008.do"])
         self.assertNotIn(context.SECTION, t.ws.p("prompts", "T008.do.md").read_text())
         self.assertIn(context.SECTION, t.ws.p("prompts", "T001.do.md").read_text())

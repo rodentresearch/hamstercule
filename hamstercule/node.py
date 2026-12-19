@@ -511,10 +511,11 @@ class Node:
         self.closing = False        # set by shutdown(): an agent that ends now hands its task back
         self.paused = 0             # until when this node takes no task: its agents' account is out of usage
         self.activity = {}          # task -> what its agent did since the last heartbeat (stream.Activity)
+        self.refocusing = {}        # task -> its running agent's drive.Refocus (T212), while it runs
         self.load()
         self.harness = drive.harness(self.cfg.get("harness"), self.cfg.get("agent_cmd"))
 
-    _MADE = {"mu": threading.RLock, "sending": threading.Lock, "orphans": set, "stops": dict}
+    _MADE = {"mu": threading.RLock, "sending": threading.Lock, "orphans": set, "stops": dict, "refocusing": dict}
 
     def __getattr__(self, name):
         """What __init__ makes, for a node put together without it (as tests do): made when first wanted."""
@@ -1982,24 +1983,70 @@ class Node:
         act = acts.setdefault(t["id"], stream.Activity(ws.root)) if acts is not None else None
         steer = Steer(self, t["id"]) if self.harness.stdin and ws.cfg["drive"].get("steer", True) is not False \
             and t.get("role") == "worker" else None
+        refocus = self.refocuser(t, ws) if self.harness.stdin else None
+        if refocus is not None:
+            self.refocusing[t["id"]] = refocus
         resume = self.resumable(t, ws)
         if resume:
             print(f"  {t['id']}: carrying on session {resume}, cut off when this node stopped", flush=True)
         def remember(**kw):                 # a record that cannot be written costs a resume, never the run
             with contextlib.suppress(OSError, HamError):
                 self.sessions(t["id"], lease=t.get("lease"), harness=self.harness.name, state="running", **kw)
-        ran = drive.run_task(ws, t, logs=self.dir / "logs", stop=stop, h=self.harness, activity=act, steer=steer,
-                             resume=resume, started=remember, box=self.box)
-        # The process has exited: its run's final measure (ended) goes to the hub now, before the work is handed in.
-        # A beat that cannot be sent is kept in the outbox and sent ahead of the next envelope.
-        with contextlib.suppress(HamError, OSError):
-            self.beat(t["id"])
+        try:
+            ran = drive.run_task(ws, t, logs=self.dir / "logs", stop=stop, h=self.harness, activity=act,
+                                 steer=steer, resume=resume, started=remember, box=self.box,
+                                 **({"refocus": refocus} if refocus is not None else {}))
+            # The process has exited: its run's final measure (ended) goes to the hub now, before the work is handed
+            # in, with the refocus notes it was given. A beat that cannot be sent is kept in the outbox and sent
+            # ahead of the next envelope.
+            with contextlib.suppress(HamError, OSError):
+                self.beat(t["id"])
+        finally:
+            if refocus is not None and self.refocusing.get(t["id"]) is refocus:
+                del self.refocusing[t["id"]]
         # Ended, however it ended. A run stopped as stuck starts afresh next time, whoever takes the task.
         with contextlib.suppress(OSError, HamError):
             if t["id"] in self.sessions():          # not one whose lease went meanwhile
                 self.sessions(t["id"], state="ended", fresh=bool(getattr(ran, "loop", None)))
         print("  " + ran, flush=True)
         return ran
+
+    def refocuser(self, t, ws):
+        """The task's drive.Refocus when it is in the refocus arm (T212), else None: a `do` task's worker whose
+        record in the board state materialised into its worktree (board.issue) has no `refocus_off`, with [drive]
+        refocus not false. Built from the task's descriptor (title, behaviours, scope) and its prompt (the seed files
+        and the context items' paths: census focus's footprint). Notes given by an earlier run of the same lease
+        (one carried on after a crash) count against refocus_max. Anything unreadable: no refocus."""
+        cfg = ws.cfg["drive"]
+        if t.get("role") != "worker" or cfg.get("refocus", True) is False:
+            return None
+        try:
+            from . import census
+            st = ws.read_json(ws.p("board", "state.json")) or {}
+            rec = (st.get("tasks") or {}).get(t["id"]) if isinstance(st, dict) else None
+            if not isinstance(rec, dict) or not rec.get("code") or rec.get("refocus_off") or not rec.get("item"):
+                return None
+            d = ws.read_json(ws.p("board", f"{rec['item']}.json")) or {}
+            prompt = ""
+            with contextlib.suppress(OSError, TypeError):
+                prompt = Path(t["prompt_file"]).read_text(errors="replace") if t.get("prompt_file") else ""
+            prompt = prompt or str(t.get("prompt") or "")
+            scope = census.declared_scope(rec["item"], prompt, ws.p("board")) or []
+            seed = list(census.seed_index(prompt))
+            ctx = [x for x in census.prompt_parts(prompt)["context"]["items"] if census.IS_PATH.match(x)]
+            lease = t.get("lease")
+            had = (self.sessions().get(t["id"]) or {}).get("refocused")
+            given = had.get("n", 0) if isinstance(had, dict) and had.get("lease") == lease else 0
+            behaviours = [str(b) for b in d.get("behaviours") or [] if isinstance(b, str)]
+
+            def said(n):
+                with contextlib.suppress(OSError, HamError):
+                    self.sessions(t["id"], refocused={"lease": lease, "n": n})
+            return drive.Refocus(rec["item"], d.get("title") or rec["item"], behaviours, scope,
+                                 [*scope, *seed, *ctx], ws.root, cfg, given=given if isinstance(given, int) else 0,
+                                 said=said)
+        except (OSError, ValueError, TypeError, AttributeError, HamError):
+            return None
 
     def sessions(self, tid=None, drop=False, **change) -> dict:
         """The agent sessions this node started, by task: {lease, harness, session, pid, start, state, fresh}. In
@@ -2152,6 +2199,10 @@ class Node:
             act = act.take() if act is not None else None
             if act:                                 # what the agent did since the last beat, in brief
                 body["activity"] = act
+            rf = (getattr(self, "refocusing", None) or {}).get(t)
+            rf = rf.take() if rf is not None else None
+            if rf:                                  # the refocus notes its agent was given since (T212)
+                body["refocus"] = rf
             out[t] = self.send("beat", body, wait)
         return out
 

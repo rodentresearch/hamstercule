@@ -237,12 +237,12 @@ def agents(ws, ev) -> dict:
 
 
 # The A/B arms of a `do` task (board.issue's task_open `arms`): the seed and the code map are the pre-registered
-# 2x2 (CELLS, the count rule, SRM); the context skill (T182) and the context selector (T184) are each reported as
-# their own on/off comparison beside them, never crossed into 16 cells. A task_open without an arm's key was not in
-# that arm's experiment: its runs count for the arms they do have.
+# 2x2 (CELLS, the count rule, SRM); the context skill (T182), the context selector (T184) and the refocus notes
+# (T212, drive.Refocus) are each reported as their own on/off comparison beside them, never crossed into more cells.
+# A task_open without an arm's key was not in that arm's experiment: its runs count for the arms they do have.
 CORE_ARMS = ("seed", "map")
-ARMS = CORE_ARMS + ("skill", "context")
-ARM_BITS = {"seed": 0, "map": 1, "skill": 2, "context": 3}     # board.issue: the task-number bit that turns it off
+ARMS = CORE_ARMS + ("skill", "context", "refocus")
+ARM_BITS = {"seed": 0, "map": 1, "skill": 2, "context": 3, "refocus": 4}   # board.issue: the bit that turns it off
 CELLS = tuple(f"seed_{s}/map_{m}" for s in ("on", "off") for m in ("on", "off"))
 MIN_SIDE = 5            # units on each side of a factor before its main effect is given
 DIFFICULTIES = ("easy", "medium", "hard")
@@ -724,7 +724,7 @@ def ab_block(us, strata_of=None, opened=None, not_settled=None, prereg=True, win
     count first when both hold, None while interim."""
     strata_of = strata_of or (lambda r: r.get("difficulty", "unlabelled"))
     arm = lambda r, f: (r.get("arms") or {}).get(f, "unknown")
-    # The seed and the map always; the skill and the context selector where some unit was in their experiment.
+    # The seed and the map always; the skill, the context selector and refocus where some unit was in their experiment.
     arms = [f for f in ARMS if f in CORE_ARMS or any(arm(r, f) in ("on", "off") for r in us)]
     groups = [(key, lambda r, key=key: key == _cell_of(r)) for key in CELLS + ("unknown",)]
     groups += [(f"{f}_{s}", lambda r, f=f, s=s: arm(r, f) == s) for f in arms if f not in CORE_ARMS
@@ -806,7 +806,7 @@ def ab_block(us, strata_of=None, opened=None, not_settled=None, prereg=True, win
         }
     final_by = "count" if by_count(us) else "window end" if window_ended else None
     status = "final" if final_by else "interim"
-    # PREREG covers the seed x map 2x2 only: the skill and context arms are never pre-registered.
+    # PREREG covers the seed x map 2x2 only: the skill, context and refocus arms are never pre-registered.
     verdict = {f: _verdict(effects[f]["first_edit_ms"], guardrail[f]["ok"], srm_flag, prereg and f in CORE_ARMS)
                for f in arms}
     return {
@@ -942,8 +942,8 @@ def historical(live, base) -> dict:
 
 def aa(base) -> dict:
     """The A/A check: baseline units with a first edit, given the arms board.issue would give their task number
-    (bit 0 set: seed off; bit 1 map; bit 2 skill; bit 3 context: ARM_BITS), and each factor's effect on log first edit within difficulty
-    strata. No treatment ran, so an interval that excludes 1 says the bits track task size."""
+    (bit 0 set: seed off; bit 1 map; bit 2 skill; bit 3 context; bit 4 refocus: ARM_BITS), and each factor's effect
+    on log first edit within difficulty strata. No treatment ran, so an interval that excludes 1 says the bits track task size."""
     us = [r for r in base if value(r, "first_edit_ms") is not None]
     num = lambda r: int(re.sub(r"\D", "", r["item"]) or 0)
     out = {"label": AA, "n": len(us)}
@@ -1055,8 +1055,8 @@ CF_NUMS = ("precision", "unused_chars_per_task", "off_task_median", "longest_off
 
 def context_focus(ev, ended=False) -> dict:
     """The "Context and focus" block (T211): every do task's hand-in as its node scored it (`context_scored`,
-    the latest per task and attempt), per ISO week and per A/B arm (context, skill, seed, map: the event's arms,
-    else its task's latest task_open arms before it). While the A/B window is open (not `ended`) every per-arm
+    the latest per task and attempt), per ISO week and per A/B arm (context, skill, seed, map, refocus: the event's
+    arms, else its task's latest task_open arms before it). While the A/B window is open (not `ended`) every per-arm
     cell's numbers are masked as AMEND-2 masks the A/B blocks; n stays."""
     opened, rows = {}, {}
     for e in ev:
@@ -1077,7 +1077,7 @@ def context_focus(ev, ended=False) -> dict:
     for r in rows:
         weeks.setdefault(r["week"], []).append(r)
     by_arm = {}
-    for a in ("context", "skill", "seed", "map"):
+    for a in ("context", "skill", "seed", "map", "refocus"):
         cells = {}
         for r in rows:
             v = r["arms"].get(a)
