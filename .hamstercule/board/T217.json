@@ -1,0 +1,24 @@
+{
+ "id": "T217",
+ "title": "A node run from its joined clone can opt in to following the hub's code",
+ "body": "Goal: a member who joined Hamstercule's own run and runs `ham agent` from that joined clone can opt in to having the node follow the hub's code, so it stops falling behind after every landed task.\n\nWhy: on this run the project *is* Hamstercule, so most members run `ham agent` from their joined clone. `selfupdate.Keep.why_unmovable` (hamstercule/selfupdate.py:827) and `Keep.take` refuse to move \"the joined project clone itself\" (added by T081 on purpose, so a node never moves a member's own checkout). The result: `ham status` shows nearly every member as stale (running an older commit than the hub), and each member has to stop, `git merge --ff-only refs/ham/main` and restart by hand after things land. One member did this twice in one evening, and the hub moved again within minutes each time.\n\nChange:\n1. An opt-in in node.json, `\"follow_clone\": true`, written only by a person (like `\"sandbox\": false`: no agent can write node.json). Optionally `ham join`/`ham agent --follow-clone` sets it; keep the default exactly as today (refuse).\n2. When it is set, `Keep` (built in hamstercule/cli.py `_agent_nodes`, ~line 2226, with `proj=`) treats the joined clone as movable, but only when all hold: the clone is clean (`unmovable()` empty: no tracked uncommitted changes), its checked-out branch is the run's integration branch (`ham/main`), and the hub's commit follows the clone's HEAD (`follows()`: fast-forward only, never discards a local commit). Otherwise it keeps refusing and says which condition failed, in the same \"cannot follow: …\" log line.\n3. The move reuses T081/T083's machinery unchanged: drain (no task running, the `Active` lock), `clone_lock`, `trial()`, ff-only `switch()`, restart, and rollback by `back()` if the new code fails its first cycle. Task worktrees under `.ham-node/wt/` are separate git worktrees and must not be touched.\n4. Document the opt-in in INFO.md next to the self-update text and in `ham agent --help` if it gets a flag.\n\nMust not change: behaviour with the opt-in absent (tests/test_node_update.py `test_the_joined_project_clone_or_a_dirty_one_is_never_moved` and `test_a_dirty_or_project_clone_stays_and_says_why_in_its_want` pass unchanged), executors and the hub's own `Follow`.\n\nTests in tests/test_node_update.py (section 3, node client): with `follow_clone` set, a clean project clone on ham/main moves to the hub's commit when idle; a dirty one, one on another branch, or one with a local commit not on the hub's line stays and says why; without the opt-in nothing changes.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797640048,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/selfupdate.py",
+  "hamstercule/cli.py",
+  "hamstercule/node.py",
+  "tests/test_node_update.py",
+  "INFO.md"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "With follow_clone set in node.json, an idle node on a clean joined clone on ham/main fast-forwards to the hub's commit and restarts",
+  "A dirty clone, one on another branch, or one with a local commit off the hub's line is not moved, and the log says which",
+  "Without the opt-in, the joined clone is never moved, as today"
+ ]
+}

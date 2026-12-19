@@ -1,0 +1,15 @@
+{
+ "id": "T217.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T217/report.md"
+ },
+ "ctx": {
+  "item": "T217",
+  "part": "do",
+  "kind": "do",
+  "title": "A node run from its joined clone can opt in to following the hub's code",
+  "difficulty": "medium"
+ }
+}

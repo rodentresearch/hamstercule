@@ -5136,3 +5136,6 @@
 {"t": 1797639874, "event": "task_completed", "task": "T214", "by": "Pommedeterre08314-dc730941", "commit": "bb5045635152a8ab7fd05934d4762975bdda6773"}
 {"t": 1797639874, "event": "seed_scored", "task": "T214", "files": ["hamstercule/node.py", "hamstercule/drive.py", "hamstercule/metrics.py", "hamstercule/board.py", "hamstercule/stream.py"], "changed": ["hamstercule/drive.py", "hamstercule/hub.py", "hamstercule/metrics.py", "hamstercule/node.py"], "recall5": 0.75, "hit": true, "off": false}
 {"t": 1797639888, "event": "node_stale", "node": "Pommedeterre08314-dc730941", "commit": "c159970217068a93f1fbca5b81900a1a5e21bd22", "offer": "bb5045635152a8ab7fd05934d4762975bdda6773", "why": "running c159970217, hub runs bb50456351"}
+{"t": 1797640048, "event": "task_posted", "task": "T217", "by": "Pommedeterre08314-dc730941", "approved": true}
+{"t": 1797640049, "event": "task_open", "task": "T217.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": true, "context": false, "refocus": false}}
+{"t": 1797640049, "event": "leased", "task": "T217.do", "node": "Pommedeterre08314-dc730941"}
