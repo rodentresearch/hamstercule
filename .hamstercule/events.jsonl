@@ -5247,3 +5247,4 @@
 {"t": 1797659131, "event": "task_open", "task": "T225.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": true, "context": true, "refocus": true}}
 {"t": 1797659133, "event": "task_posted", "task": "T226", "by": "Pommedeterre08314-dc730941", "approved": true}
 {"t": 1797659133, "event": "task_open", "task": "T226.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": true, "context": true, "refocus": true}}
+{"t": 1797659352, "event": "compute_done", "job": "Jc9d13ff9d05c", "executor": "pve1-gpu", "exit": 0}
