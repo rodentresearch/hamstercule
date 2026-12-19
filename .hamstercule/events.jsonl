@@ -5241,3 +5241,5 @@
 {"t": 1797659124, "event": "task_open", "task": "T222.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": false, "context": false, "refocus": false}}
 {"t": 1797659126, "event": "task_posted", "task": "T223", "by": "Pommedeterre08314-dc730941", "approved": true}
 {"t": 1797659126, "event": "task_open", "task": "T223.do", "cap": "build", "arms": {"seed": false, "map": false, "skill": false, "context": false, "refocus": false}}
+{"t": 1797659128, "event": "task_posted", "task": "T224", "by": "Pommedeterre08314-dc730941", "approved": true}
+{"t": 1797659128, "event": "task_open", "task": "T224.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true, "context": true, "refocus": true}}

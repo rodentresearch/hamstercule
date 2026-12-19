@@ -1,0 +1,20 @@
+{
+ "id": "T224",
+ "title": "The visible evaluator reveals scores only in steps and counts its queries, and status warns when it drifts from the held-out score",
+ "body": "Provers and digests see raw `eval.cmd` scores. Every look at the visible evaluator is a choice made from earlier results, so over many rounds the run can overfit it even with `eval.heldout_cmd` held back. The Ladder (Blum & Hardt, arXiv 1502.04585) and Thresholdout (Dwork et al., 1506.02629) bound this: scores are disclosed only when they clear a step, and there is a budget for queries.\n\nWanted: the visible evaluator gives away less, and the run notices when it is being overfit.\n- An opt-in setting, `eval.ladder`. Scores shown to agents are rounded to `eval.min_delta` steps, and a new best is reported only when it beats the previous best by at least one step. The gate still keeps and decides on exact scores.\n- The hub counts `eval.cmd` queries per round and per run. When the gap between the visible and held-out scores widens past a set margin, or the queries go past a set budget, `ham status` and the dashboard show \"evaluator may be overfit\" and suggest a fresh split.\n- `ham metrics` shows the visible-vs-held-out gap per round.\n- Tests cover the rounding and step rule, the gate still using exact scores, the query count, the warning, and that it is off by default. INFO.md documents it next to `eval.heldout_cmd`.\n",
+ "kind": "do",
+ "check": null,
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797659128,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/gate.py",
+  "hamstercule/engine.py",
+  "hamstercule/ws.py",
+  "hamstercule/metrics.py",
+  "tests/test_rounds.py",
+  "INFO.md"
+ ],
+ "difficulty": "medium"
+}

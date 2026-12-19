@@ -1,0 +1,15 @@
+{
+ "id": "T224.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T224/report.md"
+ },
+ "ctx": {
+  "item": "T224",
+  "part": "do",
+  "kind": "do",
+  "title": "The visible evaluator reveals scores only in steps and counts its queries, and status warns when it drifts from the held-out score",
+  "difficulty": "medium"
+ }
+}
