@@ -1,0 +1,1 @@
+{"id": "T214#1", "thread": "T214", "from": "hub", "kind": "outside-scope", "text": "The change touches 1 file(s) outside the scope the task declared (hamstercule/node.py, hamstercule/drive.py, hamstercule/metrics.py, tests/test_stopnote.py): hamstercule/hub.py.", "t": 1797639552}

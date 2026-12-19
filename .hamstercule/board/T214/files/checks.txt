@@ -1,0 +1,2 @@
+J794895e93735: test_stopnote test_refocus test_metrics test_stream test_drive -> 94 tests in 8s, OK
+J1aed66d0ad68: test_node test_board test_board_more test_team test_agents test_security test_progress test_census test_seed test_node_update test_handoffs -> 300 tests in 315s, OK
