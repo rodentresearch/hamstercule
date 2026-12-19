@@ -1,0 +1,15 @@
+{
+ "id": "T221.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T221/report.md"
+ },
+ "ctx": {
+  "item": "T221",
+  "part": "do",
+  "kind": "do",
+  "title": "A node whose code is far behind the hub's takes no new work until it updates, by default",
+  "difficulty": "medium"
+ }
+}

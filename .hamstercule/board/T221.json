@@ -1,0 +1,19 @@
+{
+ "id": "T221",
+ "title": "A node whose code is far behind the hub's takes no new work until it updates, by default",
+ "body": "Right now every member node on this run is stale: `ham status` shows all seven running older commits than the hub's offer (a0f0020176), some by many landed tasks, two dirty and one that reports no commit at all. They still take tasks, so agents work under harness code that lacks recent fixes (back-off, give-back reasons, refocus notes, termination nudges), and the A/B arms and metrics those tasks feed are mixed across code versions.\n\nWhat exists: T082/T083 make a node that can move update itself when idle; T085's `code_gate` withholds leases only from a clean node that *can* move, and a floor (`ham hub require-code`) is opt-in and off by default. T107 counts dirty nodes as stale. T217 lets a node run from its joined clone follow only if its person sets `\"follow_clone\": true`. So a node that cannot move (joined clone without follow_clone, `--no-self-update`, `ham work` sessions, dirty clone, pre-update node) gets work forever, however far behind.\n\nWanted: a default bound on how stale a node's code may be and still take new work, so no node runs far-behind code unnoticed.\n- By default (no `require-code` set), a node whose code lacks landed commits older than a grace window (default 24 h, settable per run, and `off` restores today's behaviour) gets no new lease. A node that reports no commit counts as behind; a dirty node is judged by the commit it names. Leases it holds are not touched.\n- The refusal tells the node exactly what to do for its case (pull `ham/main` and restart; set `follow_clone`; commit or stash its changes; update an old node), and the node's log prints it once, not every poll.\n- `ham status`, the dashboard and `/v1/status` show which nodes are held back by the bound and since when; a node_held event goes on the log once per stretch.\n- A node within the window, or ahead of the hub (a developer's clone), is never held back. Nodes that can move keep updating themselves as now.\n- Work in flight is not lost: if every online node is held back, open tasks wait and the status line says why, instead of the hub failing or looping them.\n- Tests in tests/test_node_update.py cover: within window, past window, no commit, dirty, ahead of hub, bound off, explicit floor still wins. INFO.md describes the bound next to the existing self-update text.\n",
+ "kind": "do",
+ "check": null,
+ "deps": [],
+ "posted_by": "Pommedeterre08314-dc730941",
+ "posted": 1797658933,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/hub.py",
+  "hamstercule/httpd.py",
+  "hamstercule/cli.py",
+  "tests/test_node_update.py",
+  "INFO.md"
+ ],
+ "difficulty": "medium"
+}
