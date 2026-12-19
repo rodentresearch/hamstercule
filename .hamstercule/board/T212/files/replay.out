@@ -1,0 +1,30 @@
+{"task": "T184", "calls": 52, "footprint": 14, "prompt": false, "notes": [{"trigger": "calls", "call": 40}]}
+  first note (599 chars):
+    Refocus (after 40 tool calls; from the node, not a person). Your task: T184 "One context selector picks, per do task, the most useful items from every team source within a fixed budget".
+    It must show: A do task's prompt in the selector arm has one ## Context picked for this task section within the character budget; A person's not…
+    Scope: hamstercule/context.py, hamstercule/board.py, hamstercule/messages.py, hamstercule/library.py, hamstercule/cli.py, tests/test_context.py.
+    Re-read .hamstercule/progress.md. If what you are doing now does not serve one of these, stop it and go back to the task.
+{"task": "T185", "calls": 55, "footprint": 11, "prompt": false, "notes": [{"trigger": "calls", "call": 40}]}
+  first note (483 chars):
+    Refocus (after 40 tool calls; from the node, not a person). Your task: T185 "The board's slot-refill test passes or fails on the node's behaviour, not on executor load".
+    It must show: The test passes 20 runs out of 20 with the CPU busy; It still fails if a freed slot is not refilled while the other agent works.
+    Scope: tests/test_board.py, hamstercule/node.py.
+    Re-read .hamstercule/progress.md. If what you are doing now does not serve one of these, stop it and go back to the task.
+{"task": "T205", "calls": 29, "footprint": 16, "prompt": true, "notes": [{"trigger": "output", "call": 1}]}
+  first note (599 chars):
+    Refocus (after a tool result of 20,927 characters; from the node, not a person). Your task: T205 "The context selector shows only items that concern the task, and a short or empty section when few do".
+    It must show: A library entry that shares only common words (task, hub, node) with a task is not picked; A task whose candidates are all unrelated gets no context section; An entry's relevance to a task does not change w…
+    Scope: hamstercule/context.py, tests/test_context.py.
+    Re-read .hamstercule/progress.md. If what you are doing now does not serve one of these, stop it and go back to the task.
+{"task": "T210", "calls": 31, "footprint": 23, "prompt": true, "notes": [{"trigger": "output", "call": 4}]}
+  first note (599 chars):
+    Refocus (after a tool result of 29,490 characters; from the node, not a person). Your task: T210 "census focus measures how much of each do task's work stayed on its task".
+    It must show: A log whose calls all touch scope and seed files has 0 off-task share; A log with 6 consecutive reads of unrelated files reports longest off-task run 6; An edit outside the declared scope is counted; census focus --by-arm splits the summ…
+    Scope: hamstercule/census.py, tests/test_census.py.
+    Re-read .hamstercule/progress.md. If what you are doing now does not serve one of these, stop it and go back to the task.
+{"task": "T211", "calls": 44, "footprint": 20, "prompt": true, "notes": [{"trigger": "calls", "call": 40}]}
+  first note (599 chars):
+    Refocus (after 40 tool calls; from the node, not a person). Your task: T211 "Every handed-in do task is scored for context use and focus, and ham metrics shows it by week and arm".
+    It must show: A hand-in with a readable log produces one context_scored event with handed, used, chars and off-task counts; A hand-in whose log cannot be read…
+    Scope: hamstercule/node.py, hamstercule/board.py, hamstercule/hub.py, hamstercule/metrics.py, tests/test_metrics.py, tests/test_node.py.
+    Re-read .hamstercule/progress.md. If what you are doing now does not serve one of these, stop it and go back to the task.

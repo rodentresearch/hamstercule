@@ -1,1 +1,2 @@
 {"id": "T212#1", "thread": "T212", "from": "Pommedeterre08314-dc730941", "kind": "released", "text": "this node is stopping", "t": 1797619375}
+{"id": "T212#2", "thread": "T212", "from": "hub", "kind": "outside-scope", "text": "The change touches 3 file(s) outside the scope the task declared (hamstercule/node.py, hamstercule/drive.py, hamstercule/board.py, hamstercule/metrics.py, tests/test_refocus.py): hamstercule/hub.py, tests/test_metrics.py, tests/test_seed.py.", "t": 1797638514}
