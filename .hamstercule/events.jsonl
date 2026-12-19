@@ -5185,3 +5185,5 @@
 {"t": 1797641919, "event": "agent_measure", "task": "T218.do", "node": "Pommedeterre08314-dc730941", "v": 3, "run": "aa717a27ed98", "seq": 3, "program": "claude", "elapsed_ms": 208074, "ended": true, "status": "success", "calls": 22, "child": 0, "failed": 0, "kinds": {"read": 4, "search": 5, "edit": 1, "run": 1, "other": 0, "unknown": 0, "mixed": 11}, "contains": {"read": 11, "search": 13, "edit": 8, "run": 2}, "first_edit_attempt_ms": 61530, "first_edit_ms": 63748, "before_edit": {"calls": 7, "read": 5, "search": 4, "run": 0}}
 {"t": 1797641920, "event": "context_used", "task": "T218.do", "attempt": 1, "shown": ["K090", "K125", "K040", "K018", "K037", "K045", "K047", "K051", "K061", "K068", "K075", "K076", "K087", "K109", "K110", "K118", "K134", "K139", "K140", "K148", "K172", "K185", "T048"], "used": ["T048"]}
 {"t": 1797641920, "event": "lease_released", "task": "T218.do", "node": "Pommedeterre08314-dc730941", "why": "this node's claude account is out of usage"}
+{"t": 1797658227, "event": "leased", "task": "T220.do", "node": "Pommedeterre08314-dc730941"}
+{"t": 1797658227, "event": "leased", "task": "T218.do", "node": "Pommedeterre08314-dc730941"}
