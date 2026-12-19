@@ -175,6 +175,14 @@ verifier_minutes = 20
 #            "**/vitest.config.*", "**/vitest.workspace.*", "**/.mocharc*", ".github/workflows/**"]
 #                              # files that decide how a check runs (globs; ** spans folders). A change touching
 #                              # them is checked on its own, never in a batch, and said on the task
+# tests = ["tests/**", "**/test_*.py", "**/*_test.py", "**/*.test.*", "**/*.spec.*"]
+#                              # files that hold the project's tests (globs). A change that removes asserts or tests
+#                              # from one that existed before it, or newly skips a test, is marked `weakened`: said on
+#                              # the task, on the board line and in ham metrics. Adding tests, or editing a test file
+#                              # the same change created, is not marked
+# weakened = "note"            # what a weakened change comes to. "note": it is checked and lands as any other.
+#                              # "refuse": it is sent back with the reason, unless its report lists each test file
+#                              # changed and why under "## Tests changed" (the task asked for it), when it lands noted
 # effort = { easy = "medium", hard = "high" }      # the effort an agent program is asked to use for a task of
 #                              # this difficulty (easy, medium, hard: set when the task is posted or triaged);
 #                              # unset, the [models] effort applies. A hard task also gets twice the time

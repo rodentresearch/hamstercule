@@ -1736,6 +1736,133 @@ def touches(ws, st, item_id, item, d, now):
         messages.append(ws, item_id, "hub", "guarded",
                         f"The change touches files that decide how checks run (board.guarded): {', '.join(guarded[:12])}. "
                         + then, now)
+    weakens(ws, item_id, item, now)
+
+
+# --------------------------------------------------------------------------- changes that weaken tests
+
+# `board.tests`: the files that hold a project's tests. A change that removes asserts or tests from one of them that
+# existed on its base, or skips one, makes a check easier to pass, and the agent that wrote the change may be the one
+# whose check it is: it is marked `weakened`, and with `board.weakened = "refuse"` sent back unless its report says
+# why under `## Tests changed`.
+TESTS = ["tests/**", "**/test_*.py", "**/*_test.py", "**/*.test.*", "**/*.spec.*"]
+TESTS_CHANGED = "Tests changed"     # the report's heading under which an agent lists each test it removed and why
+_ASSERT = re.compile(r"\bassert\w*\b|\bself\.fail\w*\s*\(|\bexpect\s*\(|\.should\b|\bt\.(?:Error|Fatal)f?\s*\(")
+_TEST = re.compile(r"^\s*(?:async\s+)?def\s+test\w*\s*\(|^\s*func\s+Test\w*\s*\(|\b(?:it|test)\s*\(\s*['\"`]"
+                   r"|@Test\b|#\[test\]")
+_SKIP = re.compile(r"@(?:unittest\.)?skip\w*|\bskip(?:If|Unless)\b|\bpytest\.mark\.(?:skip\w*|xfail)\b"
+                   r"|\bpytest\.(?:skip|xfail)\s*\(|\bself\.skipTest\s*\(|\b(?:it|test|describe)\.(?:skip|todo)\s*\("
+                   r"|\bx(?:it|describe|test)\s*\(|@Disabled\b|@Ignore\b|\bt\.Skip\w*\s*\(|#\[ignore\]")
+
+
+def test_counts(removed, added) -> dict:
+    """What a diff of one test file takes away: asserts and tests removed, tests newly skipped (Python's `assert`,
+    `self.assert*`, `def test_*`, `@skip`/`skipIf`/`pytest.mark.skip`/`xfail`, and the like of other languages, line by
+    line). Net counts, so an assert rewritten in place takes nothing away, and a skip is put down to a test the same
+    diff adds before an existing one; comment lines are not counted."""
+    code = lambda lines: [ln for ln in lines if not ln.lstrip().startswith(("#", "//"))
+                          or ln.lstrip().startswith(("#[test]", "#[ignore]"))]        # noqa: E731
+    removed, added = code(removed), code(added)
+    n = lambda rx, lines: sum(1 for ln in lines if rx.search(ln))       # noqa: E731
+    new = n(_TEST, added) - n(_TEST, removed)       # a skip may be on a test this change adds: that one is its own
+    return {"asserts": max(0, n(_ASSERT, removed) - n(_ASSERT, added)),
+            "tests": max(0, -new),
+            "skipped": max(0, n(_SKIP, added) - n(_SKIP, removed) - max(0, new))}
+
+
+def weakened_tests(ws, base, sub) -> list:
+    """The test files (`board.tests`) that existed on `base` and that `sub` changes so that they test less:
+    [{"file", "asserts", "tests", "skipped"}]. A test file the change creates is its own, never counted; one it
+    moves is compared with what it was."""
+    pats = ws.cfg["board"].get("tests", TESTS)
+    out = git(ws.root, "diff", "-z", "--name-status", "-M", "--diff-filter=MDR", base, sub, check=False, raw=True).split("\0")
+    out, found, i = [x for x in out if x], [], 0
+    while i < len(out):
+        status = out[i]
+        old = out[i + 1] if i + 1 < len(out) else ""
+        new = out[i + 2] if status.startswith("R") and i + 2 < len(out) else old
+        i += 3 if status.startswith("R") else 2
+        if old == WS or old.startswith(WS + "/") or not within(pats, [old]):
+            continue
+        args = [f"{base}:{old}", f"{sub}:{new}"] if status.startswith("R") else [base, sub, "--", old]
+        diff = git(ws.root, "diff", "-U0", "--no-color", "--no-ext-diff", *args, check=False)
+        removed, added, body = [], [], False
+        for ln in diff.splitlines():
+            if ln.startswith("@@"):
+                body = True
+            elif ln.startswith("diff --git"):
+                body = False
+            elif body and ln.startswith("-"):
+                removed.append(ln[1:])
+            elif body and ln.startswith("+"):
+                added.append(ln[1:])
+        c = test_counts(removed, added)
+        if any(c.values()):
+            found.append({"file": old, **c})
+    return found
+
+
+def weakened_text(found, most=12) -> str:
+    part = lambda c: ", ".join(f"{c[k]} {w if c[k] == 1 else w + 's'} {how}" for k, w, how in       # noqa: E731
+                               (("asserts", "assert", "removed"), ("tests", "test", "removed"),
+                                ("skipped", "test", "newly skipped")) if c[k])
+    return "; ".join(f"{c['file']} ({part(c)})" for c in found[:most]) + (" and others" if len(found) > most else "")
+
+
+def tests_changed(ws, item_id, files) -> bool:
+    """Does the report handed in for `item_id` list each of `files` under a heading `## Tests changed`? That is
+    how an agent says that its task asked for a test to be removed or changed, and why."""
+    try:
+        text = ws.p("board", item_id, "report.md").read_text()
+    except OSError:
+        return False
+    said, on = [], None
+    for ln in text.splitlines():
+        m = HEADING.match(ln)
+        if m:
+            level = len(ln.lstrip()) - len(ln.lstrip().lstrip("#"))
+            if on is not None and level <= on:
+                on = None
+            if on is None and m.group(1).strip().lower().startswith(TESTS_CHANGED.lower()):
+                on = level
+        elif on is not None:
+            said.append(ln)
+    body = "\n".join(said)
+    return bool(body.strip()) and all(f in body or posixpath.basename(f) in body for f in files)
+
+
+def weakens(ws, item_id, item, now):
+    """Mark a handed-in change that weakens tests that existed before it, and say so on the task."""
+    found = weakened_tests(ws, item["base"], item["sub"])
+    item.pop("weakened", None)
+    item.pop("weakened_ok", None)
+    if not found:
+        return
+    ok = tests_changed(ws, item_id, [c["file"] for c in found])
+    refuse = str(ws.cfg["board"].get("weakened", "note")) == "refuse"
+    item["weakened"] = found[:20]
+    if ok:
+        item["weakened_ok"] = True
+    then = ("Its report lists them under \"## Tests changed\"." if ok else
+            f"Its report does not list them under \"## {TESTS_CHANGED}\", so it is sent back (board.weakened = refuse)."
+            if refuse else "It is checked and lands as any other change; this note keeps it visible.")
+    messages.append(ws, item_id, "hub", "weakened",
+                    f"The change weakens tests that existed before it (board.tests): {weakened_text(found)}. " + then,
+                    now)
+    ws.event("task_weakened", task=item_id, node=item.get("by"), attempt=item.get("attempt"),
+             files=[{k: c[k] for k in ("file", "asserts", "tests", "skipped")} for c in found[:20]],
+             listed=ok, refused=refuse and not ok)
+
+
+def refused_weakening(ws, item_id, item) -> str | None:
+    """Why a change is sent back for weakening tests, or None: only with `board.weakened = "refuse"`, and only
+    when its report does not list them under `## Tests changed`."""
+    if not item.get("weakened") or item.get("weakened_ok") or str(ws.cfg["board"].get("weakened", "note")) != "refuse":
+        return None
+    return (f"the change weakens tests that existed before it (board.tests): {weakened_text(item['weakened'])}. "
+            f"This run refuses that (board.weakened = refuse) unless the task asks for it: if it does, list each "
+            f"test file changed and why under a report section \"## {TESTS_CHANGED}\"; otherwise keep the tests "
+            "and make the code pass them")
 
 
 def adopt(ws, st, now):
@@ -2177,7 +2304,7 @@ def linked(root, tree, link) -> bool:
 
 def merge(hub, item_id, item, d, main, index):
     """The item's change on top of `main`, as one commit. Returns (commit, code, problems, why): `why` names what
-    kind of problem it is (nothing, conflict, there, scan), for what a send-back counts as, or `unchanged` for a
+    kind of problem it is (nothing, conflict, there, scan, weakened), for what a send-back counts as, or `unchanged` for a
     submission that changes nothing and whose report says that is the outcome (`## No change`): it is done."""
     root = hub.root
     code = strip_workspace(root, item["sub"], item["base"], f"{item_id}: {d['title']}", index)
@@ -2186,6 +2313,9 @@ def merge(hub, item_id, item, d, main, index):
             return None, code, ["the submission changes nothing, as its report says"], "unchanged"
         return None, code, ["the submission changes nothing outside the workspace (if no change is the right "
                             f"outcome, say why in a report section \"## {NO_CHANGE}\")"], "nothing"
+    refused = refused_weakening(hub.ws, item_id, item)
+    if refused:
+        return None, code, [refused], "weakened"
     rc, out, err = git_rc(root, "merge-tree", "--write-tree", "--name-only", "--merge-base", item["base"], main, code)
     lines = out.splitlines()
     if rc == 1:
@@ -2368,13 +2498,15 @@ def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
                     + (f"timed out after {chk['timed_out']}s" if chk.get("timed_out") else f"exit {chk.get('exit')}")
                     + ") on the change merged onto the integration branch. Run it on the merged result before "
                     "handing in.")
-        elif res.get("merge") in ("nothing", "scan"):
+        elif res.get("merge") in ("nothing", "scan", "weakened"):
             learned(ws, item_id, item, descriptor(ws, item_id) or {"title": item_id}, now, False,
-                    "changed nothing" if res["merge"] == "nothing" else "refused when merged", res["why"][0])
+                    {"nothing": "changed nothing", "weakened": "weakened existing tests"}.get(res["merge"],
+                                                                                             "refused when merged"),
+                    res["why"][0])
         else:
             item.pop("briefed", None)
             item.pop("used", None)
-        if res.get("check") or res.get("merge") in ("nothing", "scan") or item.get("conflicts", 0) > 1:
+        if res.get("check") or res.get("merge") in ("nothing", "scan", "weakened") or item.get("conflicts", 0) > 1:
             bounce(ws, st, item_id, item, now)
     else:
         item.pop("conflicts", None)
@@ -2391,7 +2523,9 @@ def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
         for ref in git(hub.root, "for-each-ref", "--format=%(refname)", f"refs/heads/ham/try/{item_id}.*").split():
             git(hub.root, "update-ref", "-d", ref, check=False)     # the attempts are in ham/main now
         ws.event("task_completed", task=item_id, by=item.get("by"), commit=res.get("landed"),
-                 **({"outcome": "no change"} if res.get("unchanged") else {}))
+                 **({"outcome": "no change"} if res.get("unchanged") else {}),
+                 **({"weakened": len(item["weakened"])} if item.get("weakened") and not res.get("unchanged")
+                    and not res.get("already") else {}))
         if res.get("unchanged"):        # kept like a written answer; the lessons it was given count as help
             d = descriptor(ws, item_id) or {"title": item_id}
             item.pop("seeded", None)
@@ -2696,6 +2830,7 @@ def rows(ws, st) -> list:
                     "check": (item.get("check") or {}).get("ok") if item.get("check") else None,
                     "why": item.get("why", [])[:2], "difficulty": d.get("difficulty"), "hot": bool(item.get("hot")),
                     "guarded": item.get("guarded", []), "outside": item.get("outside", []), "conflicts_with": clash,
+                    "weakened": item.get("weakened", []),
                     "check_flagged": item.get("flagged") if item["state"] == "input-required" else None,
                     "replaced_by": item.get("superseded_by"), "replaces": d.get("supersedes"),
                     "flags": "; ".join(f for f in (d.get("difficulty"),
@@ -2706,6 +2841,9 @@ def rows(ws, st) -> list:
                                                    "hot code" if item.get("hot") and item["state"] != "completed" else "",
                                                    "changes how checks run" if item.get("guarded")
                                                    and item["state"] != "completed" else "",
+                                                   "weakens tests: " + weakened_text(item["weakened"], 3)
+                                                   + (" (listed in its report)" if item.get("weakened_ok") else "")
+                                                   if item.get("weakened") else "",
                                                    "handed out again from " + time.strftime(
                                                        "%H:%M:%S", time.localtime(resting[item_id]))
                                                    if item_id in resting else "",

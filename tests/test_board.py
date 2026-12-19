@@ -1210,6 +1210,74 @@ class Repairs(unittest.TestCase):
         self.assertEqual((other["state"], other["bounces"]), ("open", 1))
         self.assertIn("the submission changes nothing outside the workspace", other["why"][0])
 
+    def test_a_change_that_weakens_existing_tests_is_marked_and_refused_unless_its_report_lists_it(self):
+        ws, root = self.ws, self.ws.root
+        head, _ = self.changes()
+        old = ("import unittest\n\n\nclass T(unittest.TestCase):\n    def test_add(self):\n"
+               "        self.assertEqual(1 + 1, 2)\n        assert 2 + 2 == 4\n")
+
+        def commit(parent, files):
+            env = {"GIT_INDEX_FILE": str(self.tmp / "idx2"), **IDENT}
+            git(root, "read-tree", parent, env=env)
+            for name, text in files.items():
+                blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=root, input=text.encode(),
+                                      capture_output=True).stdout.decode().strip()
+                git(root, "update-index", "--add", "--cacheinfo", f"100644,{blob},{name}", env=env)
+            return git(root, "commit-tree", git(root, "write-tree", env=env), "-p", parent, "-m", "c", env=IDENT)
+        base = commit(strip_workspace(root, head, head, "code only", self.tmp / "idx"), {"tests/test_calc.py": old})
+        sh(root, "update-ref", board.MAIN, base)
+        weak = old.replace("        assert 2 + 2 == 4\n", "")
+        subs = {"weak": commit(base, {"tests/test_calc.py": weak}),                     # an assert removed
+                "listed": commit(base, {"tests/test_calc.py": weak, "calc.py": CALC + "# 1\n"}),
+                "noted": commit(base, {"tests/test_calc.py": weak, "mul.py": MUL}),
+                "adds": commit(base, {"tests/test_calc.py": old.replace(
+                    "TestCase):\n", "TestCase):\n    def test_more(self):\n        assert 1\n\n"),
+                                      "tests/test_new.py": "def test_x():\n    pass\n"})}   # its own file, edited
+        report = "# r\n\n## What changed\n\nx\n\n## How it was checked\n\ny\n"
+        ids = {}
+
+        def hand_in(*names):
+            st = board.load(ws)
+            for name in names:
+                sub = subs[name]
+                i = ids[name] = board.post(ws, st, name, "x", "do", "tests", (), "human", True, 0)
+                ws.p("board", i).mkdir(parents=True, exist_ok=True)
+                ws.p("board", i, "report.md").write_text(
+                    report + ("\n## Tests changed\n\n- tests/test_calc.py: the task asks to drop that assert\n"
+                              if name == "listed" else ""))
+                ws.cfg["board"]["weakened"] = "note" if name == "noted" else "refuse"
+                item = st["items"][i]
+                item.update(state="checking", attempt=1, sub=sub, base=base, by="alice")
+                board.touches(ws, st, i, item, board.descriptor(ws, i), 1)
+            board.save(ws, st)
+        with ws.lock():
+            hand_in("weak", "listed", "adds")
+        st = board.load(ws)
+        self.assertEqual(st["items"][ids["weak"]]["weakened"],
+                         [{"file": "tests/test_calc.py", "asserts": 1, "tests": 0, "skipped": 0}])
+        note = [m["text"] for m in messages.read(ws, ids["weak"]) if m["kind"] == "weakened"]
+        self.assertIn("tests/test_calc.py (1 assert removed)", note[0])
+        self.assertNotIn("weakened", st["items"][ids["adds"]])                     # adding tests is not marked
+        self.assertFalse([m for m in messages.read(ws, ids["adds"]) if m["kind"] == "weakened"])
+        self.assertIn("weakens tests: tests/test_calc.py", board.text(ws, st))
+        ws.cfg["board"]["weakened"] = "refuse"
+        hub = Hub(ws)
+        board.work(hub, 100)
+        st = board.load(ws)
+        w = st["items"][ids["weak"]]
+        self.assertEqual((w["state"], w["bounces"]), ("open", 1))                 # sent back, no check run for it
+        self.assertIn("weakens tests", w["why"][0])
+        self.assertIn("## Tests changed", w["why"][0])
+        self.assertEqual(st["items"][ids["listed"]]["state"], "completed")        # listed in its report: lands
+        self.assertEqual(st["items"][ids["adds"]]["state"], "completed")
+        with ws.lock():                                                           # by default it lands, noted
+            hand_in("noted")
+        board.work(hub, 101)
+        st = board.load(ws)
+        self.assertEqual(st["items"][ids["noted"]]["state"], "completed")
+        m = metrics.weakened_tests(ws.read_jsonl(ws.p("events.jsonl")))
+        self.assertEqual((m["marked"], m["landed"], m["by_program"]["unknown"]["refused"]), (3, 2, 1))
+
     def test_notes_are_numbered_without_reading_the_thread_again(self):
         ws = self.ws
         ids = [messages.append(ws, "T001", "hub", "note", f"n{i}", i)["id"] for i in range(3)]

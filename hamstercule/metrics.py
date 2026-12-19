@@ -42,7 +42,7 @@ def sent_back_why(e) -> str:
     """Why the hub sent a task back, in four words: conflict, check, already_present or other."""
     why = " ".join(map(str, e.get("why") or []))
     return "conflict" if "conflicts in" in why else "check" if "the check" in why else \
-        "already_present" if "already there" in why else "other"
+        "already_present" if "already there" in why else "weakened_tests" if "weakens tests" in why else "other"
 
 
 def spread(xs) -> dict:
@@ -1178,6 +1178,43 @@ def give_back_lines(g) -> list:
     return out
 
 
+def weakened_tests(ev) -> dict:
+    """The "Weakened tests" block (T220): changes the hub marked for removing asserts or tests from test files that
+    existed before them, or skipping them (`task_weakened`, one per hand-in), how many of those were sent back for
+    it (board.weakened = refuse) and how many landed (`task_completed` with `weakened`), per program. A task's
+    program is that of the last agent run measured on it by the node that handed it in; "unknown" without one."""
+    prog = {}
+    for e in ev:
+        m = measure(e) if e["event"] == "agent_measure" else measure(e.get("measure")) \
+            if e["event"] == "agent_activity" else None
+        if m:
+            prog[(str(e.get("task")).split(".")[0], e.get("node"))] = m["program"]
+    of = lambda task, node: prog.get((str(task).split(".")[0], node), "unknown")     # noqa: E731
+    rows = {}
+    for e in ev:
+        if e["event"] == "task_weakened":
+            c = rows.setdefault(of(e.get("task"), e.get("node")), Counter())
+            c["marked"] += 1
+            c["refused"] += e.get("refused") is True
+            c["listed"] += e.get("listed") is True
+        elif e["event"] == "task_completed" and e.get("weakened"):
+            rows.setdefault(of(e.get("task"), e.get("by")), Counter())["landed"] += 1
+    keys = ("marked", "listed", "refused", "landed")
+    return {"landed": sum(c["landed"] for c in rows.values()), "marked": sum(c["marked"] for c in rows.values()),
+            "by_program": {p: {k: c[k] for k in keys} for p, c in sorted(rows.items())}}
+
+
+def weakened_lines(w) -> list:
+    """The 'Weakened tests' lines of `text`."""
+    if not w or not w.get("marked") and not w.get("landed"):
+        return ["Weakened tests: no change has removed or skipped tests that existed before it (task_weakened)."]
+    out = [f"Weakened tests: {w['landed']} landed change(s) removed or skipped tests that existed before them; "
+           f"{w['marked']} hand-in(s) marked:"]
+    out += [f"  {p}: {c['marked']} marked, {c['listed']} listed under ## Tests changed, {c['refused']} sent back, "
+            f"{c['landed']} landed" for p, c in w["by_program"].items()]
+    return out
+
+
 def termination_lag(ev) -> dict:
     """The "Termination lag" block (T214): per program, the calls and minutes an agent run went on after its task's
     check first passed after its last edit (`check_passed_in_run`, one per run), median and p90 with n, apart for
@@ -1347,6 +1384,7 @@ def compute(ws) -> dict:
     out["context_focus"] = context_focus(ev, bool(out["agents"].get("ab_window_ended")))
     out["give_backs"] = give_backs(ev, time.time())
     out["termination_lag"] = termination_lag(ev)
+    out["weakened_tests"] = weakened_tests(ev)
     out["agents"] = mask(out["agents"])     # last: baseline read the unmasked blocks; text and --json see these
     out["not_measured"] = NOT_MEASURED
     return out
@@ -1401,6 +1439,7 @@ def text(m) -> str:
     lines += context_focus_lines(m.get("context_focus"))
     lines += give_back_lines(m.get("give_backs"))
     lines += termination_lag_lines(m.get("termination_lag"))
+    lines += weakened_lines(m.get("weakened_tests"))
     lines.append("Not measured here:")
     lines += [f"  - {x}" for x in m["not_measured"]]
     return "\n".join(lines)

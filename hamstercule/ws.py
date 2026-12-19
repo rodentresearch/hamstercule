@@ -53,6 +53,7 @@ DEFAULTS = {
               "guarded": ["**/conftest.py", "**/pytest.ini", "**/tox.ini", "**/noxfile.py", "**/setup.cfg",
                           "**/jest.config.*", "**/vitest.config.*", "**/vitest.workspace.*", "**/.mocharc*",
                           ".github/workflows/**"],
+              "tests": ["tests/**", "**/test_*.py", "**/*_test.py", "**/*.test.*", "**/*.spec.*"], "weakened": "note",
               "effort": {"easy": "medium", "hard": "high"},
               "acceptance_after": 5, "acceptance_range": [0.5, 2.0],
               "seed_files": 5, "seed_symbols": 3, "seed_ab": False, "codemap": True, "codemap_ab": False,
