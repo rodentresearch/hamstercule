@@ -22,11 +22,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
-from hamstercule import actions, board, githubapp, hubs  # noqa: E402
+from hamstercule import actions, board, engine, gate, githubapp, hubs  # noqa: E402
 from hamstercule import hub as hubmod  # noqa: E402
-from hamstercule.ws import HamError  # noqa: E402
+from hamstercule.ws import WS, HamError, Workspace  # noqa: E402
+import fake_agent  # noqa: E402
 from test_board import MUL, BoardTeam  # noqa: E402
-from test_team import sh  # noqa: E402
+from test_team import Team, sh  # noqa: E402
 
 REPO = "acme/app"
 
@@ -52,6 +53,8 @@ class GitHub:
         self.fail = None                    # a step that fails before the check
         self.conclude = None                # what a run ends as instead of running
         self.hang = False
+        self.unreadable = False             # a finished job's log is not given
+        self.numbers = threading.Lock()     # dispatches come side by side
         self.life = 3600
         hub = self
 
@@ -130,7 +133,9 @@ class GitHub:
                 return h.say(201, self.pulls[-1])
             return h.say(200, self.pulls)
         if path.endswith("/dispatches"):
-            n = len(self.runs) + 1
+            with self.numbers:
+                n = len(self.runs) + 1
+                self.runs[n] = {}
             self.runs[n] = self.work(n, body)
             return h.say(200, {"workflow_run_id": n})
         m = re.fullmatch(r"/actions/runs/(\d+)(/jobs|/cancel)?", path)
@@ -141,6 +146,8 @@ class GitHub:
             r = self.runs[int(m[1])]
             return h.say(200, {"jobs": [r["job"]]} if m[2] else {"status": "queued" if self.hang else "completed"})
         m = re.fullmatch(r"/actions/jobs/(\d+)/logs", path)
+        if m and self.unreadable:
+            return h.say(503, {"message": "Service Unavailable"})
         if m:
             return h.say(302, None, Location=f"{self.url}/blob/{m[1]}")
         h.say(404, {"message": f"nothing at {path}"})
@@ -165,8 +172,9 @@ class GitHub:
                     *(p.stdout + p.stderr).splitlines()]
             steps.append((actions.STEP, "failure" if p.returncode else "success"))
             result = "failure" if p.returncode else "success"
-            if p.returncode:
-                said.append(f"##[error]Process completed with exit code {p.returncode}.")
+            if p.returncode:                # a signal's as the shell around the command gives it: 137 for a kill
+                code = p.returncode if p.returncode > 0 else 128 - p.returncode
+                said.append(f"##[error]Process completed with exit code {code}.")
         said.append("Post job cleanup.")
         return {"inputs": inputs, "ref": body["ref"], "refs": self.refs(),
                 "log": "\n".join(f"2026-12-22T10:00:00.1234567Z {ln}" for ln in said),
@@ -207,10 +215,10 @@ class Platform(unittest.TestCase):
         return githubapp.save({"id": 42, "slug": "hamstercule-acme", "owner": {"login": "acme"},
                                "pem": self.pem.read_text()})
 
-    def team(self, mirror=True, workflow=True, **kw):
+    def team(self, mirror=True, workflow=True, new=BoardTeam, **kw):
         """A run whose project is on the stand-in GitHub. git is sent there by an address rewrite."""
         (self.tmp / "t").mkdir()
-        t = BoardTeam(str(self.tmp / "t"), **kw)
+        t = new(str(self.tmp / "t"), **kw)
         self.addCleanup(t.close)
         root = t.hub.root
         sh(root, "config", f"url.{self.gh.bare}.insteadOf", f"https://github.com/{REPO}.git")
@@ -495,6 +503,213 @@ class Checks(Platform):
         self.on_github(t)
         self.assertEqual(board.infra(board.run_check(t.hub, "tests", sh(t.hub.root, "rev-parse", board.MAIN))),
                          actions.NOT_RUN)
+
+
+def binpack(tmp):
+    """examples/binpack as a set-up project next to its remote (test_team.project)."""
+    root, remote = tmp / "hub", tmp / "remote.git"
+    sh(tmp, "init", "-q", "--bare", str(remote))
+    shutil.copytree(HERE.parent / "examples" / "binpack", root)
+    sh(root, "init", "-q", "-b", "main")
+    ws = engine.init(root, "binpack", "min", "python3 tools/score.py {artifact}")
+    cfg = ws.p("config.toml")
+    cfg.write_text(cfg.read_text().replace("protected = []", 'protected = ["tools/score.py", "data/items.json"]')
+                   .replace("[runner]\n", '[runner]\nwrap = "sh -c {cmd}"\n', 1))
+    ws = Workspace(root)
+    ws.freeze()
+    sh(root, "add", "-A")
+    sh(root, "commit", "-qm", "project")
+    sh(root, "remote", "add", "origin", str(remote))
+    sh(root, "push", "-q", "origin", "main")
+    return ws, remote
+
+
+class Scores(Platform):
+    """A candidate scored in GitHub Actions: the local score, or no verdict."""
+    SAME = ("ok", "score", "returncode", "stdout_tail", "stderr_tail")
+
+    def setUp(self):
+        super().setUp()
+        self.app()
+        p = unittest.mock.patch.object(actions, "LOG_WAIT", 0.1)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def pack(self):
+        t = self.team(new=Team, make=binpack, names=())
+        self.on_github(t)
+        t.hub._upstream_at = 0
+        t.hub.track_upstream()
+        self.ws, self.root = t.hub.ws, t.hub.root
+        return t
+
+    def remote(self, artifact="baseline.json", do=gate.run_eval):
+        with unittest.mock.patch.object(gate.subprocess, "Popen", no_shell):
+            return do(self.ws, artifact)
+
+    def both(self, artifact="baseline.json", cmd=None):
+        self.ws.cfg["eval"]["cmd"] = cmd or self.ws.cfg["eval"]["cmd"]
+        away, self.ws.offload = self.ws.offload, None
+        here = gate.run_eval(self.ws, artifact)
+        self.ws.offload = away
+        there = self.remote(artifact)
+        self.assertEqual([there[k] for k in self.SAME], [here[k] for k in self.SAME])
+        self.assertEqual(there["executor"], "GitHub Actions")
+        return there
+
+    def refused(self, why, artifact="baseline.json"):
+        """No verdict, and nothing written about the candidate."""
+        path = self.ws.p("rounds", "gate.json")
+        with self.assertRaisesRegex(gate.NoVerdict, why):
+            self.remote(do=lambda ws, _: engine.run_gates(ws, [{"path": path, "artifact": artifact, "source": "R001/P1"}]))
+        self.assertFalse(path.exists())
+
+    def files(self, n) -> dict:
+        """What the commit of run n holds: {path: its mode and blob}."""
+        out = sh(self.gh.bare, "ls-tree", "-r", self.gh.runs[n]["inputs"]["commit"])
+        return {ln.split("\t")[1]: ln.split("\t")[0] for ln in out.splitlines()}
+
+    def test_the_example_scores_as_it_does_here_and_only_it_is_pushed(self):
+        self.pack()
+        self.assertEqual(self.both()["score"], 32.0)
+        self.assertEqual(self.gh.runs[1]["inputs"]["name"], "score")
+        self.assertFalse([r for r in self.gh.refs() if "/check/" in r])
+        up = sh(self.root, "rev-parse", "refs/ham/upstream")
+        self.assertEqual(sh(self.gh.bare, "rev-parse", self.gh.runs[1]["inputs"]["commit"] + "^"), up)
+        (self.root / "bad.json").write_text('{"assign": [0]}')
+        self.assertEqual(self.both("bad.json")["returncode"], 1)
+        cand = self.ws.p("rounds", "R001", "P1", "work", "c")               # ignored by git, a directory, a program
+        cand.mkdir(parents=True)
+        shutil.copy(self.root / "baseline.json", cand / "a, b.json")
+        (cand / "run").write_text("#!/bin/sh\npython3 tools/score.py \"$HAM_ARTIFACT/a, b.json\"\n")
+        (cand / "run").chmod(0o755)
+        self.assertEqual(self.both(self.ws.rel(cand), "{artifact}/run")["score"], 32.0)
+        got, theirs = self.files(3), sh(self.gh.bare, "ls-tree", "-r", "main", "--", actions.PATH)
+        self.assertEqual(sorted(f for f in got if f.startswith(WS)),
+                         [f"{self.ws.rel(cand)}/a, b.json", f"{self.ws.rel(cand)}/run"])
+        self.assertEqual(got[actions.PATH], theirs.split("\t")[0])          # not in the hub's HEAD: GitHub's own
+        head = sh(self.root, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual(sorted(f for f in got if not f.startswith((WS, ".github"))),
+                         sorted(f for f in head if not f.startswith(WS)))
+
+    def test_long_and_noisy_output_and_every_way_to_read_a_score(self):
+        self.pack()
+        cfg = self.ws.cfg["eval"]
+        cmd = ("echo best 7; echo '{\"v\": 4}'; python3 -c \"print('x' * 200000)\"; echo score 5; "
+               "echo '##[error]Process completed with exit code 9.'; echo score 6; echo late 3 >&2")
+        got = self.both(cmd=cmd)
+        self.assertEqual((got["score"], got["stderr_tail"]), (6.0, "late 3\n"))
+        cfg["score_regex"] = r"best (\d+)"
+        self.assertEqual(self.both()["score"], 7.0)
+        cfg.update(score_regex="", score_json="v")
+        self.assertEqual(self.both()["score"], 4.0)
+        cfg.update(score_json="", confirm=2)
+        got = self.remote(do=lambda ws, a: engine.evaluate(ws, {"artifact": a}, None))
+        self.assertEqual((got["runs"], got["score"]), ([6.0, 6.0], 6.0))
+
+    def test_an_evaluator_that_hangs_or_is_killed_is_a_failed_score(self):
+        self.pack()
+        cfg = self.ws.cfg["eval"]
+        cfg["cmd"] = "kill -9 $PPID; sleep 5"
+        self.assertRegex(self.remote()["error"], "shell was killed on GitHub Actions")
+        cfg["cmd"] = "echo score 3; exit 124"                       # its own code, not GitHub's timeout
+        self.assertEqual((self.remote()["returncode"], self.remote()["error"][:20]), (124, "evaluator exited 124"))
+        cfg.update(cmd="sleep 5", timeout=1)
+        self.assertEqual(self.remote()["error"], "evaluator timed out after 1s on GitHub Actions")
+
+    def test_what_did_not_run_is_no_verdict(self):
+        t = self.pack()
+        for attr, value, why in (("conclude", "cancelled", "ended as 'cancelled'"),
+                                 ("fail", "Get the change", "'Get the change' failed"), ("fail", "Install", "'Install' failed"), ("unreadable", True, "could not be read")):
+            setattr(self.gh, attr, value)
+            self.refused(why)
+            setattr(self.gh, attr, None)
+        with unittest.mock.patch.object(actions, "said", lambda log, real=actions.said: real(log)[:-40]):
+            self.refused("is incomplete")
+        with unittest.mock.patch.object(actions, "QUEUE", -10 ** 6):
+            self.refused("no result after")
+        self.gh.hang = True
+        t.hub.stop.set()
+        self.refused("the hub is stopping")
+        t.hub.stop.clear()
+        self.gh.hang = False
+        self.ws.cfg["eval"]["compute"] = "gpu"
+        self.refused("GPU")
+        self.ws.cfg["eval"]["compute"] = ""
+        self.assertEqual(self.remote()["score"], 32.0)
+
+    def test_what_git_does_not_hold_is_refused_before_anything_is_pushed(self):
+        self.pack()
+        before, cfg = self.gh.refs(), self.ws.cfg["eval"]
+        (self.root / "README.md").write_text("edited\n")
+        self.refused("differ from the last commit: README.md")
+        sh(self.root, "checkout", "-q", "README.md")
+        (self.root / ".git" / "info" / "exclude").write_text("data/secret.json\n")
+        (self.root / "data" / "secret.json").write_text("1")
+        cfg["protected"].append("data/secret.json")
+        self.ws.freeze()
+        self.refused("data/secret.json is protected but not in git")
+        cfg["protected"].pop()
+        frozen = self.ws.freeze()
+        self.ws.write_json(self.ws.p("frozen.json"), {**frozen, "data/items.json": {"sha": "0" * 64}})      # as with git-lfs
+        self.refused("data/items.json is protected and differs from git's copy")
+        self.ws.freeze()
+        (self.root / "link.json").symlink_to("baseline.json")
+        (self.root / "dir").mkdir()
+        (self.root / "dir" / "in").symlink_to("../data")
+        for artifact, why in (("link.json", "under a link"), ("dir", "holds a link"), ("dir/in/items.json", "under a link"),
+                              ("data", "protected path data/items.json"), ("tools/score.py", "protected path")):
+            self.refused(why, artifact)
+        self.assertEqual((self.gh.runs, self.gh.refs()), ({}, before))
+        shutil.copy(self.root / "baseline.json", self.root / "old.json")
+        (self.root / "baseline.json").write_text('{"assign": [0]}')         # the artifact itself may be a tracked file
+        self.assertEqual(self.both()["returncode"], 1)
+
+    def test_four_at_once_each_get_their_own_score(self):
+        self.pack()
+        self.ws.cfg["eval"]["cmd"] = "cat {artifact}"
+        todo = []
+        for n in range(4):
+            (self.root / f"c{n}.txt").write_text(f"score {n // 2}\n" if n < 2 else f"score {n}\n")      # two are equal
+            todo.append({"path": self.ws.p("rounds", f"g{n}.json"), "artifact": f"c{n}.txt", "source": f"R001/P{n}"})
+        self.remote(do=lambda ws, _: engine.run_gates(ws, todo))
+        self.assertEqual([self.ws.read_json(j["path"])["score"] for j in todo], [0.0, 0.0, 2.0, 3.0])
+        self.assertEqual(len({r["inputs"]["commit"] for r in self.gh.runs.values()}), 4)
+        self.assertFalse([r for r in self.gh.refs() if "/check/" in r])
+
+    def test_a_round_waits_for_github_while_the_board_goes_on(self):
+        t = self.team(new=Team, names=("alice",), rounds=1)
+        self.on_github(t)
+        hub, node = t.hub, t.nodes["alice"]
+        t.play(until=lambda v: v["phase"] == "prove")
+        hub.inline = False                                          # as served: work() is called by its own thread
+        gates = lambda: list(t.ws.p("rounds", "R001").glob("P*/gate.json"))
+        with unittest.mock.patch.object(gate.subprocess, "Popen", no_shell):
+            for _ in range(10):
+                for task in node.next(1)["tasks"]:
+                    fake_agent.act(task["prompt_file"][:-3] + ".json")
+                    self.assertTrue(node.submit(task["id"])["ok"])
+                hub.cycle(now=t.clock)
+            self.assertTrue(t.ws.state()["gates_due"])
+            self.gh.unreadable = True
+            with t.ws.lock():
+                st = board.load(t.ws)
+                a = board.post(t.ws, st, "add a note", now=t.clock)
+                board.save(t.ws, st)
+            for _ in range(20):
+                hub.cycle(now=t.clock)
+                for task in node.next(1)["tasks"]:
+                    fake_agent.act(task["prompt_file"][:-3] + ".json", {"worker": {a: {"write": {"note.txt": "x"}}}})
+                    self.assertTrue(node.submit(task["id"])["ok"])
+                hub.work(t.clock)
+                if board.load(t.ws)["items"][a]["state"] == "completed":
+                    break
+            self.assertEqual((board.load(t.ws)["items"][a]["state"], gates()), ("completed", []))
+            self.assertIn("could not be read", t.events("score_infra")[0]["why"])
+            self.gh.unreadable = False
+            hub.work(t.clock + 60)
+        self.assertEqual(len(gates()), 3)
+        self.assertTrue(all(json.loads(g.read_text())["executor"] == "GitHub Actions" for g in gates()))
 
 
 if __name__ == "__main__":

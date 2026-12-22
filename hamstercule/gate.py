@@ -138,13 +138,15 @@ def run_eval(ws, artifact, cmd=None) -> dict:
         return {**res, "error": "artifact path does not exist"}
     away = getattr(ws, "offload", None)
     if away and (template == cfg["cmd"] or template not in (cfg["heldout_cmd"], cfg["final_cmd"])):
-        got = away(cmd, shown)          # [eval] compute: on the hub's cluster (held-out data stays here)
+        got = away(cmd, shown)          # the hub's cluster, or GitHub Actions (held-out data stays here)
         if got is not None:
             res.update(seconds=got.get("seconds"), returncode=got.get("exit"), stdout_tail=got["tail"][-1500:],
-                       stderr_tail="", executor=got.get("executor"))
+                       stderr_tail=got.get("stderr", "")[-1500:], executor=got.get("executor"))
             if got.get("timed_out"):        # by the executor: a candidate can hang
                 return {**res, "error": f"evaluator timed out after {got['timed_out']}s on "
                                         f"{got.get('executor') or 'the cluster'}"}
+            if got.get("killed"):
+                return {**res, "error": f"the evaluator's shell was killed on {got.get('executor')}"}
             if got.get("exit") != 0:
                 return {**res, "error": f"evaluator exited {got.get('exit')} on {got.get('executor') or 'the cluster'} "
                                         f"(candidate invalid or evaluator failed)"}

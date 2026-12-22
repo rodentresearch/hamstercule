@@ -360,7 +360,7 @@ class Hub:
 
     def __init__(self, root):
         self.ws = Workspace(root)
-        self.ws.offload = self.offload_eval     # [eval] compute: scored on the cluster
+        self.ws.offload = self.offload_eval     # scored on the cluster, or in GitHub Actions
         self.root = self.ws.root
         from . import compute
         machines, path = compute.published(self.ws), self.ws.p("cluster.json")
@@ -2554,12 +2554,19 @@ class Hub:
 
     def offload_eval(self, cmd, artifact) -> dict | None:
         """Score a candidate on the cluster when [eval] compute asks for it and there are executors: the
-        project's tracked files and the artifact go as the job's files. None: score it here, as always. A job the
-        machinery lost raises NoVerdict; one its executor timed out is a result, as a candidate can hang."""
-        from . import compute
+        project's tracked files and the artifact go as the job's files. Else in GitHub Actions when the checks run
+        there (actions.score). None: score it here, as always. A job the machinery lost raises NoVerdict; one its
+        executor timed out is a result, as a candidate can hang."""
+        from . import actions, compute
         e = self.ws.cfg["eval"]
         spec = {"compute": e.get("compute") or "", "vram_gb": float(e.get("vram_gb") or 0), "timeout": int(e["timeout"])}
-        if not board.offloaded(self, spec):
+        where = board.place(self, spec)
+        if where == "github":
+            if spec["compute"] == "gpu":
+                raise gate.NoVerdict("[eval] compute asks for a GPU: the cluster has no executor, and GitHub's "
+                                     "standard machine has none")
+            return actions.score(self, cmd, artifact, spec["timeout"])
+        if where != "cluster":
             return None
         files = [f for f in git(self.root, "ls-files", "-z").split("\0") if f and not f.startswith(WS + "/")]
         t0 = time.time()
