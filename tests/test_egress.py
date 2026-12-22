@@ -102,7 +102,8 @@ class ProxyAlone(Case):
         self.addCleanup(c.close)
         c.settimeout(10)
         c.connect(self.path)
-        c.sendall(data)
+        if data:                                # a proxy that is full has closed already: sending even nothing then fails
+            c.sendall(data)
         return c
 
     def ask(self, data) -> tuple:
@@ -1001,7 +1002,7 @@ class WholeRun(Case):
     def join(self, name="alice", **kw):
         proj = self.tmp / name
         if not proj.exists():
-            subprocess.run(["git", "clone", "-q", str(self.t.remote), str(proj)], check=True)
+            subprocess.run(["git", "clone", "-q", "--no-local", str(self.t.remote), str(proj)], check=True)
             self.t.tokens[name] = self.t.hub.invite(name, ["build"])
             self.t.hub.handle([], now=self.t.clock)
         with contextlib.redirect_stdout(io.StringIO()) as out:

@@ -1455,7 +1455,7 @@ class SeveralRuns(unittest.TestCase):
                                                      "    def test_add(self):\n        self.assertEqual(calc.add(1, 2), 3)\n")
         for a in (["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]):
             subprocess.run(["git", *a], cwd=work, check=True, capture_output=True)
-        subprocess.run(["git", "clone", "-q", "--bare", str(work), str(bare)], check=True, capture_output=True)
+        subprocess.run(["git", "clone", "-q", "--no-local", "--bare", str(work), str(bare)], check=True, capture_output=True)
         return str(bare)
 
     def test_a_project_is_added_in_one_command_and_listed_with_the_others(self):

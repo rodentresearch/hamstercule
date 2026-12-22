@@ -34,8 +34,21 @@ def test_git():
     return list(GIT)
 
 
+class GitFailed(subprocess.CalledProcessError):
+    """What git said is in the message, so a check's log holds the cause."""
+    def __str__(self):
+        return f"{super().__str__()}\n{(self.stderr or '').strip()}"
+
+
 def sh(cwd, *args):
-    return subprocess.run([*GIT, *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+    """git, in a repository of the test's own. A clone of a path copies the source's objects folder file by file, and dies
+    when a push or git's own maintenance changes it meanwhile (git-clone(1), --local): --no-local asks upload-pack."""
+    if args[0] == "clone":
+        args = ("clone", "--no-local", *args[1:])
+    p = subprocess.run([*GIT, *args], cwd=cwd, capture_output=True, text=True)
+    if p.returncode:
+        raise GitFailed(p.returncode, p.args, p.stdout, p.stderr)
+    return p.stdout.strip()
 
 
 def stop(proc):
