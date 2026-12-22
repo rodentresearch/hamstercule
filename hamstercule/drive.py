@@ -1467,6 +1467,8 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     if deadline is not None:
         limit = min(limit, max(0, deadline - time.time()))
     prompt = carry_on(task) if resumed else first_words(h, task)
+    if box is not None and egress_mode(box) == "closed":        # on the same line for a member's own command
+        prompt = prompt.rstrip() + (" " if h.custom else "\n\n") + egress.passage(box["egress"])
     piped = streaming and h.stdin               # the prompt, and any note after it, go on stdin
     refocus = refocus if piped else None
     if watch is not None and not piped:         # it reads nothing while it works: measured, never told

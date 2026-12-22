@@ -40,6 +40,10 @@ SETS = {"pypi": ("pypi.org", "files.pythonhosted.org"),
         "github": ("github.com", "api.github.com", "codeload.github.com", "raw.githubusercontent.com")}
 BASE_URLS = ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "GOOGLE_GEMINI_BASE_URL")    # where a program's model is instead
 PROXIES = ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY")
+SAYS = "sandbox egress: "   # how the proxy's own answers begin
+UNLISTED = "this sandbox's list of allowed hosts does not have "        # both are read back by `refusal`
+PRIVATE = " is at a private address"
+TOLD_MAX = 20               # hosts an agent is told by name
 
 
 class Refused(Exception):
@@ -175,8 +179,66 @@ def allowlist(hosts=(), words=(), env=None) -> tuple:
 
 def entries(way) -> set:
     """The different hosts, each with its port, that `box["egress"]` lets through."""
-    rules = {("*." if under else "") + joined(host, port) for under, host, port in map(parse_rule, way["allow"])}
-    return rules | {joined(*exact_pair(p)) for p in way["exact"]}
+    return set(listed(way))
+
+
+def listed(way) -> list:
+    """`entries`, in the order of the list."""
+    rules = [("*." if under else "") + joined(host, port)
+             for under, host, port in map(parse_rule, way.get("allow") or ())]
+    return list(dict.fromkeys(rules + [joined(*exact_pair(p)) for p in way.get("exact") or ()]))
+
+
+# ---- what an agent in a closed sandbox is told
+
+def passage(way) -> str:
+    """What limits the agent, for the end of its first message. One line with no quote, backtick or other sign that a
+    shell acts on, but for the `*` of a rule: a member's own command may put the prompt in a shell line."""
+    hosts = [h.removesuffix(f":{PORT}") for h in listed(way)]
+    more = len(hosts) - TOLD_MAX
+    names = ", ".join(hosts[:TOLD_MAX]) + (f" and {more} more" if more > 0 else "")
+    return ("The network of this sandbox is closed"
+            + (f" except for these hosts: {names}. Any other host is refused with a 403" if hosts else
+               ": every host is refused with a 403")
+            + ", by a list that only the member who runs this node can change. Do not look for a way round it. If the "
+            "task needs another host, name that host with ham work ask or in your report, and go on with what can be "
+            "done without it.")
+
+
+def get(url, *a, **kw) -> tuple:
+    """web._get for `ham fetch` and `ham search` in a closed sandbox, where no name resolves: with no guard of its
+    own, since the proxy checks the address after the list. HamError where the proxy refuses the host."""
+    from . import web
+    from .ws import HamError
+    try:
+        got = web._get(url, *a, **kw)
+    except HamError as e:
+        if "Tunnel connection failed: 403" in str(e):
+            raise HamError(refusal(str(e), url)) from None
+        raise
+    # web._get keeps no headers, so the proxy's 403 is known by how its body begins, not by X-Ham-Egress.
+    said = got[2][:1000].decode(errors="replace") if got[0] == 403 else ""
+    if said.startswith(SAYS):
+        raise HamError(refusal(said, url))
+    return got
+
+
+def refusal(said, url) -> str:
+    """One line for an agent whose request the proxy refused, from what the proxy `said`: that names the host, which
+    after a redirect is not the one in `url`."""
+    m = re.search(r"(\S+)" + re.escape(PRIVATE), said)
+    if m:
+        return (f"this node does not let its sandboxes reach {m[1]}: the name is allowed, but it leads to a private "
+                "address. The member who runs this node can allow that very address with its port (`--allow "
+                "ADDRESS:PORT`)")
+    m = re.search(re.escape(UNLISTED) + r"(\S+)", said)
+    try:
+        host = m[1] if m else joined(*url_pair(url))
+    except ValueError:
+        host = urlsplit(url).hostname or url
+    host = host.removesuffix(f":{PORT}")
+    return (f"this node's list of allowed hosts refuses {host}. The member who runs this node can allow it "
+            f"(`--allow {host}`)")
 
 
 # ---- bytes
@@ -362,7 +424,7 @@ class Proxy:
         listed = exact or any(matches(r, host, port) for r in self.allow)
         if not listed and not self.log_only:
             self.note(host, port, "refused")
-            raise Refused(f"this sandbox's list of allowed hosts does not have {joined(host, port)}")
+            raise Refused(UNLISTED + joined(host, port))
         try:
             found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         except OSError as e:
@@ -373,8 +435,8 @@ class Proxy:
             return found, *(("allowed", "unreachable") if good else ("would refuse", "would refuse"))
         if not good:
             self.note(host, port, "refused")
-            raise Refused(f"{joined(host, port)} is at a private address, and this sandbox's list does not have it "
-                          "as a host that may be")
+            raise Refused(f"{joined(host, port)}{PRIVATE}, and this sandbox's list does not have it as a host that "
+                          "may be")
         return good, "allowed", "unreachable"
 
     @contextlib.contextmanager
@@ -462,10 +524,13 @@ def request(lines) -> tuple:
 
 
 def say(c, code, why):
-    body = f"sandbox egress: {why}\n".encode()
+    """An answer of the proxy's own. A refusal (403) is marked as one, to be told from a site's own 403, and gives its
+    reason in the status line too: of the answer to a CONNECT, that is all most clients show."""
+    body = f"{SAYS}{why}\n".encode()
     what = {400: "Bad Request", 403: "Forbidden", 502: "Bad Gateway", 503: "Service Unavailable"}[code]
+    what, mark = (f"{what}: {why}", "X-Ham-Egress: refused\r\n") if code == 403 else (what, "")
     with contextlib.suppress(OSError):
-        c.sendall(f"HTTP/1.1 {code} {what}\r\nContent-Type: text/plain; charset=utf-8\r\n"
+        c.sendall(f"HTTP/1.1 {code} {what}\r\n{mark}Content-Type: text/plain; charset=utf-8\r\n"
                   f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
 
 

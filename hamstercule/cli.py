@@ -2021,13 +2021,20 @@ def cmd_capture(args):
     return 1 if bad else 0
 
 
+def _web_get() -> dict:
+    """How `ham search` and `ham fetch` read: in a sandbox whose network is closed, through the node's proxy, which
+    resolves the names and checks the addresses (egress.get); anywhere else, web.py's own way."""
+    from . import egress
+    return {"get": egress.get} if os.environ.get("HAM_EGRESS") == "closed" else {}
+
+
 def cmd_search(args):
     """Search the web or arXiv from the shell, for an agent whose program has no search tool of its own."""
     from . import web
     if args.since and not args.arxiv:
         raise HamError("--since is only supported with --arxiv")
     if args.arxiv:
-        got = web.arxiv_search(" ".join(args.words), args.n, since=args.since)
+        got = web.arxiv_search(" ".join(args.words), args.n, since=args.since, **_web_get())
         if args.json:
             print(json.dumps(got))
             return 0
@@ -2038,7 +2045,7 @@ def cmd_search(args):
         print("\n(arxiv; read a paper in full with `ham fetch arxiv:ID`. Abstracts are authors' claims: read the paper "
               "before relying on it.)")
         return 0
-    got = web.search(" ".join(args.words), args.n)
+    got = web.search(" ".join(args.words), args.n, **_web_get())
     if args.json:
         print(json.dumps(got))
         return 0
@@ -2054,7 +2061,7 @@ def cmd_fetch(args):
     from . import web
     if args.at < 0 or args.chars < 1:
         raise HamError("--at is a character to start at (0 or more), --chars how many to print (1 or more)")
-    page = web.fetch(args.url)
+    page = web.fetch(args.url, **_web_get())
     text = page["text"]
     part = text[args.at:args.at + args.chars]
     print(f"{page['url']} ({page['type']}, characters {args.at} to {args.at + len(part)} of {len(text)}). What the "

@@ -137,7 +137,9 @@ class ProxyAlone(Case):
             self.assertEqual(code, 403)
             self.assertIn("this sandbox's list of allowed hosts does not have secret.example.com:443", said)
             self.assertEqual(self.connect(f"127.0.0.1:{s.server_port}")[0], 403)
-            self.assertEqual(self.ask(b"GET http://a.example/ HTTP/1.1\r\n\r\n")[0], 403)
+            code, said = self.ask(b"GET http://a.example/ HTTP/1.1\r\n\r\n")
+            self.assertEqual(code, 403)
+            self.assertIn("\r\nX-Ham-Egress: refused\r\n", said)
         self.assertEqual(asked, [])
         self.assertEqual(p.seen, {("secret.example.com", 443, "refused"): 1, ("a.example", 80, "refused"): 1,
                                   ("127.0.0.1", s.server_port, "refused"): 1})
@@ -396,7 +398,99 @@ class Closed(Case):
         self.assertEqual(len({p.path for p in made}), 2)
         for p in made:
             self.assertEqual(p.seen[("127.0.0.1", bad.server_port, "refused")], 1)
+        told = [f.read_text() for f in (self.tmp / "logs").glob("*.prompt.md")]
+        self.assertEqual([t.count(f"closed except for these hosts: 127.0.0.1:{good.server_port}. ") for t in told], [1, 1])
         self.closed_well(made)
+
+    @unittest.skipUnless(netns(), "no network namespace can be made here")
+    def test_ham_fetch_reads_an_allowed_page_and_says_who_can_allow_another(self):
+        class Site(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response({"/moved": 302, "/no": 403}.get(self.path, 200))
+                self.send_header("Location", "https://www.page.example/")
+                self.end_headers()
+                self.wfile.write(b"A page of the allowed host, long enough to be taken for one.")
+
+            def log_message(self, *a):
+                pass
+        s = self.server()
+        s.RequestHandlerClass = Site
+        at, port = "93.184.216.34", s.server_port
+        table, connect = {"page.example": at, "inside.example": "10.0.0.1"}, socket.socket.connect
+
+        def look(host, port, *a, **kw):
+            if host not in table:
+                raise socket.gaierror(-2, "Name or service not known")
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (table[host], port))]
+
+        def dial(sock, to):
+            return connect(sock, ("127.0.0.1", to[1]) if to[0] == at else to)
+        asks = {"page": ["fetch", f"http://page.example:{port}/"], "own 403": ["fetch", f"http://page.example:{port}/no"],
+                "moved": ["fetch", f"http://page.example:{port}/moved"], "https": ["fetch", "https://other.example/x"],
+                "http": ["fetch", "http://other.example/x"], "private": ["fetch", "https://inside.example/"],
+                "arxiv": ["fetch", "arxiv:2401.00001"], "search": ["search", "words"],
+                "papers": ["search", "--arxiv", "words"]}
+        script = ("import json, subprocess, sys\nout = {}\n"
+                  f"for k, words in {asks!r}.items():\n"
+                  "    p = subprocess.run([sys.executable, '-m', 'hamstercule', *words], capture_output=True, text=True)\n"
+                  "    out[k] = [p.returncode, p.stdout, p.stderr]\n"
+                  "open('out.json', 'w').write(json.dumps(out))\n")
+        with unittest.mock.patch.dict(os.environ, {"PYTHONPATH": str(HERE.parent), "HAM_AGENT_ENV": "PYTHONPATH"}), \
+                unittest.mock.patch.object(socket, "getaddrinfo", look), \
+                unittest.mock.patch.object(socket.socket, "connect", dial):
+            self.run_agent(script, box=self.box(allow=[f"page.example:{port}", "inside.example"]))
+        got = json.loads((self.wt / "out.json").read_text())
+        self.assertEqual(got["page"][0], 0, got["page"])
+        self.assertIn("A page of the allowed host", got["page"][1])
+        self.assertEqual(got["own 403"][0], 2)
+        self.assertIn(f"http://page.example:{port}/no: HTTP 403", got["own 403"][2])
+        for k, host in (("moved", "www.page.example"), ("https", "other.example"), ("http", "other.example:80"),
+                        ("arxiv", "export.arxiv.org"), ("search", "html.duckduckgo.com"),
+                        ("papers", "export.arxiv.org")):
+            code, out, err = got[k]
+            self.assertEqual((code, out, err.count("\n")), (2, "", 1), (k, err))
+            self.assertIn(f"this node's list of allowed hosts refuses {host}. The member who runs this node can allow it "
+                          f"(`--allow {host}`)", err, k)
+        self.assertEqual((got["private"][0], got["private"][2].count("\n")), (2, 1))
+        self.assertIn("inside.example:443: the name is allowed, but it leads to a private address", got["private"][2])
+
+    def test_ham_fetch_keeps_its_own_guard_outside_a_closed_sandbox(self):
+        s = self.server()
+        for env in ({}, {"HAM_EGRESS": "log"}):
+            err = io.StringIO()
+            with self.subTest(env=env), unittest.mock.patch.dict(os.environ, env), contextlib.redirect_stderr(err):
+                self.assertEqual(cli.main(["fetch", f"http://127.0.0.1:{s.server_port}/"]), 2)
+                self.assertIn("private network", err.getvalue())
+        self.assertEqual(s.got, [])
+
+    def test_only_a_closed_agent_is_told_what_limits_it(self):
+        def told(h, mode, resume=None, allow=("a.example", "*.b.example:8443"), **task):
+            shutil.rmtree(self.tmp / "logs", True)
+            with self.level(0), unittest.mock.patch.object(drive, "_netns", [""]), \
+                    unittest.mock.patch.object(drive, "refuse_root"), \
+                    unittest.mock.patch.object(drive.subprocess, "Popen", side_effect=OSError("not started")):
+                drive.run_task(self.ws, {**self.task, **task}, logs=self.tmp / "logs", h=h, resume=resume,
+                               box=self.box(mode, allow, [["10.0.0.5", 80]] if allow else []))
+            return next((self.tmp / "logs").glob("*.prompt.md")).read_text()
+        self.ws.cfg["drive"]["claude"] = [sys.executable]
+        file = self.wt / "T1.do.md"
+        file.write_text("The whole task.\n")
+        claude, own = drive.harness("claude"), drive.harness(cmd=f"{sys.executable} agent.py {{prompt}}")
+        names = "closed except for these hosts: a.example, *.b.example:8443, 10.0.0.5:80. "
+        for h, kw, before in ((claude, {"prompt_file": str(file)}, drive.first_words),
+                              (claude, {"resume": "s-1"}, lambda h, task: drive.carry_on(task)),
+                              (own, {"prompt_file": str(file)}, drive.first_words)):
+            with self.subTest(h=h.name, **kw):
+                as_it_was = before(h, {**self.task, **{k: v for k, v in kw.items() if k != "resume"}})
+                self.assertEqual([told(h, mode, **kw) for mode in (None, "log")], [as_it_was] * 2)
+                closed = told(h, "closed", **kw)
+                self.assertTrue(closed.startswith(as_it_was.rstrip()))
+                self.assertEqual(closed.count(names), 1)
+        self.assertNotIn("\n", closed)                               # a member's own command may be a shell line
+        many = told(claude, "closed", allow=[f"h{i}.example" for i in range(24)])
+        self.assertIn("h19.example and 5 more. ", many)
+        self.assertNotIn("h20.example", many)
+        self.assertIn("closed: every host is refused", told(claude, "closed", allow=()))
 
     @unittest.skipUnless(netns(), "no network namespace can be made here")
     def test_a_streaming_program_gets_its_prompt_on_stdin(self):
