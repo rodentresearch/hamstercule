@@ -717,6 +717,28 @@ def cmd_status(args):
         print(f"  member {name}: {', '.join(m['roles'])}"
               + (f", owner {m['owner']}" if m.get("owner", name) != name else "")
               + ("" if m.get("qualified") else " (not qualified yet)") + _code_mark(codes.get(name)))
+    if team and not n:
+        waits = _waits_line(h)
+        if waits:
+            print(waits)
+
+
+def _waits_line(h) -> str:
+    """The changes that wait for the run's owner (standing.py), the longest wait first, or "". The names are
+    strangers' words."""
+    st, team, now, waits = board.load(h.ws), h.team(), h.clock(), []
+    for i in standing.waiting(h, st):
+        item, d = st["items"][i], board.descriptor(h.ws, i) or {}
+        why = standing.because(h, item, d)
+        since = item["held"]["since"] if board.is_held(item) else now       # handed in since the hub last looked
+        waits.append((since, i, standing.visible(messages.owner(team, why[0][0]), "") if why else "?"))
+    if not waits:
+        return ""
+    waits.sort()
+    ago = lambda s: f"{s // 60} min" if s < 3600 else f"{s // 3600} h" if s < 172800 else f"{s // 86400} d"
+    return (("1 change waits" if len(waits) == 1 else f"{len(waits)} changes wait") + " for you: "
+            + ", ".join(f"{i} ({who}, {ago(int(max(0, now - since)))})" for since, i, who in waits)
+            + f". ham task show {waits[0][1]}")
 
 
 def _code_mark(c) -> str:
@@ -1214,7 +1236,8 @@ LINK_MD = """You're invited to {run}, a Hamstercule run. This lets in {many} unt
 {paste}
 
 The same steps are on a page, and an agent can read it: {link}
-{opens}"""
+{opens}{wait}"""
+LINK_WAIT = "\nYour first changes wait until the run's owner has looked at them, so a wait is normal.\n"
 LINK_TAILSCALE = """First, once, by you: the hub is reached only over Tailscale.
   1. Install Tailscale (https://tailscale.com/download) and sign in.
   2. Accept the share of the hub's machine: {share}
@@ -1252,6 +1275,7 @@ def _link(h, args):
     print(LINK_MD.format(run=run, many=many, until=until, paste=invites.paste(url, token, run),
                          link=invites.address(url, token),
                          opens="It opens only once Tailscale is set up as above.\n" if tailnet else "",
+                         wait=LINK_WAIT if standing.on(h) else "",
                          first="Paste" if not tailnet else
                          LINK_TAILSCALE.format(share=args.share_url or "the owner sends it")))
     if tailnet and not args.share_url:
@@ -1294,8 +1318,9 @@ def _links(h, args):
 
 
 def _people(h, args):
-    from . import tailscale
+    from . import metrics, tailscale
     people, team, seen = h.people(), h.team(), h.seen()
+    record = metrics.people_record(h.ws, people)
     shares = None                       # None: Tailscale not asked (or it failed); {}: asked, and no share is left
     if tailscale.configured() and any(p.get("share") for p in people.values()):
         try:
@@ -1319,7 +1344,10 @@ def _people(h, args):
         rows.append({"id": pid, "who": p.get("email") or p.get("name"), "login": p.get("login"), "state": state,
                      "tailscale": tail, "agents": len([a for a in agents if a in live]),
                      "agents_ever": len(agents), "via": p.get("via") or "invite",
-                     "last_seen_minutes": (h.clock() - last) // 60 if last else None})
+                     "last_seen_minutes": (h.clock() - last) // 60 if last else None,
+                     # `-`: never held, or removed (`state` says so), and then nobody can vouch for them
+                     "standing": {"newcomer": "newcomer", "trusted": "vouched"}.get(standing.person_stage(p), "-")
+                     if p.get("hold") else "-", "record": record[pid]})
     if args.json:
         print(json.dumps(rows, indent=1))
         return 0
@@ -1327,11 +1355,18 @@ def _people(h, args):
         print("nobody yet: `ham hub invite <email>`")
         return 0
     ago = lambda m: "never" if m is None else "now" if m < 2 else f"{m} min ago" if m < 120 else f"{m // 60} h ago" if m < 2880 else f"{m // 1440} d ago"
-    print(f"{'id':16} {'who':28} {'Tailscale login':28} {'in the run':15} {'came by':21} "
-          f"{'Tailscale share':30} agents  last seen")
+    print(f"{'id':16} {'who':28} {'Tailscale login':28} {'in the run':15} {'standing':9} "
+          f"{'came by':21} {'Tailscale share':30} agents  {'last seen':12} changes")
     for r in rows:
         print(f"{r['id']:16} {str(r['who'])[:28]:28} {str(r['login'] or '-')[:28]:28} {r['state']:15} "
-              f"{r['via'][:21]:21} {r['tailscale'][:30]:30} {r['agents']:>6}  {ago(r['last_seen_minutes'])}")
+              f"{r['standing']:9} {r['via'][:21]:21} {r['tailscale'][:30]:30} {r['agents']:>6}  "
+              f"{ago(r['last_seen_minutes']):12} {metrics.record_text(r['record'])}")
+    new = [r["id"] for r in rows if r["standing"] == "newcomer"]
+    if new:
+        print("\n" + ("A newcomer's changes wait for you (`ham task show T` shows one). " if standing.on(h) else
+                      "([board] hold_newcomers is false, so nothing is held on this run now.) ")
+              + "To vouch for a person, for all their changes:")
+        print("\n".join(f"  ham hub vouch {pid}" for pid in new))
     return 0
 
 
@@ -1885,6 +1920,22 @@ def _housekeeping_lines(ws, d, item) -> list:
     return out
 
 
+def _records(h, item, d, team, why) -> str:
+    """One line: what became of the changes of whoever made a held change, and of its poster when that is the
+    newcomer (metrics.people_record)."""
+    from . import metrics
+    people = h.people()
+    who, record = metrics.person_of(team, people), metrics.people_record(h.ws, people)
+    maker, asker = item.get("by"), standing.poster(item, d)
+    said = [(maker, "made it")]
+    if any(did == "posted" and at == "newcomer" for *_, at, did in why) and who.get(asker) != who.get(maker):
+        said.append((asker, "posted it"))
+    return "so far: " + "; ".join(
+        standing.visible(f"{who.get(n) or n} ({did}): ", "")
+        + (metrics.record_text(record[who[n]]) if n in who else "no record, since the run's list of people has nobody "
+           "for this agent") for n, did in said)
+
+
 def _held_change(h, item_id, item, d) -> str:
     """What the owner reads before saying yes to a change that waits for them (standing.py): whose it is, the files,
     the board's marks, the whole diff, and the lines that let it through. Never cut short; the caller prints it
@@ -1940,6 +1991,7 @@ def _held_change(h, item_id, item, d) -> str:
     gone = [n for n, _, at, _ in why if at == "gone"]
     if gone:
         out.append(f"(whoever is behind {', '.join(gone)} was removed from the run, and cannot be vouched for)")
+    out.append(_records(h, item, d, team, why))
     out.append(f"ham task release {item_id} --commit {sub[:12]}")
     out += dict.fromkeys(f"ham hub vouch {pid}" for _, pid, at, _ in why if at == "newcomer" and pid)
     return "\n".join(out)

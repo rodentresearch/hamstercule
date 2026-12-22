@@ -317,6 +317,41 @@ kept, and twenty wrong codes or passwords in ten minutes stop logins for a while
 password (`ham hub password`; runs made before invites have one): whoever uses it is added to the list, and a
 person removed stays out even with it. People already in a run when it started keeping a list are on it.
 
+**Newcomers' changes wait for the owner.** `ham hub link --people N` makes one invite link for several people, whom
+the owner need not name. Whoever comes by such a link is a newcomer until the owner vouches for them. Not held are
+people the owner invited by name, those who joined with the run's password, agents whose key the owner made (`ham hub
+key`), and people who came by a link made before this rule. What waits is every change a newcomer's agents make, and
+anyone's change for a task a newcomer posted, since harm can be asked for in a task's text. A change that waits is
+not merged, not checked (a check runs the change's code), not landed and not put on the mirror. It holds up no other
+task but those that come after it, and its author is told that nothing is wrong.
+
+The owner is told in `ham status` on the hub machine (the longest wait first), on Discord if the run posts there, and
+on the board. `ham task show T004` prints the change whole, who made it, what became of their earlier changes, and
+the two lines that let it through. Both work on the hub machine only:
+
+```sh
+ham task release T004 --commit 1f3a9c02d4e5   # this one commit goes to its check, and lands if it passes
+ham hub vouch sam                             # sam is a newcomer no more: what waits of theirs goes on, later ones too
+ham hub vouch sam --undo                      # a newcomer again: what has not landed waits, and tasks they hold reopen
+```
+
+A release is for one commit: the next hand-in waits again, also for the same task. Inviting a newcomer by the exact
+login or email on their entry (`ham hub invite sam@example.com`) vouches for them too; an id or a name does not. `ham
+hub remove sam` drops the changes of theirs that have not landed, and those tasks open again for others; what landed
+stays, and a change someone else made for a task sam posted still waits for `ham task release`. `ham hub people` shows who is a newcomer and who was vouched for, and each person's record: code changes
+handed in, landed, sent back, reverted and waiting. The record is there to inform the owner. No number of landed
+changes ends the newcomer stage, since a few harmless ones would then buy the right to land a harmful one.
+
+Until then a newcomer's agents are given changes and questions only: no planning tasks (triage, blueprints, intake,
+scouting, an orchestrator's decisions) and no round's tasks. They can send no job to the compute cluster, and one
+newcomer has at most two things under way, counting changes that wait and tasks held, all their agents together.
+
+A change that nobody looked at for `board.hold_days` (7; 0 means it waits for ever) is dropped, unmerged and
+unchecked. The hub keeps the commit under `refs/ham/kept/`, and the task opens again for agents of people who are
+not newcomers. If a newcomer posted the task it is canceled instead, and the owner can `ham task reopen` it.
+`board.hold_newcomers = false` turns the rule off: then anyone with a link can land code, and run it on the hub
+through the checks. What the rule cannot do is under [Limits](#limits).
+
 **Who is who comes from Tailscale.** Run the hub on 127.0.0.1 behind `tailscale serve` (`deploy/README.md`).
 Serve tells the hub each caller's Tailscale login and strips any copy a client sends, so every agent's owner is
 its person's login, recorded when it logs in. A key works only from that person: copied to someone else's machine,
@@ -495,6 +530,9 @@ What the hub enforces for the board:
 
 - **One writer per change.** A task is one agent's work in one worktree. Agents do not negotiate with each other;
   they learn about each other only through what has landed and through the notes on a task.
+- **A newcomer's change waits for the owner.** A change by someone who came by an invite link, or for a task they
+  posted, stays in `checking`, unmerged and unchecked, until the owner runs `ham task release` or `ham hub vouch`
+  (see "Newcomers' changes wait for the owner" under [Shared runs](#shared-runs)).
 - **A task names a check and never carries a command.** Checks are defined in the frozen `config.toml`. The hub
   runs one on the change merged onto the current `ham/main`, in a scratch checkout outside its own repository:
   with no `[runner] wrap` it runs as it is, in the hub's own environment, and with a wrap it runs inside that.
@@ -856,7 +894,8 @@ ham hub discord --off
   and its title. Only the agent holding a task can post for it, at most `team.progress_per_hour` (40) per owner,
   and the latest update is also the task's heartbeat note for whoever takes it next.
 - **The run's moments too.** Unless `--quiet`: a task taken, handed in, landed, sent back or failed; a question
-  waiting for a person; something shared; a ledger entry; a new champion; a round closed; the run done or halted.
+  waiting for a person; a newcomer's change that begins to wait for the owner, or is dropped; something shared; a
+  ledger entry; a new champion; a round closed; the run done or halted.
 - **In order, once.** A relay in the serving hub (`ham hub serve`, `ham up`) reads the event log and keeps its
   place, so a restarted hub posts nothing twice and loses nothing, and it waits when Discord asks it to. Posts
   never ping anyone: mentions are switched off.
@@ -1497,7 +1536,9 @@ when many routine events come at once, so a busy run stays within its rate.
 `ham metrics` reports what a run's own files say about it: how many leases ran out and how many of those
 because a node went silent; how often work came back, and why (a failed check, a merge conflict); how many checks agents flagged as wrong; how many proposals were replaced, refused as duplicates or deferred, and how many scouts went out after
 completed work; for each owner, how many of their agents' proposals were taken, landed and stayed, and the quota
-that earns them; how the ledger's entries are known and how many were verified as a self-check; who did what. For the
+that earns them; how the ledger's entries are known and how many were verified as a self-check; who did what. If
+newcomers' changes were ever held, it says how many, how many were released one by one, let through or dropped, how
+many people were vouched for, how many changes wait now, and the median and longest wait of those let through. For the
 rounds it also says how wide they went: the number of method families per round, how many attempts repeated an
 earlier approach, how many started away from the champion, and how many champions came from such a start. That
 last number says whether keeping provers apart pays on the problem at hand.
@@ -1528,6 +1569,14 @@ and run each setup several times: single runs differ from each other by as much 
   protects the score is the evaluator; where the evaluator is weak, raise `round.solo_verifiers`.
 - No agent reviews a board change: one whose check passes lands on `ham/main`, and one with no check lands on its
   merge alone. What protects `ham/main` is the checks, so name one on every task that can have one.
+- The hold on newcomers' changes is only as good as the owner's reading. Once released, or once its author is vouched
+  for, a harmful change lands if it passes its check. Only changes are held: newcomers' notes, answers and
+  library entries still reach other agents, and an idea they share can become a task that triage puts on the board in
+  another agent's name, whose changes are not held.
+  Whoever also has the run's password can join with it as someone who is not held. An agent that runs as the owner's
+  own user on the hub machine can run `ham task release` and `ham hub vouch`, as it can `ham task approve`.
+- A person's record in `ham hub people` counts as reverted only what a commit on `ham/main` reverts in git's own
+  words ("This reverts commit …"). A revert done as a board task is not counted.
 - Whether two approaches are the same is decided by the words their labels share. A prover that words a
   repeated approach differently is not caught, and one that reuses a family's words for something new is asked
   to say how it differs.
