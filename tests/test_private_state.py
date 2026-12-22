@@ -1,0 +1,383 @@
+"""`ham hub mirror code-only`: a mirror gets the landed code and the run's mark, and the notes, reports and board stay on
+the hub. On local bare repositories and the stand-in GitHub of test_platform.py; no network."""
+from __future__ import annotations
+
+import json
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+import unittest.mock
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent), str(HERE)]
+
+from hamstercule import board, messages  # noqa: E402
+from hamstercule import hub as hubmod  # noqa: E402
+from hamstercule.ws import HamError  # noqa: E402
+import fake_agent  # noqa: E402
+import test_platform  # noqa: E402  (as modules: a test class imported by name would run here again)
+import test_team  # noqa: E402
+from test_board import MUL  # noqa: E402
+from test_team import project, sh  # noqa: E402
+
+MAIN, MARK, STATE = board.MAIN, hubmod.MARK, hubmod.STATE
+
+
+def objects(bare) -> list:
+    """(type, content) of every object in a repository, whether a ref leads to it or not."""
+    out = subprocess.run(["git", "cat-file", "--batch-all-objects", "--batch"], cwd=bare, capture_output=True,
+                         check=True).stdout
+    got, i = [], 0
+    while i < len(out):
+        j = out.index(b"\n", i)
+        _, kind, size = out[i:j].decode().split()
+        got.append((kind, out[j + 1:j + 1 + int(size)]))
+        i = j + 2 + int(size)
+    return got
+
+
+def found(bare, words) -> dict:
+    """{word: the kinds of object it is in}, for the words that are there."""
+    objs = objects(bare)
+    hits = {w: {kind for kind, data in objs if w.encode() in data} for w in words}
+    return {w: kinds for w, kinds in hits.items() if kinds}
+
+
+def refs(bare) -> dict:
+    return dict(ln.split() for ln in sh(bare, "for-each-ref", "--format=%(refname) %(objectname)").splitlines())
+
+
+class Leaks(test_platform.Platform):
+    """A run played by scripted agents, with a word of its own in each kind of content; then every object searched."""
+    BOARD = ("MKBODY", "MKNOTE", "MKREPORT", "MKFILE", "MKLESSON", "MKLIB", "MKOWNER", "MKBAD")
+    ROUNDS = ("MKDRAFT", "MKLIB", "MKOWNER")
+    NAMES = ("mktitle", "alice")            # these may be in commit messages
+
+    def play(self, app, private, rounds=False):
+        real = fake_agent.act
+
+        def act(sidecar, sc=None):
+            real(sidecar, sc)
+            task, root = json.loads(Path(sidecar).read_text()), Path(sidecar).resolve().parents[2]
+            for kind, name in task["outputs"].items():
+                p = root / name
+                word = "MKREPORT" if kind == "report" else "MKDRAFT" if task["role"] == "prover" and p.suffix == ".md" else ""
+                if word and p.exists():
+                    p.write_text(f"{p.read_text()}\n{word}\n")
+        if app:
+            self.app()
+        t = self.team(mirror=False, **({"new": test_team.Team, "rounds": 1} if rounds else {}))
+        root, hub = t.hub.root, t.hub
+        if not app:
+            sh(root, "remote", "set-url", "github", str(self.gh.bare))
+        with hub.ws.lock():                 # a run with a private --remote: set by hand before there is a mirror
+            team = hub.team()
+            team["members"]["alice"]["owner"] = "MKOWNER"
+            if private:
+                team["mirror_code_only"] = True
+            hub.save_team(team)
+        hubmod.set_mirror(root, "github", out=lambda *a: None)
+        self.assertEqual(bool(hub.team().get("github_app")), app)
+        t.nodes["alice"].share("idea", "MKLIB", summary="MKLIB summary")
+        with unittest.mock.patch.object(fake_agent, "act", act):
+            if rounds:
+                t.play({"code": {"R001.P1": {"lib.py": "# MKGOOD\n"}}})
+            else:
+                good, bad = (t.post(f"mktitle {x}", body="MKBODY", check="tests") for x in ("good", "bad"))
+                asked = t.post("mktitle question", body="MKBODY", kind="research")
+                with hub.ws.lock():
+                    messages.append(hub.ws, good, "human", "note", "MKNOTE", 1)
+                lesson = {"title": "MKLESSON", "sentence": "MKLESSON", "content": "MKLESSON", "pitfall": False}
+                t.go({"worker": {good: {"append": {"calc.py": MUL + "\n# MKGOOD\n"}, "files": {"x.txt": "MKFILE"},
+                                        "lessons": [lesson]}, bad: {"write": {"BROKEN": "MKBAD"}}}},
+                     until=lambda st: st["items"][good]["state"] == st["items"][asked]["state"] == "completed" and
+                     st["items"][bad]["attempt"] > 1)
+        hub.push()
+        hub.track_upstream()
+        hub.push()
+        self.assertEqual((hub.push_error, hub.mirror_error), ("", ""))
+        return t
+
+    def private(self, app, rounds):
+        t = self.play(app, True, rounds)
+        self.assertEqual({r for r in refs(self.gh.bare) if r != "refs/heads/main"}, {MAIN, MARK})
+        self.assertEqual(refs(self.gh.bare)[MAIN], sh(t.hub.root, "rev-parse", MAIN))
+        words = self.ROUNDS if rounds else self.BOARD
+        self.assertEqual(found(self.gh.bare, words), {})
+        self.assertLessEqual(set().union(*found(self.gh.bare, self.NAMES).values()), {"commit"})
+        self.assertEqual(set(found(t.hub.root, words)), set(words))         # they were written, and the search finds them
+        if not rounds:
+            self.assertIn("MKGOOD", found(self.gh.bare, ["MKGOOD"]))        # the landed code is there
+        return t
+
+    def public(self, app, rounds):
+        self.play(app, False, rounds)
+        words = set(self.ROUNDS if rounds else self.BOARD) - ({"MKBAD"} if app else set())      # the App: landed work only
+        self.assertEqual(set(found(self.gh.bare, words)), words)
+        self.assertIn(STATE, refs(self.gh.bare))
+        self.assertNotIn(MARK, refs(self.gh.bare))
+
+    def test_board_with_the_app(self):
+        self.private(True, False)
+        body = self.gh.pulls[0]["body"]
+        self.assertIn("Each commit names its task", body)
+        self.assertNotRegex(body, "ham/tasks|Ham-Agent")
+
+    def test_board_with_a_login(self):
+        self.private(False, False)
+
+    def test_rounds_with_the_app(self):
+        self.private(True, True)
+
+    def test_rounds_with_a_login(self):
+        self.private(False, True)
+
+    def test_the_search_finds_the_words_with_the_setting_off_board_app(self):
+        self.public(True, False)
+
+    def test_the_search_finds_the_words_with_the_setting_off_board_login(self):
+        self.public(False, False)
+
+    def test_the_search_finds_the_words_with_the_setting_off_rounds_app(self):
+        self.public(True, True)
+
+    def test_the_search_finds_the_words_with_the_setting_off_rounds_login(self):
+        self.public(False, True)
+
+
+class Mirrors(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = Path(d.name)
+
+    def hub(self, name, remote=None):
+        (self.tmp / name).mkdir()
+        ws, _ = project(self.tmp / name, rounds=1)
+        return hubmod.init(ws.root, remote=remote)
+
+    def bare(self, name):
+        sh(self.tmp, "init", "-q", "--bare", str(self.tmp / name))
+        return self.tmp / name
+
+    def mirror(self, h, *targets) -> str:
+        said = []
+        for target in targets:
+            hubmod.set_mirror(h.root, str(target), out=said.append)
+        return "\n".join(said)
+
+    def land(self, h, name="landed"):
+        """Work lands and the board changes; then the serving hub publishes."""
+        main = sh(h.root, "rev-parse", MAIN)
+        sh(h.root, "update-ref", MAIN, sh(h.root, "commit-tree", f"{main}^{{tree}}", "-p", main, "-m", name))
+        h.ws.write_text(h.ws.p("board", f"{name}.md"), f"SECRET {name}\n")
+        h.ws.event("x")
+        h.publish()
+        return sh(h.root, "rev-parse", MAIN)
+
+    def test_a_second_hub_is_refused_in_every_pairing_of_modes(self):
+        a, b = self.hub("a"), self.hub("b")
+        for i, (first, second) in enumerate(((x, y) for x in (True, False) for y in (True, False))):
+            with self.subTest(first=first, second=second):
+                g = self.bare(f"g{i}.git")
+                for h, private in ((a, first), (b, second)):
+                    team = h.team()
+                    team.pop("mirror", None)
+                    h.save_team({**team, "mirror_code_only": private})
+                self.mirror(a, g)
+                before, sign = refs(g), MARK if first else "ham/state"
+                with self.assertRaisesRegex(HamError, rf"already has a Hamstercule run.* {sign} (?s:.)*--delete {sign}"):
+                    self.mirror(b, g)
+                team = b.team()                                     # and one that is set to publish there anyway
+                b.save_team({**team, "mirror": str(g)})
+                b.pushed = None
+                b.push()
+                self.assertRegex(b.mirror_error, f"another run is mirrored there: its {sign} ")
+                self.assertEqual(refs(g), before)
+                main = self.land(a, f"more{i}")
+                self.assertEqual((a.mirror_error, refs(g)[MAIN]), ("", main))
+
+    def test_ham_main_alone_is_no_run_and_both_signs_are_named(self):
+        a, g = self.hub("a"), self.bare("g.git")
+        sh(a.root, "push", "-q", str(g), f"{MAIN}:{MAIN}")
+        hubmod.mirror_free(a.root, str(g))
+        sh(a.root, "push", "-q", str(g), f"{MAIN}:{MARK}", f"{MAIN}:{STATE}")
+        with self.assertRaisesRegex(HamError, "--delete ham/state refs/ham/run ham/main`"):
+            hubmod.mirror_free(a.root, str(g))
+
+    def test_a_mark_taken_over_during_the_push_stops_it(self):
+        a, g = self.hub("a"), self.bare("g.git")
+        self.mirror(a, "code-only", g)
+        main, theirs = refs(g)[MAIN], sh(a.root, "commit-tree", f"{MARK}^{{tree}}", "-m", "another run's")
+        sh(a.root, "push", "-q", str(g), f"{theirs}:refs/heads/tmp")
+        relay = self.tmp / "relay"          # git has told the pusher what is there; before its commands arrive, it moves
+        relay.write_text(f'''#!{sys.executable}
+import os, subprocess, sys
+p = subprocess.Popen(["git", "receive-pack", sys.argv[-1]], stdin=subprocess.PIPE)
+got = os.read(0, 65536)
+subprocess.run(["git", "update-ref", "{MARK}", "{theirs}"], cwd=sys.argv[-1], check=True)
+while got:
+    p.stdin.write(got)
+    got = os.read(0, 65536)
+p.stdin.close()
+sys.exit(p.wait())
+''')
+        relay.chmod(0o755)
+        sh(a.root, "config", "remote.github.receivepack", str(relay))
+        self.land(a)
+        self.assertIn("push -q --atomic failed", a.mirror_error)
+        self.assertEqual((refs(g)[MAIN], refs(g)[MARK]), (main, theirs))
+        sh(a.root, "config", "--unset", "remote.github.receivepack")
+        a.push()
+        self.assertIn("another run is mirrored there", a.mirror_error)
+
+    def test_the_mark_says_nothing_and_grows_only_with_a_push_that_gets_there(self):
+        a, g = self.hub("a"), self.bare("g.git")
+        self.mirror(a, "code-only", g)
+        first = refs(g)[MARK]
+        self.assertRegex(sh(g, "log", "-1", "--format=%an <%ae>|%B", MARK),
+                         r"^ham <ham@localhost>\|Hamstercule: a run publishes here \([0-9a-f]{32}\)$")
+        self.assertEqual(sh(g, "ls-tree", "-r", MARK), "")
+        a.ws.event("the board alone")
+        a.publish()
+        self.assertEqual((a.mirror_error, refs(g)[MARK]), ("", first))
+        g.rename(self.tmp / "away")
+        self.land(a, "one")
+        self.assertTrue(a.mirror_error)
+        (self.tmp / "away").rename(g)
+        sh(g, "config", "receive.maxInputSize", "1")                # there, and refusing
+        for name in ("two", "three"):
+            self.land(a, name)
+            self.assertIn("push -q --atomic failed", a.mirror_error)
+        sh(g, "config", "--unset", "receive.maxInputSize")
+        a.push()
+        self.assertEqual((a.mirror_error, sh(g, "rev-list", "--count", MARK)), ("", "2"))
+        main, theirs = refs(g)[MAIN], sh(a.root, "commit-tree", f"{MARK}^{{tree}}", "-m", "another run's")
+        sh(a.root, "push", "-q", "-f", str(g), f"{theirs}:{MARK}")
+        with unittest.mock.patch.object(hubmod, "mirror_state", return_value=(0, "", "")):      # another run's, not seen
+            self.land(a, "four")
+        self.assertIn("moved while this hub was pushing", a.mirror_error)
+        self.assertEqual(refs(g)[MAIN], main)
+
+    def test_turned_on_over_a_public_state(self):
+        a, g = self.hub("a"), self.bare("g.git")
+        main = sh(a.root, "rev-parse", MAIN)
+        for ref in ("refs/ham/kept/T001-a", "refs/ham/kept/T002-$(id)", "refs/ham/kept/T003-c", "refs/ham/kept/T004-d",
+                    "refs/heads/ham/try/T001.1"):
+            sh(a.root, "update-ref", ref, main)
+        said = self.mirror(a, g)
+        self.assertIn("ham/state", said)
+        self.assertIn("`ham hub mirror code-only` publishes only the code", said)
+        sh(g, "update-ref", "refs/heads/ham/checks", main)
+        before = refs(g)
+        said = self.mirror(a, "code-only")
+        self.assertEqual({**refs(g), MARK: None}, {**before, MARK: None})   # nothing deleted, nothing moved
+        self.assertIn("4 branches under ham/tasks/", said)
+        self.assertIn("its hash", said)
+        self.assertIn(".hamstercule/: this setting cannot hide", said)      # this project committed its workspace
+        self.assertIn("must be restarted", said)
+        self.assertNotIn("Checks run on GitHub", said)
+        landed = self.land(a)
+        self.assertEqual({r: s for r, s in refs(g).items() if r != MARK}, {**before, MAIN: landed})
+        self.assertEqual(found(g, ["SECRET"]), {})
+        line = next(ln.strip() for ln in said.splitlines() if ln.strip().startswith("git push"))
+        old = sorted(r.removeprefix("refs/heads/") for r in before if r not in (MAIN, "refs/heads/ham/checks"))
+        self.assertEqual(shlex.split(line), ["git", "push", "github", "--delete", *old])
+        subprocess.run(["sh", "-c", line], cwd=a.root, check=True, capture_output=True)
+        self.assertEqual(set(refs(g)), {MAIN, MARK, "refs/heads/ham/checks"})
+        landed = self.land(a, "after")
+        self.assertEqual((a.mirror_error, refs(g)[MAIN]), ("", landed))
+        self.assertIn("Nothing else of the run was public", self.mirror(a, "code-only"))
+
+    def test_off_and_another_repository_keep_the_setting_and_everything_ends_it(self):
+        a, one, two = self.hub("a"), self.bare("one.git"), self.bare("two.git")
+        self.assertIn("this run has no mirror now", self.mirror(a, "code-only"))
+        self.assertIn("the landed code alone", self.mirror(a, one))
+        self.assertIn("The code-only setting stays", self.mirror(a, "off"))
+        self.land(a, "while-private")
+        for _ in range(2):                                          # the same repository again is this run's own
+            said = self.mirror(a, two)
+            self.assertNotIn("ham/state", said)
+            self.assertEqual(set(refs(two)), {MAIN, MARK})
+        self.mirror(a, one)
+        self.assertEqual(set(refs(one)), {MAIN, MARK})
+        self.assertEqual(found(one, ["SECRET"]) | found(two, ["SECRET"]), {})
+        said = self.mirror(a, "everything")
+        self.assertIn("also while it was private, is now public", said)
+        self.assertNotIn("mirror_code_only", a.team())
+        self.assertIn("SECRET while-private", sh(one, "show", "ham/state:.hamstercule/board/while-private.md"))
+        self.assertIn("ham/state", self.mirror(a, one))             # again its own, with ham/state and a mark there
+        a.save_team({**a.team(), "check_on": "github"})
+        self.assertIn("Checks run on GitHub", self.mirror(a, "code-only"))
+        self.assertEqual(a.team()["mirror_code_only"], True)
+
+    def test_where_the_runs_own_remote_carries_the_notes_it_is_refused(self):
+        a = self.hub("a", remote="origin")
+        root, remote, other = a.root, self.tmp / "a" / "remote.git", self.bare("other.git")
+        now = lambda: (a.ws.p("team.json").read_text(), refs(remote), (root / ".git" / "config").read_text())  # noqa: E731
+
+        def refused(target, why):
+            before = now()
+            with self.assertRaisesRegex(HamError, why):
+                self.mirror(a, target)
+            self.assertEqual(now(), before)
+        refused("code-only", 'has no mirror(?s:.)*"mirror_code_only": true')
+        sh(root, "remote", "add", "again", f"file://{remote}")
+        a.save_team({**a.team(), "mirror": "again"})
+        refused("code-only", "are one repository")
+        a.save_team({k: v for k, v in a.team().items() if k != "mirror"} | {"mirror_code_only": True})
+        for target in ("origin", "again", remote, "../remote.git", str(remote)[:-4]):
+            refused(target, "this run's own remote")
+        self.mirror(a, other)                                       # another repository may have the code alone
+        self.assertEqual(set(refs(other)), {MAIN, MARK})
+        self.mirror(a, "code-only")
+
+    def test_one_github_repository_in_its_several_spellings(self):
+        a = self.hub("a")
+        sh(a.root, "remote", "add", "gh", "git@github.com:Acme/App.git")
+        for other in ("acme/app", "https://github.com/acme/app", "https://me:x@github.com/acme/app.git/",
+                      "ssh://git@ssh.github.com:443/acme/app.git"):
+            self.assertTrue(hubmod.same_repository(a.root, "gh", other), other)
+        for other in ("acme/app2", "https://gitlab.com/acme/app", "origin"):
+            self.assertFalse(hubmod.same_repository(a.root, "gh", other), other)
+
+    def test_turned_on_during_a_slow_push_and_a_mark_moved_by_the_same_run(self):
+        a, g = self.hub("a"), self.bare("g.git")
+        real, raced = hubmod.git, []
+
+        def slow(cwd, *args, **kw):
+            if args[0] == "push":
+                a.save_team({**a.team(), "mirror_code_only": True})
+            return real(cwd, *args, **kw)
+        sh(a.root, "remote", "add", "github", str(g))
+        a.save_team({**a.team(), "mirror": "github"})
+        with unittest.mock.patch.object(hubmod, "git", slow):
+            self.land(a)
+        self.assertEqual((a.mirror_error, set(refs(g))), ("", {MAIN, MARK}))
+        main = sh(a.root, "rev-parse", MAIN)
+        landed = sh(a.root, "commit-tree", f"{main}^{{tree}}", "-p", main, "-m", "next")
+        sh(a.root, "update-ref", MAIN, landed)
+
+        def token(n, real=hubmod.secrets.token_hex):                # the serving hub is a moment ahead of the command
+            if not raced:
+                raced.append(1)
+                hubmod.Hub(a.root).push()
+            return real(n)
+        with unittest.mock.patch.object(hubmod.secrets, "token_hex", token):
+            self.mirror(a, "code-only")
+        self.assertEqual((raced, refs(g)[MAIN], sh(g, "rev-list", "--count", MARK)), ([1], landed, "2"))
+
+    def test_a_mirror_that_does_not_show_the_mark_is_said(self):
+        a, g = self.hub("a"), self.bare("g.git")
+        self.mirror(a, g)
+        sh(g, "config", "uploadpack.hideRefs", "refs/ham")
+        with self.assertRaisesRegex(HamError, "does not list the run's mark"):
+            self.mirror(a, "code-only")
+        self.assertTrue(a.team()["mirror_code_only"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -13,6 +13,9 @@ Refs on the shared remote, all under refs/heads/ham/ so branch rules can protect
 
 On a mirror (GitHub) the hub also publishes every hand-in it accepted, one branch for each task:
   ham/tasks/<task>-<title>  the agent's own commit for that task (`.2`, `.3` for later attempts at it)
+With `ham hub mirror code-only` a mirror gets ham/main and nothing else of the above: notes, reports and the board stay
+on the hub. In place of ham/state, one small ref there says that a run publishes to it:
+  refs/ham/run              hub only: the run's mark, empty commits, one more with each push that sends code
 """
 from __future__ import annotations
 
@@ -24,6 +27,7 @@ import os
 import posixpath
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import threading
@@ -2179,6 +2183,7 @@ class Hub:
             self.announce()
         except HamError as e:
             error = str(e)
+        team = self.team()                          # that push may have been slow: what a mirror gets is as set now
         if team.get("mirror") and not error:        # GitHub: the run, and every task's work on its own branch
             self.push_mirror(team, specs)
         if error != self.push_error:
@@ -2186,22 +2191,26 @@ class Hub:
         self.push_error = error
 
     def push_mirror(self, team, specs):
-        """Publish to GitHub, but only over this run's own ham/state there: none yet, or one this hub published
-        (each state commit follows the one before it, so this hub's history holds every one it ever pushed). The
-        push carries what was seen there and is refused whole if ham/state moved meanwhile, so of two hubs that
+        """Publish to GitHub, but only where no other run does: ham/state and the mark there are each absent, or one
+        this hub published (each commit follows the one before it, so this hub's history holds every one it ever
+        pushed). The push carries what was seen there and is refused whole if that moved meanwhile, so of two hubs that
         push to one repository at the same moment, one is refused, and on its next push it finds the other's."""
         mirror, why, app = team["mirror"], "", bool(team.get("github_app"))
         rc, out, err = mirror_state(self.root, mirror, app)
-        seen = out.split()[0] if rc == 0 and out.strip() else ""
+        there = refs_in(out) if rc == 0 else {}
+        seen, others = there.get(STATE, ""), foreign(self.root, there)
         if rc:
-            why = f"could not read ham/state there: {err[-200:]}"
-        elif seen and git_rc(self.root, "merge-base", "--is-ancestor", seen, STATE)[0] != 0:
-            why = (f"another run is mirrored there: its ham/state ({seen[:10]}) is not one this hub published, so "
-                   "this hub stopped publishing there and leaves that run's branches alone. Nodes and this hub's "
-                   "own remote are not affected. It goes on publishing there once that ham/state is gone (`git push "
-                   f"{mirror} --delete ham/state`, if that run is over), or share this run without it: remove "
-                   '"mirror" from .hamstercule/team.json')
-        if not why:                     # ham/state without "+", which would override the lease: the lease forces it
+            why = f"could not read ham/state and {MARK} there: {err[-200:]}"
+        elif others:
+            names = " and ".join(short(r) for r in others)
+            why = (f"another run is mirrored there: its {names} ({there[others[0]][:10]}) is not one this hub published, "
+                   "so this hub stopped publishing there and leaves that run's branches alone. Nodes and this hub's "
+                   f"own remote are not affected. It goes on publishing there once that {names} is gone (`git push "
+                   f"{mirror} --delete {' '.join(short(r) for r in others)}`, if that run is over), or share this run "
+                   'without it: remove "mirror" from .hamstercule/team.json')
+        if not why and team.get("mirror_code_only"):
+            why = self.push_code(mirror, app, there)
+        elif not why:                   # ham/state without "+", which would override the lease: the lease forces it
             specs = [f"{STATE}:{STATE}" if s == f"+{STATE}:{STATE}" else s for s in specs]
             try:
                 if app:         # only what passed: GitHub runs the project's workflows, with its secrets, on a branch
@@ -2232,6 +2241,29 @@ class Hub:
                 self.pull_request(team)
             except HamError as e:
                 self.ws.event("mirror_failed", error=str(e)[:300])
+
+    def push_code(self, mirror, app, there) -> str:
+        """The landed code alone: ham/main and the run's mark, in one atomic push; gives what went wrong, if anything.
+        No pattern and no --prune, which would delete what is public there already. The mark moves with every push
+        that sends code: git leaves out a ref that is up to date, and the server then never checks its lease."""
+        try:
+            main, own, marked = rev(self.root, board.MAIN), rev(self.root, MARK), there.get(MARK, "")
+            if marked and there.get(board.MAIN) == main:
+                return ""
+            if not own or own == marked:        # else the last one never got there, and goes now
+                empty = git(self.root, "hash-object", "-t", "tree", "-w", os.devnull)
+                new = git(self.root, "commit-tree", empty, *(["-p", own] if own else []), "-m",
+                          f"Hamstercule: a run publishes here ({secrets.token_hex(16)})", env=IDENT)
+                git(self.root, "update-ref", MARK, new, own or "0" * len(new))      # only if nobody else moved it
+            target, env = githubapp.reach(self.root, mirror, app)
+            rc, _, err = git_rc(self.root, "push", "-q", "--atomic", f"--force-with-lease={MARK}:{marked}", target,
+                                f"{MARK}:{MARK}", f"{board.MAIN}:{board.MAIN}", env=env, timeout=NET)
+        except HamError as e:
+            return str(e)
+        if not rc:
+            return ""
+        return (f"{MARK} there moved while this hub was pushing: another hub publishes there too"
+                if "stale info" in err else f"git push -q --atomic failed: {err[-400:]}")
 
     def upstream_rev(self, team):
         """The project's own branch, as last fetched: none for a run that follows none."""
@@ -2282,9 +2314,10 @@ class Hub:
             return                                  # nothing landed yet: GitHub refuses a pull request with no changes
         title = f"Hamstercule: work the agents of {self.ws.cfg['problem']['name'] or self.root.name} landed"
         body = ("Everything on `ham/main`: the changes Hamstercule's agents made, each checked before it landed. "
-                + ("" if app else "Each task's work is on a branch of its own under `ham/tasks/`; every ")
-                + ("Every " if app else "") + "commit names its agent and owner (`Ham-Agent:`, `Ham-Owner:`). This pull "
-                "request follows `ham/main` by itself. Merging it is yours to do.")
+                + ("" if app or team.get("mirror_code_only") else
+                   "Each task's work is on a branch of its own under `ham/tasks/`. ")
+                + "Each commit names its task, or where it came from. This pull request follows `ham/main` by itself. "
+                "Merging it is yours to do.")
         if app:
             url = githubapp.pull_request(repo, "ham/main", up, title, body)
         else:
@@ -2833,32 +2866,78 @@ def serve_code(ws) -> str:
     return "ham-code"
 
 
+MARK = "refs/ham/run"    # on a mirror that gets the code alone: the sign, in place of ham/state, that a run publishes there
+
+
 def mirror_state(root, mirror, app=False):
-    """What ham/state is on the mirror: `git ls-remote`'s answer, empty when there is none."""
+    """What says on the mirror whose it is, ham/state and the mark, and its ham/main: `git ls-remote`'s answer (read it
+    with `refs_in`), empty when there is none of them."""
     try:
         target, env = githubapp.reach(root, mirror, app)
     except HamError as e:
         return 1, "", str(e)
-    return git_rc(root, "ls-remote", target, STATE, env=env, timeout=NET)
+    return git_rc(root, "ls-remote", target, STATE, MARK, board.MAIN, env=env, timeout=NET)
 
 
-def mirror_free(root, mirror, app=False):
+def refs_in(out) -> dict:
+    """{ref: commit} of what `git ls-remote` printed. It matches the ends of names, so a name is looked up whole."""
+    return {ref: sha for sha, ref in (ln.split(None, 1) for ln in out.splitlines() if ln.strip())}
+
+
+def short(ref) -> str:
+    return ref.removeprefix("refs/heads/")
+
+
+def foreign(root, there) -> list:
+    """Which of ham/state and the mark on a mirror another run published: those this hub's own do not descend from."""
+    return [ref for ref in (STATE, MARK) if there.get(ref) and
+            (not rev(root, ref) or git_rc(root, "merge-base", "--is-ancestor", there[ref], ref)[0])]
+
+
+def mirror_free(root, mirror, app=False, own=False):
     """Refuse to mirror a run where another run already is. Two hubs mirroring to one repository overwrite each
     other there: ham/state and ham/champion are force-pushed, their agents' and drafts' branches pruned, and the
-    second one's ham/main is refused once the two have landed different work. A run's ham/state is the sign."""
+    second one's ham/main is refused once the two have landed different work. A run's ham/state is the sign, or its
+    mark where it publishes the code alone. With `own`, what this very run published there is no reason to refuse."""
     rc, out, err = mirror_state(root, mirror, app)
     if rc:
         raise HamError(f"could not reach {mirror} to check that no other run is mirrored there: {err[-300:]}. Fix "
                        "access to it, or share the run without it: `ham hub init --no-mirror`")
-    if out.strip():
+    there = refs_in(out)
+    found = foreign(root, there) if own else [ref for ref in (STATE, MARK) if there.get(ref)]
+    if found:
         url = git(root, "remote", "get-url", mirror, check=False) or mirror
+        what = " and ".join(f"its {'branch' if ref == STATE else 'mark'} {short(ref)}" for ref in found)
+        gone = " ".join(short(ref) for ref in (*found, board.MAIN) if ref in there)
         raise HamError(
-            f"{url} already has a Hamstercule run: its branch ham/state is there (last published "
-            f"{out.split()[0][:10]}). A second hub mirroring to it would overwrite that run's branches. To work on "
+            f"{url} already has a Hamstercule run: {what} is there (last published "
+            f"{there[found[0]][:10]}). A second hub mirroring to it would overwrite that run's branches. To work on "
             "that run, join it: ask its owner for the join line. If that run is over and this one replaces it, "
-            f"delete its branches first (`git push {mirror} --delete ham/state ham/champion ham/main`, and its "
+            f"delete it there first (`git push {mirror} --delete {gone}`, and its ham/champion, "
             "ham/tasks/, ham/draft/ and ham/try/ branches if nobody needs them), then run this again. Or share "
             "this run without mirroring it there: `ham hub init --no-mirror`.")
+
+
+def same_repository(root, one, other) -> bool:
+    """Do two of a remote's name, `owner/name` and an address stand for one repository? Each is compared as it is
+    written and as git's `insteadOf` settings turn it."""
+    def places(where):
+        url = git(root, "config", "--get", f"remote.{where}.url", check=False) or where
+        if on_github(root, url):
+            url = f"https://github.com/{url}.git"
+        for u in (url, git(root, "ls-remote", "--get-url", url, check=False) or url):
+            hit = re.match(r"(?:[a-z+]+://)?(?:[^@/]+@)?(?:ssh\.|www\.)?github\.com(?::\d+)?[:/]+([^/]+/[^/]+?)(?:\.git)?/*$",
+                           u, re.I)             # more spellings than github_repo reads
+            path = os.path.join(root, u.removeprefix("file://"))
+            path = next((p for p in (path, path.rstrip("/") + ".git") if os.path.exists(p)), None)
+            yield (f"github.com/{hit[1]}".lower() if hit else os.path.realpath(path).removesuffix("/.git") if path else
+                   u.rstrip("/"))
+    return bool(set(places(one)) & set(places(other)))
+
+
+def on_github(root, target) -> bool:
+    """Is it `owner/name`, and not a path that is there?"""
+    return bool(re.fullmatch(r"[\w.-]+/[\w.-]+", target)) and not os.path.exists(os.path.join(root, target))
 
 
 def code_policy(ws) -> dict:
@@ -2890,23 +2969,38 @@ def set_mirror(root, target, create=False, out=print) -> str | None:
     """`ham hub mirror`: publish a run that is already shared to a repository on GitHub too (or stop, with
     `off`). `target` is a git remote of the hub's clone, `owner/name` on GitHub, or a URL; a repository that is not
     there is made, private, with `create`. From then on every push of the hub goes there as well: ham/main, the
-    workspace on ham/state, and each task's work on its own branch under ham/tasks/. Returns the remote's name."""
+    workspace on ham/state, and each task's work on its own branch under ham/tasks/. Two more words are settings, kept
+    in team.json as `mirror_code_only` whatever the mirror is, also through `off`: after `code-only` a mirror gets
+    ham/main and the run's mark, and nothing else; `everything` goes back. Returns the remote's name."""
     hub = Hub(root)
     if hub.team() is None:
         raise HamError("share the run first: `ham hub init`")
+    if target == "code-only":
+        return code_only(hub, out)
+    if target == "everything":
+        return everything(hub, out)
+    team = hub.team()
+    private = bool(team.get("mirror_code_only"))
     if target == "off":
         with hub.ws.lock():
             team = hub.team()
             was = team.pop("mirror", None)
             team.pop("github_app", None)
             hub.save_team(team)
-        out(f"no longer publishing to {was}" if was else "this run had no mirror")
+        out((f"no longer publishing to {was}" if was else "this run had no mirror")
+            + (". The code-only setting stays: a mirror set later gets the landed code alone (`ham hub mirror everything` "
+               "ends that)" if private else ""))
         return None
+    if private and same_repository(root, team.get("remote") or "origin", target):
+        raise HamError(f"{scrub_url(target)} is this run's own remote ({team.get('remote') or 'origin'}): its nodes read the notes and "
+                       "reports there, on ham/state, so it cannot have the code alone, as this run is set to publish. "
+                       "Nothing was changed. Mirror to another repository, or publish everything: `ham hub mirror "
+                       "everything` first")
     mirror = target
     if not git(root, "remote", "get-url", target, check=False):
-        short = bool(re.fullmatch(r"[\w.-]+/[\w.-]+", target)) and not os.path.exists(os.path.join(root, target))
-        repo = target if short else github_repo(target)        # anything else is an address or a path, as git takes it
-        url = f"https://github.com/{target}.git" if short else target
+        named = on_github(root, target)
+        repo = target if named else github_repo(target)        # anything else is an address or a path, as git takes it
+        url = f"https://github.com/{target}.git" if named else target
         if repo and shutil.which("gh") and not githubapp.installed(repo):
             there = subprocess.run(["gh", "repo", "view", repo, "--json", "name"], capture_output=True, text=True,
                                    timeout=60).returncode == 0
@@ -2923,14 +3017,14 @@ def set_mirror(root, target, create=False, out=print) -> str | None:
                 git(root, "config", "credential.https://github.com.helper", "")
                 git(root, "config", "--add", "credential.https://github.com.helper", "!gh auth git-credential")
         mirror = "github"
+        if private and team.get("remote") == mirror:        # the run's own remote, where all of ham/state goes: not to
+            mirror = "github-mirror"                        # be pointed at the mirror
         git(root, "remote", "remove", mirror, check=False)
         git(root, "remote", "add", mirror, url)
     app = githubapp.installed(githubapp.remote_repo(root, mirror))
-    rc, seen, _ = mirror_state(root, mirror, app)
-    if rc or seen.strip() and git_rc(root, "merge-base", "--is-ancestor", seen.split()[0], STATE)[0]:
-        mirror_free(root, mirror, app)  # out of reach, or another run's: said, with what to do
+    mirror_free(root, mirror, app, own=True)        # out of reach, or another run's: said, with what to do
     reached, env = githubapp.reach(root, mirror, app)
-    if not git(root, "ls-remote", "--heads", reached, env=env, timeout=NET):
+    if not private and not git(root, "ls-remote", "--heads", reached, env=env, timeout=NET):
         git(root, "push", "-q", reached, f"{board.MAIN}:{board.MAIN}", env=env, timeout=NET)    # an empty repository:
     up = git(root, "rev-parse", "--abbrev-ref", "HEAD", check=False)     # ham/main first, so it is what GitHub shows
     with hub.ws.lock():
@@ -2947,10 +3041,105 @@ def set_mirror(root, target, create=False, out=print) -> str | None:
     if hub.mirror_error or hub.push_error:
         raise HamError(f"the mirror is set, but the first push to it failed: {hub.mirror_error or hub.push_error}")
     out(f"publishing to {scrub_url(git(root, 'remote', 'get-url', mirror))}"
-        + (f" as the GitHub App {githubapp.load()['slug']}: ham/main and ham/state (work that has not landed stays here)."
-           if app else ": ham/main, ham/state, and each task's work on its own branch under ham/tasks/.")
-        + " A hub that is serving picks this up with its next change.")
+        + (f" as the GitHub App {githubapp.load()['slug']}" if app else "")
+        + (f": the landed code alone, on ham/main, with the run's mark {MARK} (`ham hub mirror everything` ends that)."
+           if private else ": ham/main and ham/state (work that has not landed stays here)." if app else
+           ": ham/main, ham/state, and each task's work on its own branch under ham/tasks/.")
+        + " A hub that is serving picks this up with its next change."
+        + ("" if private else " `ham hub mirror code-only` publishes only the code."))
+    if private:
+        already_public(hub, out)
     return mirror
+
+
+def code_only(hub, out) -> str | None:
+    """`ham hub mirror code-only`: from now on a mirror gets the landed code alone. Kept also with no mirror yet."""
+    root = hub.root
+    with hub.ws.lock():
+        team = hub.team()
+        mirror, remote = team.get("mirror"), team.get("remote") or "origin"
+        served = ("Nothing was changed. A run whose code the hub serves itself (`ham hub init` without `--remote`) is what "
+                  "keeps them private")
+        if mirror and same_repository(root, remote, mirror):
+            raise HamError(f"this run's own remote ({remote}) and its mirror are one repository, and the run's nodes read "
+                           f"the notes and reports there, on ham/state: they cannot be kept off it. {served}")
+        if not mirror and not team.get("serves_code"):
+            raise HamError(f"this run has no mirror, and its own remote ({remote}) carries the notes and reports to its "
+                           f"nodes, on ham/state: this setting would not hide them there. {served}. If that remote is "
+                           'private and you will mirror the run to another repository, put "mirror_code_only": true in '
+                           ".hamstercule/team.json first, then `ham hub mirror <repo>`")
+        team["mirror_code_only"] = True
+        hub.save_team(team)
+    if mirror:
+        hub.push()
+        if hub.mirror_error:            # perhaps this run's serving hub moved the mark at the same moment
+            hub.push()
+        if hub.mirror_error or hub.push_error:
+            raise HamError("the setting is saved, so nothing but code goes to the mirror from now on, but the push to it "
+                           f"failed: {hub.mirror_error or hub.push_error}")
+        out(f"from now on {mirror} gets the landed code alone: ham/main, and the run's mark {MARK}. Notes, reports and the "
+            "board stay on the hub.")
+        already_public(hub, out)
+    else:
+        out("saved: this run has no mirror now, and one set later (`ham hub mirror <repo>`) gets the landed code alone, on "
+            f"ham/main, with the run's mark {MARK}.")
+    out("Still to be seen there: task titles and node names, in the commit messages on ham/main.")
+    if team.get("check_on") == "github":
+        out("Checks run on GitHub, so each change is pushed there to be checked before it passes, also one that then fails "
+            "(`ham hub checks hub` runs them here).")
+    if git(root, "log", "-1", "--format=%H", board.MAIN, "--", WS, check=False):
+        out(f"The project's own history on ham/main has commits with files under {WS}/: this setting cannot hide those.")
+    out("A hub that was started before this version of Hamstercule must be restarted now: until then it goes on publishing "
+        "everything.")
+    return mirror
+
+
+def everything(hub, out) -> str | None:
+    """`ham hub mirror everything`: the end of `code-only`."""
+    with hub.ws.lock():
+        team = hub.team()
+        team.pop("mirror_code_only", None)
+        hub.save_team(team)
+    mirror = team.get("mirror")
+    all_of_it = "everything written since the start of the run, also while it was private"
+    if not mirror:
+        out(f"the code-only setting is off. This run has no mirror now; one set later gets {all_of_it}.")
+        return None
+    hub.push()
+    if hub.mirror_error or hub.push_error:
+        raise HamError(f"the code-only setting is off, but the push to {mirror} failed: {hub.mirror_error or hub.push_error}. "
+                       f"The next one that succeeds publishes {all_of_it}; to stop that: `ham hub mirror code-only`")
+    out(f"publishing everything to {mirror}: {all_of_it}, is now public to whoever can read that repository. "
+        "`ham hub mirror code-only` publishes only the code from then on, and takes nothing back.")
+    return mirror
+
+
+def already_public(hub, out):
+    """After a push of the code alone: make sure the mirror shows the run's mark, then say which of a run's branches
+    are there from before, and how to delete them. Deletes nothing."""
+    team = hub.team()
+    mirror = team["mirror"]
+    target, env = githubapp.reach(hub.root, mirror, team.get("github_app"))
+    there = refs_in(git(hub.root, "ls-remote", target, MARK, "refs/heads/ham/*", env=env, timeout=NET))
+    if MARK not in there:
+        raise HamError(f"the code was pushed, but {mirror} does not list the run's mark {MARK}, by which this hub knows the "
+                       "mirror as its own: every later push there would be refused. The code-only setting is kept; "
+                       "publish to another repository, or stop with `ham hub mirror off`")
+    names = sorted(short(r) for r in there if r.startswith("refs/heads/ham/") and
+                   r not in (board.MAIN, "refs/heads/ham/checks"))
+    if not names:
+        out("Nothing else of the run was public there under ham/.")
+        return
+    families = {}
+    for name in names:
+        families.setdefault(name[:name.find("/", 4) + 1] or name, []).append(name)
+    said = [f"{len(got)} branches under {family}" if len(got) > 3 else ", ".join(got) for family, got in families.items()]
+    out(f"Already public there, and left as it is: {', '.join(said)}. To delete these branches, in {hub.root}:")
+    out(f"  git push {shlex.quote(mirror)} --delete {' '.join(map(shlex.quote, names))}")
+    out("That recalls nothing: clones and forks keep their copies, and GitHub can go on showing a commit to anyone who has "
+        "its hash. Change any password or key that is in them. "
+        "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/"
+        "removing-sensitive-data-from-a-repository")
 
 
 def init(root, remote=None, base="HEAD", mirror=None) -> Hub:
