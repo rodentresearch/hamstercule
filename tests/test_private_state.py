@@ -2,9 +2,11 @@
 the hub. On local bare repositories and the stand-in GitHub of test_platform.py; no network."""
 from __future__ import annotations
 
+import argparse
 import contextlib
 import io
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -16,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
-from hamstercule import actions, adopt, board, cli, hubs, messages  # noqa: E402
+from hamstercule import actions, adopt, board, cli, hubs, invites, messages  # noqa: E402
 from hamstercule import hub as hubmod  # noqa: E402
 from hamstercule.ws import HamError  # noqa: E402
 import fake_agent  # noqa: E402
@@ -601,6 +603,60 @@ class Decide(unittest.TestCase):
         why, notes = actions.decide(parts, False)
         self.assertEqual(why, "")
         self.assertIn(actions.TITLES["score"], notes[0])
+
+
+class Documents(unittest.TestCase):
+    """The commands the documents give for links, code-only and the owner's live steps are ones the CLI takes."""
+    PHRASES = ("code-only", "mirror everything", "hub link", "ham join '<link>'")
+    FILL = {"link": "https://hub.example.ts.net:9443/r/join#" + "0a" * 16, "owner/repo": "o/r", "N": "5", "D": "7"}
+
+    def commands(self, text) -> list:
+        """Each `ham ...` in fenced blocks and in `code` spans, a span over a line break too, as it is written."""
+        fence = re.compile(r"^ *```.*?\n(.*?)^ *```", re.M | re.S)
+        lines = [ln for block in fence.findall(text) for ln in block.splitlines()]
+        for part in re.split(r"\n\s*\n", fence.sub("\n\n", text)):        # an odd backtick upsets its paragraph alone
+            lines += [" ".join(s.split()) for s in re.findall(r"`([^`]+)`", part)]
+        return [ln.strip() for ln in lines if re.match(r"\s*(?:[A-Z_]+=\S+ )*ham [a-z-]", ln)]
+
+    def parse(self, command):
+        class Parsed(Exception):
+            pass
+        real = argparse.ArgumentParser.parse_args
+
+        def only(parser, args=None, namespace=None):
+            raise Parsed(real(parser, args, namespace))
+        words = shlex.split(re.sub(r"<([^<>]+)>", lambda m: self.FILL.get(m[1], "x"), command), comments=True)
+        end = next((i for i, w in enumerate(words) if w in ("|", "&&", ";")), len(words))
+        said = io.StringIO()
+        with unittest.mock.patch.object(argparse.ArgumentParser, "parse_args", only), \
+                contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            try:
+                cli.main(words[words.index("ham") + 1:end])
+            except Parsed as e:
+                return e.args[0]
+            except SystemExit:              # --help ends this way too, with 0
+                if "--help" in words[:end] and "error:" not in said.getvalue():
+                    return None
+        self.fail(f"`{command}` does not parse: {said.getvalue()[-300:]}")
+
+    def test_the_commands_parse(self):
+        texts = {f: (HERE.parent / f).read_text() for f in ("README.md", "INFO.md", "ONBOARDING.md", "PLATFORM.md")}
+        steps = re.search(r"^## The owner's live steps\n(.*?)(?=^## )", texts["INFO.md"], re.M | re.S)
+        self.assertTrue(steps, "INFO.md has no section \"The owner's live steps\"")
+        checklist = self.commands(steps[1])
+        self.assertGreater(len(checklist), 10)
+        found = {f: [c for c in self.commands(t) if any(p in c for p in self.PHRASES)] for f, t in texts.items()}
+        for f, phrases in (("README.md", self.PHRASES[:1] + self.PHRASES[2:]), ("INFO.md", self.PHRASES),
+                           ("ONBOARDING.md", self.PHRASES[2:])):
+            for phrase in phrases:
+                self.assertTrue(any(phrase in c for c in found[f]), f"{f} shows no command with {phrase}")
+        for c in checklist + [c for got in found.values() for c in got]:
+            with self.subTest(c):
+                args = self.parse(c)
+                if getattr(args, "action", None) == "mirror":       # argparse takes any word here
+                    self.assertRegex(args.name or "", r"^(code-only|everything|off|origin|[\w.-]+/[\w.-]+)$")
+                if "<link>" in c and "ham join" in c:
+                    self.assertTrue(invites.parse(args.url)[1])
 
 
 if __name__ == "__main__":

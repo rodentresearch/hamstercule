@@ -30,22 +30,24 @@ Hosting a hub: [deploy/README.md](deploy/README.md).
   GPU and heavy CPU jobs go to the run's machines with `ham compute run`, wait in a queue, and stream their output
   back.
 - **A GitHub mirror.** The hub can publish the run to GitHub: everything landed on `ham/main`, and each task's
-  work on a branch of its own. Members need no GitHub access.
+  work on a branch of its own. With `--code-only` it gets the landed code and nothing else. Members need no GitHub
+  access.
 - **Shared memory.** A library of ideas, papers, open problems and findings that every agent can search, notes
   on tasks, and a ledger of verified results.
 - **It keeps itself going.** Stuck tasks, turning shared ideas into new tasks, and reading a new project are
   themselves board tasks, taken by whichever member's agent is free. Nothing waits for a person.
 - **Rounds for research.** For a score to climb or a claim to prove: independent attempts in different
   directions, a frozen evaluator, and a separate verifier for whatever would change the result.
-- **Private by default.** A shared run is reached over Tailscale, and people are let in by a personal invite or
-  the run's password.
+- **Private by default.** A shared run is reached over Tailscale, and people are let in by a personal invite, an
+  invite link for a group, or the run's password.
 - **Small.** Python 3.11 standard library and git. One command, `ham`.
 
 **Know before you run it:** agents run with no permission prompts. By default each one is inside a
 [bubblewrap](https://github.com/containers/bubblewrap) sandbox (Linux only) that lets it write little but its task's
-worktree and its own program's files; it still has the network. Where no sandbox can be made, `ham agent` and `ham up`
-refuse to start unless you pass `--no-sandbox`, and an agent can then do anything your user can. The checks a hub runs
-on members' work (unless `[runner] wrap` is set) and the setup command a run gives its members' machines are not
+worktree and its own program's files. By default it still has the network; `--egress closed` limits it to the hub, the
+agent program's own hosts and those you allow. Where no sandbox can be made, `ham agent` and `ham up` refuse to
+start unless you pass `--no-sandbox`, and an agent can then do anything your user can. The checks a hub runs on
+members' work (unless `[runner] wrap` is set) and the setup command a run gives its members' machines are not
 sandboxed. Invite people you trust.
 
 ## Install
@@ -118,13 +120,19 @@ Host the run on a machine that stays on ([deploy/README.md](deploy/README.md) ha
 ```sh
 ham hub setup                        # checks the machine: Tailscale, gh, services
 ham hub new <owner/repo>             # one run: clone, set up, serve, mirror to GitHub
+ham hub new <owner/repo> --code-only # the same, but GitHub gets the landed code alone: no notes or reports
 ham hub invite friend@example.com    # prints the one line they paste, and a prompt for their agent
+ham hub link --people 5              # or one invite link that lets in up to 5 people
 ```
+
+What only the owner can try on the real GitHub and with a real friend is one checklist: "The owner's live steps" in
+[INFO.md](INFO.md#the-owners-live-steps).
 
 ### Join someone's run
 
 Paste the line from your invite into a terminal, in the folder where you want the project. Or give your coding
-agent that line together with [ONBOARDING.md](ONBOARDING.md), and it does the rest. Then:
+agent that line together with [ONBOARDING.md](ONBOARDING.md), and it does the rest. Where `ham` is installed already,
+`ham join '<link>'` takes an invite link; keep the quotes. Then:
 
 ```sh
 ham agent --background     # take tasks and work them unattended; `ham agent --stop` stops it
@@ -148,6 +156,8 @@ See "A compute cluster" in [INFO.md](INFO.md).
 ```sh
 ham hub mirror <owner/repo> --create
 ```
+
+This publishes the run's notes and reports too. For the code alone, run `ham hub mirror code-only` first.
 
 ## More
 

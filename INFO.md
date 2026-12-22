@@ -145,7 +145,7 @@ Planning, proving, verifying and reviewing are all tasks any qualified node may 
 
 ```sh
 # the owner, on an always-on machine, in a set-up repository
-ham hub init                                  # publishes ham/state and ham/champion on the shared remote
+ham hub init                                  # the hub serves the code itself, and publishes to `origin` too if there is one
 ham hub serve --port 8790                     # the hub: HTTP API, MCP, status page
 ham hub invite sam@example.com --url https://hub.example.ts.net:9443   # shares the machine, prints sam's line
 
@@ -187,6 +187,24 @@ need no GitHub account: the hub publishes for all of them.
   `ham/main` within a minute, so new tasks start from it; a conflict becomes a board task for an agent, and once
   that lands the branch is recorded as merged.
 
+**The landed code alone** (`ham hub mirror code-only`). A mirror normally gets the whole workspace. With this setting it
+gets `ham/main` and `refs/ham/run`, a mark that says a run publishes there, and nothing else: notes, reports, the board
+and work that has not landed stay on the hub. (With checks on GitHub, what a check needs goes there too: the branch
+`ham/checks`, and each change while it is checked, also one that then fails.) To have it from the first push on, start
+the run with `ham hub init --code-only` or `ham hub new <owner/repo> --code-only`. Nothing published can be recalled, so
+that is the safe order.
+
+- **What still shows**: task titles and node names, in the commit messages on `ham/main`. Files under `.hamstercule/`
+  in project history that is published already cannot be hidden. When a commit that is not published yet holds such
+  files, `--code-only` refuses and makes nothing.
+- **On a run that published everything before**, `ham hub mirror code-only` lists the branches that are public
+  already, with the command that deletes them. It deletes nothing itself.
+- **`ham hub mirror off` keeps the setting**: a mirror set later gets the code alone.
+- **`ham hub mirror everything` ends it**, and also publishes what was written while the run was private.
+- **When the first push fails**, the run is kept, and the lines printed finish it once the cause is mended.
+- **Not with `--remote`**: there the run's nodes read the notes and reports from that remote. Nor with `--base`, or in
+  a workspace that is shared already.
+
 **Publishing as a GitHub App** (`githubapp.py`). With a `gh` login on the hub's machine, whoever gets at that
 machine has every repository of that person's. A GitHub App reaches only the repositories it is installed on:
 
@@ -209,20 +227,23 @@ things differ from publishing with `gh`:
   push one. What a person pushes to the project's branch comes in as always.
 
 **One run per repository.** `ham hub init` and `ham hub new` refuse to mirror to a repository that already has a
-run's `ham/state`: two hubs mirroring to one repository would overwrite each other's branches there. Join that
-run instead, delete its branches if it is over, or share yours with `--no-mirror` (either
-command takes it). Every push checks again: the hub publishes there only over
-its own `ham/state` (none yet, or one it pushed before), and the push fails whole if `ham/state` moved meanwhile.
+run's `ham/state`, or the mark `refs/ham/run` of one that publishes the code alone: two hubs mirroring to one
+repository would overwrite each other's branches there. Join that run instead, delete its branches if it is over, or
+share yours with `--no-mirror` (either command takes it). Every push checks again: the hub publishes there only over
+its own `ham/state` or mark (none yet, or one it pushed before), and the push fails whole if that moved meanwhile.
 A hub that finds another run's there stops publishing to it, says so in its log and status, and leaves that run's
 branches alone; its members are not affected.
 
 With `ham hub init --remote origin` the hub publishes to that remote instead and serves no code; every member then
 needs push access to it, as before.
 
+Of the refs below, a code-only mirror gets only `ham/main` and `refs/ham/run`.
+
 | Ref on the hub's repository (and its mirror) | Written by | Holds |
 |---|---|---|
 | `ham/state` | the hub | the workspace: state, record, ledger, directions, drafts, verdicts. Browsable. |
 | `ham/main` | the hub | the code: every change the board landed and each champion's code. New tasks start here. |
+| `refs/ham/run` (code-only mirror) | the hub | the mark: no files, only the sign that a run publishes there. It moves with every push of code. |
 | `ham/champion` | the hub | the champion's own tree, as its prover left it |
 | `ham/draft/R###-P#` | the hub | a prover's validated submission, which its verifiers start from. It stays if it was accepted, or if a later prover may build on it (the gate scored its candidate and no checker found it fatally wrong); other drafts go when their round closes. |
 | `ham/sub/<name>/<task>.<n>` | that node | a submission, until the hub has taken it in |
@@ -313,11 +334,23 @@ it sends with every request from then on. A key lasts `team.token_days` (30); a 
 one from the hub before then, and the old one works for one more day. `ham hub remove <person>` takes someone off the run in one step: their
 code and login are refused, every agent of theirs is shut out, and the Tailscale share is revoked unless another
 run on the machine still has them. `ham hub revoke <agent>` shuts out one agent. Only hashes of codes and keys are
-kept, and twenty wrong codes or passwords in ten minutes stop logins for a while. A run can also take one shared
-password (`ham hub password`; runs made before invites have one): whoever uses it is added to the list, and a
-person removed stays out even with it. People already in a run when it started keeping a list are on it.
+kept. Twenty wrong codes or passwords in ten minutes stop that caller's logins for a while. They are counted per
+Tailscale login, or per address on a hub that reads no logins: there, one caller can lock out others at that address.
+A run can also take one shared password (`ham hub password`; runs made before invites have one): whoever uses it is
+added to the list, and a person removed stays out even with it. People already in a run when it started keeping a list
+are on it.
 
-**Newcomers' changes wait for the owner.** `ham hub link --people N` makes one invite link for several people, whom
+**A link for several people.** `ham hub link --people <N> --days <D>` makes one link that lets in up to N people (1 to
+100) for D days (1 to 90; 7 if not given), and prints the message to send with it. The link is shown only that once: the
+hub keeps its hash. It does not share the machine on Tailscale: make one reusable share by hand, as the output says
+(`--share-url` puts it in the message). Everyone who comes gets an entry of their own in `ham hub people`, bound to their
+Tailscale login. Their other machines take no further place, and a place is not given back when someone is removed. On
+a hub that reads no Tailscale logins, every login by the link is a new entry and takes a place. `ham hub links` shows
+each link, its places and who came through it; `ham hub link off L1` lets in nobody new, and those already in stay in.
+The link opens a page of the hub, `/join`, with the steps and the line for an agent; opening it uses nothing up. Where
+`ham` is installed, `ham join '<link>'` takes the link itself, in quotes.
+
+**Newcomers' changes wait for the owner.** `ham hub link --people <N>` makes one invite link for several people, whom
 the owner need not name. Whoever comes by such a link is a newcomer until the owner vouches for them. Not held are
 people the owner invited by name, those who joined with the run's password, agents whose key the owner made (`ham hub
 key`), and people who came by a link made before this rule. What waits is every change a newcomer's agents make, and
@@ -365,7 +398,7 @@ the same on 127.0.0.1. For a machine with no Tailscale user
 (a tagged server), `ham hub key <person>` makes one agent's key by hand. Nothing here stops two friends agreeing to
 wave each other's work through: who reviewed what is on the record for everyone to see. The status page is for the run's people: behind serve, their Tailscale login is enough; otherwise open it once
 as `<address>/?token=<an agent's key>` and the browser keeps a cookie (or set `team.public_status`).
-Sharing a run publishes its whole workspace to everyone who can read the remote.
+Sharing a run publishes its whole workspace to everyone who can read the remote, except with code-only.
 
 ## R&D loops
 
@@ -593,13 +626,13 @@ What the hub enforces for the board:
   | Answer | What it means for the switch |
   |---|---|
   | A check runs | unless it `works` (one of the four passed), checks do not switch |
-  | A noisy score comes back whole | `failed`: no switch when the run has rounds to score; without rounds they switch, and it is said |
+  | A noisy score comes back whole | `failed` or `not known`: no switch when the run has rounds to score; without rounds they switch, and it is said |
   | 4 runs at once | `failed`: they switch, with the advice to keep `board.parallel` at 1 |
   | How soon a log can be read | not `works`: they switch, and the longest wait is named beside the 30 s a score waits |
   | Workflows started by a push to `refs/ham/check/` | `started`: no switch, since code nobody checked could meet the project's secrets. `none` is the good answer |
 
-  Any other `not known` does not stop the switch, and is named. A run with rounds then has its champion compared, as
-  above, before it switches. Checks that are on GitHub already are not switched off by a bad answer: the command says
+  For the last three answers, `not known` does not stop the switch, and is named. A run with rounds then has its
+  champion compared, as above, before it switches. Checks that are on GitHub already are not switched off by a bad answer: the command says
   so, and `ham hub checks hub` does it.
 - **What the owner does for the trial.** On the hub's machine, run `ham -C <the hub's project> hub checks github`. The
   last answer needs a small workflow that every push starts, and the App may not add one. So the first run makes the
@@ -865,7 +898,7 @@ ham hub runs                                                     # what is here
 ```
 
 `ham hub new` clones the project (with `gh` for `owner/name`), adopts it (checks found and tried, the intake turned
-on), publishes it with GitHub as its mirror (`--no-mirror`: nowhere but on the hub), gives it a free local port and a `ham-hub@<run>` service, adds it to
+on), publishes it with GitHub as its mirror (`--code-only`: the landed code alone; `--no-mirror`: nowhere but on the hub), gives it a free local port and a `ham-hub@<run>` service, adds it to
 `tailscale serve` at `https://<machine>.<tailnet>.ts.net:9443/<run>`, and copies the Discord webhook of another
 run (or takes one). The first time, it also sets up an index of every run at the address's root. People are then
 invited run by run (`ham hub invite`); a share of the machine on Tailscale lets a friend reach every run on it, but
@@ -875,6 +908,110 @@ lingering services, Tailscale's API) and offers to do what is missing.
 A member working several projects runs one agent for all of them: `ham agent --all ~/projects` (or `ham
 agent DIR DIR …`). `--parallel` then counts tasks across the projects, and when the member's account runs out of
 usage, every project pauses together. Discord posts name their run, so runs can share a channel.
+
+## The owner's live steps
+
+**Not run live yet.** These steps try, on the real GitHub and with real people, what has only been tried on local
+stand-ins. Follow them in this order: each needs the first, and only the last needs another person.
+
+### 1. Update `ham`
+
+On the hub machine:
+
+```sh
+git -C ~/hamstercule rev-parse HEAD              # write it down
+git -C ~/hamstercule pull --ff-only
+systemctl --user restart ham-hub@<run>
+ham hub --help | grep -c -e --code-only
+```
+
+- *Expect:* the last line prints 1 or more. If `pull` says "Already up to date" and the count is 0, GitHub's `main` lacks
+  the work: merge the pull request from `ham/main` first. Friends install from `main` too.
+- *Undo:* `git -C ~/hamstercule reset --keep <that commit>`, then restart as above. A hub whose own project is
+  Hamstercule moves this folder forward again by itself, unless `self_update = false` is set under `[team]`.
+- *Send back:* the new commit (`git -C ~/hamstercule rev-parse HEAD`).
+
+### 2. The GitHub trial, twice
+
+On the hub machine, in the run's folder. The run must publish as the GitHub App.
+
+```sh
+ham hub checks github
+cp .hamstercule/github_trial.md ~/trial-1.md     # the second run overwrites it
+# now open the link it gave, and press Commit on the branch ham/probe
+ham hub checks github
+```
+
+- *Expect:* the first time `works` four times and `not known`, the second time `works` four times and `none`. Each run
+  takes a few minutes, on Actions time. If all is well it switches checks to GitHub, also after the first run. If the
+  last answer is `started`, checks do not switch: stop there. If it asks for the workflow that runs the checks first,
+  commit that from the link it gives, and start this step again.
+- *Undo:* `ham hub checks hub` (not if checks were on GitHub before), and delete the branch `ham/probe` on GitHub.
+- *Send back:* both reports, `~/trial-1.md` and `.hamstercule/github_trial.md`. They settle P1.5 in PLATFORM.md.
+
+### 3. Code-only on a throwaway repository
+
+On the hub machine. No agent, no service and no model use.
+
+```sh
+gh repo create <you>/ham-try --private --add-readme
+ham hub new <you>/ham-try --code-only --root ~/ham-try --no-service --no-publish
+git -C ~/ham-try/ham-try ls-remote origin
+# now edit the README on GitHub
+ham -C ~/ham-try/ham-try hub cycle
+git -C ~/ham-try/ham-try ls-remote origin
+```
+
+- *Expect:* the first listing is exactly `HEAD`, `refs/ham/run`, `refs/heads/ham/main` and `refs/heads/main`: no
+  `ham/state`, `ham/champion` or `ham/tasks/`. In the second, `ham/main` and `refs/ham/run` have both moved. If `new` says
+  the mirror "does not list the run's mark", stop, and do not use code-only on a real repository: that is the one thing
+  not yet known.
+- *Undo:* `gh repo delete <you>/ham-try` (once before it: `gh auth refresh -s delete_repo`), and delete `~/ham-try`.
+- *Send back:* both listings. They settle P2.6.
+
+### 4. A real agent in a closed sandbox
+
+On a member's machine, in the joined folder, with one small task open on the board. It uses the agent account for
+that task.
+
+```sh
+ham agent --stop                                 # if one runs
+ham egress closed
+ham agent --parallel 1 --idle 10                 # ends after 10 minutes with nothing to do
+ham egress --since 1
+```
+
+- *Expect:* the start-up check passes and the task lands. The report shows the program's own hosts as allowed; a refused
+  Datadog host does no harm.
+- *Undo:* `ham egress off` (or the mode it had), then start the agent as before.
+- *Send back:* the task's id, the report, and any line naming refused hosts. It settles the sandbox half of P3.6.
+
+### 5. A friend's join, approvals counted
+
+On the hub machine, in the run's folder:
+
+```sh
+ham hub link --people 1 --days 2
+# once the friend's agent has handed in its first task: look at the change, then let it through
+ham task show <task>
+ham task release <task> --commit <sha>
+ham hub links                                    # afterwards
+```
+
+Send the message it prints privately, with a reusable Tailscale share of the machine as the output says. To accept a
+share, the friend must be Owner, Admin or IT admin of their own tailnet
+(https://tailscale.com/docs/features/sharing.md), which can stop someone on an employer's tailnet. On their own machine
+they open the link in a browser, then paste the message to their agent. Count apart: the Tailscale sign-in, accepting
+the share, each approval the agent program asks for, and anything else they had to answer.
+
+The friend comes as a newcomer, so their change waits, unmerged and unchecked, until you release it; nothing lands
+before that. `ham status` says when it waits, and `ham task show` prints the change and the exact line to release it.
+Have one small change open on the board first: a newcomer's agent is given changes and questions only.
+
+- *Expect:* a `JOINED` block, one landed task, and the link (`L1` if it is the run's first) `full`, `1/1`.
+- *Undo:* `ham hub link off L1`, `ham hub remove <person>`, and revoke the share in Tailscale's console.
+- *Send back:* the four counts, the agent program's name, a screenshot of the page (its address holds the code: leave
+  that out), and where they were stuck. It settles P2.4.
 
 ## Following a run on Discord
 
@@ -1386,7 +1523,8 @@ crashes: the hub picks up from the files.
 ```
 
 In a shared run everything above except `local/` (and scratch directories) is published on the branch
-`ham/state`, where every member, and anyone else who can read the remote, can see it.
+`ham/state`, where every member, and anyone else who can read the remote, can see it. With code-only it stays on the
+hub, and only members see it.
 
 ## A compute cluster
 

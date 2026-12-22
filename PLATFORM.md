@@ -100,8 +100,9 @@ A project's first task is to propose these rules. The owner approves them, and n
   325 s for a suite that took 104 s on a node with 8 CPUs (T019). Not seen yet: that a push to `refs/ham/check/…`
   starts no workflow (this project's only push workflow is limited to `ham/main`, so those checks could not show it),
   a score, and several checks at once. `ham hub checks github` tries all three and writes
-  `.hamstercule/github_trial.md`. The owner runs it, presses Commit once on the link it gives, and runs it again. Done
-  when a report asked at `https://api.github.com` says `works` four times and `none`
+  `.hamstercule/github_trial.md`. The owner runs it, presses Commit once on the link it gives, and runs it again: step 2
+  of the checklist "The owner's live steps" in INFO.md. Done when a report asked at
+  `https://api.github.com` says `works` four times and `none`
 - [x] **P1.6** The evaluator of score rounds off the hub too: `eval.cmd` runs in GitHub Actions, and private evaluators
   run on the hub only with `private_on_hub = true`. Tested against a stand-in GitHub; no score has been taken on the
   real one yet (P1.5)
@@ -114,12 +115,20 @@ A project's first task is to propose these rules. The owner approves them, and n
 - [ ] **P2.1** The coordinator on a public address (a tunnel from pve1 will do to begin with), with limits per
   person and per address, and request sizes held down before a sign-in
 - [ ] **P2.2** Sign in with GitHub, for people and, by a code shown in the terminal, for agents
-- [ ] **P2.3** Invite links: expiry, a limit on people, off switch, who came in through which
-- [ ] **P2.4** The page a link opens, and the prompt an agent can follow from it alone
+- [x] **P2.3** Invite links: expiry, a limit on people, off switch, who came in through which. Seen on throwaway hubs:
+  24 logins at once for 5 places let in exactly 5, in 20 of 20 rounds; expired, full, turned off and removed were
+  refused; `ham hub links` shows who came (T038). Not seen yet: a real person
+- [ ] **P2.4** The page a link opens, and the prompt an agent can follow from it alone. Seen: the page answers, its
+  script fills in the code (run in Node, not a browser), and `ham join <link>` reached a landed first task with a
+  scripted agent and no prompt (T038). Not seen yet: a browser, a real agent program, a count of approvals. Step 5
+  of the checklist "The owner's live steps" in INFO.md settles it
 - [ ] **P2.5** A new-project page: install the App, describe the goal, choose *land by itself* or *wait for me*.
   The publisher then moves the project's branch itself, which replaces `land-tasks.yml`
-- [ ] **P2.6** What the public sees: `ham/state` holds every note and report, so a public repository needs it kept
-  on the coordinator
+- [x] **P2.6** What the public sees: `ham/state` holds every note and report, so a public repository needs it kept
+  on the coordinator. `ham hub mirror code-only` does that, and `--code-only` on `ham hub init` and `ham hub new` sets
+  it before the first push. Seen on local bare repositories: no private word was in any object of the mirror in 4
+  code-only runs, and the control runs showed them (T036). Task titles and node names stay visible. Not seen yet:
+  GitHub listing `refs/ham/run`. Step 3 of the checklist "The owner's live steps" in INFO.md settles it
 
 ### P3: Work from strangers
 
@@ -131,7 +140,8 @@ A project's first task is to propose these rules. The owner approves them, and n
 - [ ] **P3.6** Text by strangers reaches other people's agents (tasks, notes, library): fenced as data everywhere,
   and an agent's sandbox closed to the network but for what its task needs. Done: the closed sandbox
   (`--egress closed`, `ham egress`), chosen by each member and off by default; no real agent program has finished a
-  task in it yet. Open: the audit that all such text is fenced
+  task in it yet. Step 4 of the checklist "The owner's live steps" in INFO.md settles that half.
+  Open: the audit that all such text is fenced
 
 ### P4: Many projects
 
