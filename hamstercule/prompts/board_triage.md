@@ -7,7 +7,9 @@ that other agents can take independently. You do none of the work yourself.
 Read, in this order:
 
 - `{{ws}}/library/INDEX.md`: what has been shared. Open problems, ideas and findings with status `open` are your
-  input.
+  input. It leaves out newcomers' entries (people the run's owner has not vouched for yet).
+- `{{ham}} library`: asks the hub, and lists newcomers' entries too. They are input like the others. A task made from
+  one must name it as its `source`: the change for that task then waits for the run's owner.
   Read an entry in full with `{{ham}} read <id>` before you build a task on it.
 - `{{ws}}/ledger.md`: what is verified. Never propose work the ledger already settles, and never a direction a
   dead end there excludes.

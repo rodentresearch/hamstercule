@@ -550,6 +550,11 @@ class Cluster(unittest.TestCase):
             "time.sleep(600)\n")
         env = {**os.environ, "PYTHONPATH": str(HERE.parent)}
 
+        def end_pid(x):
+            with contextlib.suppress(ProcessLookupError):       # it may end by itself after the look: its child was
+                if executor.Executor.born(x):                   # ended just before
+                    os.kill(x, signal.SIGKILL)
+
         def executor_with_a_job(jid):
             proc = subprocess.Popen([sys.executable, "-c", script, str(work), jid, str(marks)], env=env,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -561,7 +566,7 @@ class Cluster(unittest.TestCase):
                 time.sleep(.05)
             pids = [int(f.read_text()) for f in files]
             for x in pids:
-                self.addCleanup(lambda x=x: executor.Executor.born(x) and os.kill(x, signal.SIGKILL))
+                self.addCleanup(end_pid, x)
             return proc, pids
 
         def running(pids, within=0.0):

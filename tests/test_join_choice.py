@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from hamstercule import cli, drive, integrations, node as nodemod, selfupdate  # noqa: E402
+from hamstercule import cli, drive, integrations, invites, node as nodemod, selfupdate  # noqa: E402
+from hamstercule.ws import HamError  # noqa: E402
 
 
 def _join_args(**kw):
@@ -152,6 +154,31 @@ class JoinChoice(unittest.TestCase):
                 (home / "existing", "agy"),
             ])
             self.assertIn("agent program: agy (found from environment variable ANTIGRAVITY_AGENT)", buf.getvalue())
+
+    def test_an_invite_link_is_the_address_and_the_code(self):
+        token, other = "0123456789abcdef" * 2, "f" * 32
+        for link in (f"https://hub/run/join#{token}", f"https://hub/run/join/#{token}"):
+            self.assertEqual(invites.parse(link), ("https://hub/run", token))
+        self.assertEqual(invites.parse(f"http://hub:8790/join#{token}"), ("http://hub:8790", token))
+        self.assertEqual(invites.parse("https://hub/run/"), ("https://hub/run", None))
+        self.assertEqual(invites.parse(None), ("", None))
+        for bad in ("https://hub/run/join#", f"https://hub/run/join#{token}0", f"https://hub/run/join#{token.upper()}",
+                    f"https://hub/run#{token}", f"https://hub/run/join?a#{token}"):
+            with self.assertRaises(HamError) as e:
+                invites.parse(bad)
+            self.assertNotIn(token.lower(), str(e.exception).lower())
+
+        class Stop(Exception):
+            pass
+        link = f"https://hub/run/join#{token}"
+        for args, env, want in (({"url": link}, {}, token), ({"url": None, "hub": link}, {}, token),
+                                ({"url": link, "invite": other}, {}, other), ({"url": link}, {"HAM_INVITE": other}, other)):
+            with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ, env), \
+                 unittest.mock.patch.object(integrations, "calling_program", return_value=None), \
+                 unittest.mock.patch.object(nodemod, "login", side_effect=Stop) as login:
+                with self.assertRaises(Stop):
+                    cli.cmd_join(_join_args(C=d, **args))
+            self.assertEqual((login.call_args.args[0], login.call_args.kwargs["invite"]), ("https://hub/run", want))
 
 
 if __name__ == "__main__":

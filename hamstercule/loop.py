@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from . import board, library, messages
+from . import standing as newcomers
 
 ROLES = {"brainstorm": "brainstormer", "blueprint": "architect", "feedback": "analyst"}
 
@@ -431,9 +432,13 @@ def loops(ws, st, now):
             if not tr["builds"] and st["items"][tr["blueprint"]].get("superseded_by"):
                 tr["builds"] = [tr["blueprint"]]        # tasks in place of the plan: they are the track's builds
             tr["builds"] = [i for tid in tr["builds"] for i in board.standing(st, tid)]
-            if not tr.get("checks_tried") and any(st["items"][i].get("landed") for i in tr["builds"]):
-                p.setdefault("pending_checks", {}).update({c["name"]: c["cmd"] for c in bp.get("checks", [])
-                                                          if c["name"] not in ws.cfg["board"]["checks"]})
+            checks = {} if tr.get("checks_tried") else {c["name"]: c["cmd"] for c in bp.get("checks", [])
+                                                        if c["name"] not in ws.cfg["board"]["checks"]}
+            # Commands the hub runs, which no hold covers: not while a newcomer is behind the plan they come from.
+            kept = bool(checks) and newcomers.behind_any(ws, st, tr["builds"])
+            if not kept and any(st["items"][i].get("landed") for i in tr["builds"]):
+                if checks:
+                    p.setdefault("pending_checks", {}).update(checks)
                 tr["checks_tried"] = True
             if not all(settled(tid) for tid in tr["builds"]):
                 continue
@@ -445,6 +450,12 @@ def loops(ws, st, now):
             if settled(tr["test"]):
                 absorb(tr["test"])
                 tr["stage"] = "done"
+                if kept:
+                    tr["checks_tried"] = True
+                    messages.append(ws, tr["blueprint"], "hub", "note", f"The hub did not try the checks this blueprint "
+                                    f"proposes ({len(checks)}): the track ended while a newcomer was behind its builds. "
+                                    "The commands are in blueprint.json; the run's owner can put one under "
+                                    "[board.checks] in config.toml.", now)
                 tr["verdict"] = st["items"][tr["test"]]["state"]
                 if tr["verdict"] == "completed":
                     tr["verdict"] = section(read_output(ws, tr["test"], "report.md"), "Verdict") or "(no verdict text)"

@@ -102,7 +102,7 @@ def address(to, items, team) -> tuple:
     if to in owners:
         return to_owner(to), None
     return None, (f"no such recipient {to!r}: a message goes to a board task (T007), an owner "
-                  f"({', '.join(sorted(owners)) or 'none yet'}), `maintainers` or `team`")
+                  f"({', '.join(map(label, sorted(owners))) or 'none yet'}), `maintainers` or `team`")
 
 
 def mine(ws, st, team, node) -> list:
@@ -129,9 +129,90 @@ def mine(ws, st, team, node) -> list:
 FENCE = "member-notes"
 
 
+# One rule for every text the hub did not write (a member's, an agent's, a web page's). It reaches an agent inside a
+# fence, as a one-line label on a line that says whose it is, or as a JSON string in a reply that says whose words
+# they are; and in all three it has been through `defuse`. tests/test_fences.py follows a hostile text to every output.
+TAGS = ("task-text", "member-notes", "shared-entry", "shared-entries", "sent-back", "web-page", "file")
+# Characters that show nothing, or turn the text round: Unicode's Default_Ignorable_Code_Point (DerivedCoreProperties.txt),
+# the bidi and the control characters. Wider than `_RAW`, which must leave emoji and Persian as they are.
+_HID = ("\x00-\x08\x0e-\x1f\x7f-\x9f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
+        "\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff")
+_GAP = rf"[\s{_HID}]*"
+_HYPHEN = rf"[-_\s\u2010-\u2015\u2212\uff0d{_HID}]*"      # any run of them, or none
+_SLASH = r"[/\\\uff0f\u2044\u2215]"
+
+
+def _name(tag) -> str:
+    """A pattern for a tag's name, with hidden characters anywhere in it, and any run of hyphens and spaces, or none,
+    for its own hyphen."""
+    return _HYPHEN.join(f"[{_HID}]*".join(part) for part in tag.split("-"))
+
+
+_LONG = "|".join(_name(t) for t in TAGS if t != "file")
+# `file` is a common word: an opening one must follow its `<` directly (`if a < file.size` is code, not a fence).
+# Left alone on purpose: names in Cyrillic or full-width letters or with combining marks, a full `&lt;`, `\u2039` and
+# square brackets. The list of what looks like a tag has no end, and these are far from the tags the hub writes.
+_OPEN = re.compile(rf"[<\uff1c\ufe64](?=(?:{_GAP}(?:{_SLASH}{_GAP})*(?:{_LONG})|{_GAP}(?:{_SLASH}{_GAP})+{_name('file')}"
+                   rf"|[{_HID}]*{_name('file')})(?![\w-]))", re.I)
+
+
+def defuse(text) -> str:
+    """Text the hub did not write, with the `<` of every fence tag in it (TAGS), opening or closing, and of what a
+    reader could take for one, made `&lt;`: it can neither close the fence it is shown in nor open one that claims
+    another source or more trust. Nothing else changes."""
+    return _OPEN.sub("&lt;", str(text))
+
+
+def label(text, n=None, code=False) -> str:
+    """Such text as a label on one of the hub's own lines (a title, a name, a file): on one line, cut to `n`
+    characters, defused. `code`: it is printed between backticks, so those in it become `'`."""
+    text = " ".join(str("" if text is None else text).split())
+    if n is not None and len(text) > n:
+        text = text[:max(0, n - 1)].rstrip() + "…"
+    return defuse(text.replace("`", "'") if code else text)
+
+
 def said(text) -> str:
-    """A note's words, made unable to close the fence they are shown in (or the task's own) and speak as the hub."""
-    return re.sub(r"<(/?)(member-notes|task-text)", r"&lt;\1\2", str(text), flags=re.I)
+    """A note's words, made unable to close the fence they are shown in, or open another, and speak as the hub."""
+    return defuse(text)
+
+
+def lines(m, when="") -> str:
+    """One note for `ham notes` and the like: a header line of ours that says whose it is, then every line of its
+    words behind `  | `. `splitlines` also breaks at `\\r`, `\\v` and U+2028, which a reader could take for a new line."""
+    head = f"[{label(m['thread'])}]{f' {when}' if when else ''} {label(m['from'])} ({label(m['kind'])}):"
+    return "\n".join([head] + [f"  | {said(ln)}" for ln in str(m["text"]).splitlines() or [""]])
+
+
+# What could redraw a terminal, reorder a line or hide in it. Not in it: tab, newline, the joiners U+200C and U+200D,
+# variation selectors and every kind of space, with which Persian, Hindi, emoji, French and Japanese are written.
+_RAW = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ud800-\udfff\ufeff"
+                  "\U000e0000-\U000e007f]")
+
+
+def _escaped(m) -> str:
+    n = ord(m[0])
+    return f"\\x{n:02x}" if n < 0x100 else f"\\u{n:04x}" if n < 0x10000 else f"\\U{n:08x}"
+
+
+def terminal(text) -> str:
+    """Text for a terminal, with every character of `_RAW` written out (`\\x1b`, `\\u202e`). `standing.visible` is
+    stricter, for a held change: it writes out joiners and wide spaces too."""
+    return _RAW.sub(_escaped, str(text).replace("\r\n", "\n"))
+
+
+class Terminal:
+    """A stream whose `write` goes through `terminal`: what `cli.main` prints on."""
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def write(self, text):
+        self.stream.write(terminal(text))
+        return len(text)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
 
 
 AUTO = object()

@@ -15,7 +15,11 @@ score_json = ""              # optional: stdout's last JSON line is an object an
 timeout = 900                # seconds
 # compute = ""                 # "gpu" or "cpu-heavy": score candidates on the hub's compute cluster (cluster.toml):
 # vram_gb = 0                  # the project's tracked files and the candidate go to an executor. Held-out and final
-#                              # evaluators, which read local/, always run on the hub
+#                              # evaluators, which read local/, run on the hub (with checks on GitHub, only with
+#                              # private_on_hub = true)
+# private_on_hub = false       # only matters with `ham hub checks github`. true: held-out and final commands, and a cmd
+#                              # that names .hamstercule/local, run on the hub, where they read members' files beside
+#                              # the App's key. false: a run with such commands is not scored
 min_delta = 0.0              # a new champion must beat the old one by more than this (set it to the noise floor)
 confirm = 1                  # evaluations of a candidate that would replace the champion; above 1 its score is
                              # their mean. Raise it when the score is noisy: one lucky run then promotes nothing.
@@ -141,6 +145,12 @@ verifier_minutes = 20
 # approval = false             # true: agents' proposals past the quota below wait for `ham task approve` by a
 #                              # person, and a task edited on the hub waits to be approved again. false: every
 #                              # proposal goes straight onto the board, with no quota (the settings below do nothing)
+# hold_newcomers = true        # a change made by someone who came by a link (`ham hub link`), or made for a task they
+#                              # posted, waits, unmerged and unchecked, until you let it through on the hub machine:
+#                              # `ham task release` for that one change, `ham hub vouch` for the person from then on.
+#                              # false: anyone with a link can land code, and run it on the hub through the checks
+# hold_days = 7                # a change that waited this many days for you is dropped, and its task goes to someone who
+#                              # is not a newcomer (one a newcomer posted is canceled). 0: it waits for ever
 # proposals_per_day = 6        # tasks one owner's agents may put on the board a day without a person approving
 #                              # each; beyond that, and at 0, a proposal waits for `ham task approve`
 # max_open = 8                 # ... and never more than this many of that owner's proposals unfinished at once
@@ -164,6 +174,10 @@ verifier_minutes = 20
 #                              # is split, reframed or canceled ([autonomy] mode = "full"), or waits for a person
 # batch = 8                    # changes whose checks pass are merged onto ham/main and checked together, up to this
 #                              # many at once; a batch that fails is split until the change at fault is found
+# parallel = 1                 # checks of waiting changes run at once, each on a longer row of them; the longest that
+#                              # passes lands. More is faster when changes queue, for more runs in all (4: about 1.7
+#                              # times). At most 1 where a check runs on the hub, 4 on GitHub, the free slots on the
+#                              # cluster
 # hot = []                     # code every input passes through: entry points, parsers, validators, shared error
 #                              # handling (folders, files or globs). A change touching it is checked on its own,
 #                              # never in a batch, and runs hot_check as well as its own check

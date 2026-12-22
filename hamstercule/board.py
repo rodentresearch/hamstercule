@@ -27,12 +27,14 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 from . import context, feed, gate, library, messages, render, seed
+from . import standing as newcomers      # `standing` is a function here
 from .engine import HEADING, Task, next_id, sections
-from .gitio import IDENT, git, git_rc, rev, strip_workspace
+from .gitio import IDENT, blob_sizes, git, git_rc, rev, strip_workspace
 from .ws import WS, HamError, globbed, norm_pattern
 
 MAIN = "refs/heads/ham/main"
@@ -199,11 +201,18 @@ def covered_by(old, new) -> list:
     return bad
 
 
+def is_held(item) -> bool:
+    """Does the change handed in for this item wait for the run's owner (standing.py), as `work` last found?"""
+    return item.get("state") in newcomers.WAITING and bool(item.get("held")) and item["held"].get("sub") == item.get("sub")
+
+
 def busy_scopes(ws, st, but=None) -> list:
     """The scopes of the changes still in flight: taken, being checked, waiting for review or to land. Each one is
-    what it blocks now (`blocking`): a folder or glob it named narrows to the files it has changed under it."""
+    what it blocks now (`blocking`): a folder or glob it named narrows to the files it has changed under it. A change
+    that waits for the owner blocks nothing: a newcomer would keep everyone off a file until the owner looks."""
     live = {r.get("item") for r in st["tasks"].values() if r.get("state") == "leased" and r.get("item")}
-    live |= {i for i, x in st["items"].items() if x["state"] in ("checking", "review", "integrating")}
+    live |= {i for i, x in st["items"].items() if x["state"] in ("checking", "review", "integrating")
+             and not is_held(x)}
     beats = ws.read_json(ws.p("local", "live.json"), {})
     return [s for i in sorted(live - {but}) for s in [blocking(ws, st, i, beats)[0]] if s]
 
@@ -747,9 +756,11 @@ def reopen(ws, st, item_id, by="human"):
     for part in ("do", "review"):
         st["tasks"].pop(f"{item_id}.{part}", None)
     for k in ("superseded_by", "split", "bounces", "conflicts", "cand", "main_at", "check", "flagged", "blocked_on",
-              "step_error", "rebase"):
+              "step_error", "rebase", "held"):
         item.pop(k, None)
     d = descriptor(ws, item_id)
+    if by == "human":
+        item.pop("not_newcomers", None)
     if by == "human" and d:
         item["approved"] = digest(d)
     item.update(state="open", why=item.get("why", []))
@@ -815,6 +826,7 @@ def check_triage(ws, st, t) -> list:
     if len(plan["tasks"]) > cfg["triage_max"]:
         errs.append(f"tasks: at most {cfg['triage_max']} per triage; keep the ones members asked for most clearly")
     known = {e["id"]: e for e in library.entries(ws)}
+    unseen = newcomers.named_withheld(ws) - set(known)      # in the library, though this member's copy leaves them out
     for i, x in enumerate(plan["tasks"]):
         w = f"tasks[{i}]."
         if not isinstance(x, dict) or not isinstance(x.get("title"), str) or not x["title"].strip():
@@ -823,12 +835,15 @@ def check_triage(ws, st, t) -> list:
         errs += proposal(cfg, st, x, w)
         if not isinstance(x.get("after", []), list) or not all(isinstance(a, str) for a in x.get("after", [])):
             errs.append(f"{w}after: a list of task ids")
-        if x.get("source") is not None and (not isinstance(x["source"], str) or x["source"] not in known):
+        if x.get("source") is not None and (not isinstance(x["source"], str) or x["source"] not in {*known, *unseen}):
             errs.append(f"{w}source: no library entry {str(x['source'])[:40]!r}")
     if not isinstance(plan.get("close", []), list):
         errs.append("close: a list of {id, why}")
     for i, x in enumerate(plan.get("close", []) if isinstance(plan.get("close", []), list) else []):
-        e = known.get(x.get("id")) if isinstance(x, dict) and isinstance(x.get("id"), str) else None
+        named = x["id"] if isinstance(x, dict) and isinstance(x.get("id"), str) else None
+        e = known.get(named)
+        if named in unseen:
+            continue
         if e is None:
             errs.append(f"close[{i}].id: no such library entry")
         elif library.closable(e):
@@ -1114,14 +1129,15 @@ MAX_SPLIT = 5
 def give_up(ws, st, item_id, now, why):
     """Cancel a task nobody can move on, with no person in the loop, and keep in the library what was known of it
     (its text and thread), as an open problem a later planner or a person can take up."""
-    d = descriptor(ws, item_id) or {}
+    d, item = descriptor(ws, item_id) or {}, st["items"].get(item_id) or {}
     thread = messages.render(ws, item_id, context=None)
     try:
         library.share(ws, "problem", f"Not done: {d.get('title', item_id)}"[:200],
                       text=f"{item_id} was canceled: {why}.\n\n{d.get('body', '')}\n\n{thread}"[:library.MAX_BODY],
                       summary=f"{item_id} ({d.get('kind')}) was canceled with no person in the loop: {why}.",
                       tags=["canceled"], links=[item_id], by="hub", owner="hub", now=now,
-                      origin=library.hub_origin(ws, f"{item_id}.do"))
+                      origin=library.hub_origin(ws, f"{item_id}.do"),
+                      behind=[*newcomers.askers(item, d), item.get("by")])
     except HamError:
         pass                                    # the task is canceled all the same
     messages.append(ws, item_id, "hub", "note", f"Canceled by the hub: {why}. What was known of it is in the "
@@ -1201,6 +1217,7 @@ def split(ws, st, target, parts, by, why, now):
     """Put the tasks a last decision split a stuck task into on the board, and let them stand in for it: the last
     one waits for the others and replaces the task, so whatever waited for the task waits for all of them."""
     d, made = descriptor(ws, target) or {}, []
+    asked = newcomers.poster(st["items"][target], d)        # the parts are the hub's, what they ask for is not
     for i, x in enumerate(parts):
         last = i == len(parts) - 1
         try:
@@ -1208,6 +1225,8 @@ def split(ws, st, target, parts, by, why, now):
                              made if last else (), "hub", True, now,
                              x.get("scope") if isinstance(x.get("scope"), list) else d.get("scope") or (),
                              x.get("difficulty"), x.get("behaviours") or (), compute=d.get("compute")))
+            if asked not in (None, "human", "hub"):
+                st["items"][made[-1]]["asked_by_node"] = asked
         except HamError as e:
             messages.append(ws, target, "hub", "refused", f"part {i + 1} of the split: {e}", now)
     if not made:
@@ -1248,9 +1267,12 @@ def scout_due(ws, st, now) -> str:
 
 
 def shared_links(ws) -> dict:
-    """Every link already in the library, normalised, with the entry it is in."""
-    out = {}
+    """Every link already in the library, normalised, with the entry it is in. Not those of entries that wait for the
+    owner: a member's copy lacks them, and a scout's own find of the same page is not a newcomer's."""
+    out, hid = {}, newcomers.withheld(ws)
     for e in library.entries(ws):
+        if e["id"] in hid:
+            continue
         for link in e.get("links", []):
             out.setdefault(norm_link(link), e["id"])
     return out
@@ -1318,16 +1340,20 @@ def check_scout(ws, st, t) -> list:
 
 def apply_scout(ws, st, item_id, item, rec, t, now):
     """Put what a scout found into the library, under the name of the member whose agent found it. It is
-    unverified material like anything else shared: triage and the planners decide what becomes of it."""
+    unverified material like anything else shared: triage and the planners decide what becomes of it. A find that names
+    an entry that waits for the owner holds its author's words too, and waits as it does."""
     out = ws.read_json(t.outputs["finds"]) or {}
     team = ws.team() or {}
     owner = messages.owner(team, rec["node"])
     came, made = library.origin(ws, team, rec["node"], t.id), []
+    hid = newcomers.withheld(ws)
     for x in out.get("finds", []):
         try:
+            named = library.ID.findall(json.dumps([x.get(k) for k in ("title", "summary", "text", "links", "source")]))
+            behind = [n for k in dict.fromkeys(named) if k in hid for n in newcomers.authors(library.get(ws, k))]
             e = library.share(ws, x.get("kind", "idea"), x["title"], str(x.get("text", "")), x.get("summary", ""),
                               ["scout", *[str(g) for g in x.get("tags", [])][:6]], x.get("links", []),
-                              by=rec["node"], owner=owner, now=now, origin=came)
+                              by=rec["node"], owner=owner, now=now, origin=came, behind=behind)
         except Exception as err:    # one odd find is refused with its reason; it never stops the board
             messages.append(ws, item_id, "hub", "refused", f"{refused(x)}: {err}", now)
             continue
@@ -1730,6 +1756,8 @@ def advance(ws, st, item_id, now, retries):
             else:
                 item.pop("seeded", None)
             item.pop("outcome", None)                               # what an earlier attempt came to
+            item.pop("released", None)      # the owner let an earlier hand-in through, on the base it had: not this one
+            item.pop("held", None)          # and this one's wait begins now, also when it is the same commit again
             item.update(sub=rec["sub"], base=rec["base"], by=rec["node"], why=[],
                         state="checking")
             if d["kind"] == "do":
@@ -1956,7 +1984,7 @@ def learned(ws, item_id, item, d, now, landed, outcome="", reason=None):
                       library.origin(ws, team, by, tid), by, owner, now)
     elif reason:
         library.learn(ws, [library.pitfall(d["title"], outcome, reason)], tid, library.hub_origin(ws, tid), "hub",
-                      "hub", now)
+                      "hub", now, behind=[*newcomers.askers(item, d), item.get("by")])
 
 
 def bounce(ws, st, item_id, item, now):
@@ -1987,7 +2015,8 @@ def keep_answer(ws, item_id, item, d, now, lead="Answer to", tags=("answer",)):
         entry = library.share(ws, "finding", d["title"], text=text[:library.MAX_BODY],
                               summary=f"{lead} {item_id}. {said}"[:600],
                               links=[item_id], by=by, owner=messages.owner(team, by),
-                              now=now, tags=list(tags), origin=library.origin(ws, team, by, f"{item_id}.do"))
+                              now=now, tags=list(tags), origin=library.origin(ws, team, by, f"{item_id}.do"),
+                              behind=newcomers.askers(item, d))
         item["finding"] = entry["id"]
     except HamError:
         pass                # the answer is still on the board
@@ -2003,9 +2032,16 @@ def behaviours_text(d) -> str:
 
 
 def task_text(d) -> str:
-    """What goes inside `<task-text>`: the task's text and behaviours as posted, with any such tag of their own
+    """What goes inside `<task-text>`: the task's text, behaviours and scope as posted, with any such tag of their own
     defused, so the text cannot close the fence and go on as if the hub were speaking."""
-    return render.defuse((d["body"] or "(no further text)") + behaviours_text(d), "task-text")
+    return render.defuse((d["body"] or "(no further text)") + behaviours_text(d) + scope_text(d), "task-text")
+
+
+def scope_text(d) -> str:
+    """The paths a task declared, last in the task text: its poster's words, which `rules` only counts."""
+    if d.get("kind") not in POSTABLE or not d.get("scope"):
+        return ""
+    return "\n\nScope (paths the poster declared):\n" + "\n".join(f"- {messages.label(p)}" for p in d["scope"])
 
 
 def rules(ws, st, t) -> list:
@@ -2023,8 +2059,10 @@ def rules(ws, st, t) -> list:
             out.append(render.rule(f"Pass the check `{required(ws)}` on the change merged onto the integration branch",
                                    "board.required_check, which every change must pass", quoted=False, checked=True))
         if d.get("scope"):
-            out.append(render.rule(f"Keep the change to {', '.join(d['scope'][:12])}", f"task {item_id}'s declared "
-                                   "scope; files outside it are flagged", quoted=False))
+            # Not "Keep the change to ...": census.SCOPE_LINE reads what follows that, in older prompts, as paths.
+            out.append(render.rule(f"Change only the {len(d['scope'])} path(s) listed under \"Scope\" at the end of the "
+                                   "task's text", f"task {item_id}'s declared scope; files outside it are flagged",
+                                   quoted=False))
     if not any("push" in r["text"].lower() for r in out):      # said once: the problem statement may already say it
         out.append(render.rule("Push, merge or publish anything: the hub hands the work in and publishes it",
                                "the hub", quoted=False, forbid=True))
@@ -2076,7 +2114,8 @@ def prompt(ws, st, t, errors) -> str:
         text = render.fill((HERE / "prompts" / "board_frame.md").read_text(), v)
         if errors and rec.get("try", 1) > 1:
             text += ("\n\n## This is a retry\n\nA previous attempt left output that could not be accepted:\n\n"
-                     + "\n".join(f"- {e}" for e in list(errors)[:12]) + "\n\nFix these; earlier files may still be there.\n")
+                     + "\n".join(f"- {messages.label(e)}" for e in list(errors)[:12])
+                     + "\n\nFix these; earlier files may still be there.\n")
         return render.portable(ws, text, keep=True)
     if d["kind"] == "triage":
         return framed("board_triage.md")
@@ -2091,7 +2130,8 @@ def prompt(ws, st, t, errors) -> str:
         target = d.get("target") or ""
         td, ti = descriptor(ws, target) or {}, st["items"].get(target) or {}
         why = ("its agent says the check it must pass is wrong" if ti.get("flagged") else
-               f"the hub could not move it on: {ti['step_error']}" if ti.get("step_error") else
+               f"the hub could not move it on: <sent-back>{messages.label(ti['step_error'])}</sent-back>"
+               if ti.get("step_error") else
                f"it waits for {', '.join(ti['blocked_on'])}, which will not land" if ti.get("blocked_on") else
                "it keeps being sent back" if ti.get("asked_by") == "hub" else
                "its agent asked a question")
@@ -2210,6 +2250,40 @@ def offloaded(hub, spec) -> bool:
         and bool(compute.inventory(hub.ws)["executors"])
 
 
+def place(hub, spec) -> str:
+    """Where a check runs: on the "cluster", in the repository's "github" Actions, or on the "hub" itself."""
+    if offloaded(hub, spec):
+        return "cluster"
+    team = getattr(hub, "team", None)
+    return "github" if team and (team() or {}).get("check_on") == "github" else "hub"
+
+
+ON_GITHUB = 4       # checks at once in GitHub Actions: `actions.wait` asks every 5 s for each, of 5,000 calls an hour
+
+
+def slots(hub, names) -> int:
+    """How many of the named checks may run at once: `board.parallel` (1 when not set), or less where one of them
+    runs. The hub's own machine takes one at a time whatever the setting, GitHub Actions ON_GITHUB, and the cluster
+    what its online executors have free (their GPUs, for a check on a GPU), without the hub's own guest."""
+    most = max(1, int(hub.ws.cfg["board"].get("parallel", 1)))
+    if most == 1:
+        return 1
+    status = None
+    for name in names:
+        spec = check_spec(hub.ws, name)
+        where = place(hub, spec)
+        if where == "hub":
+            return 1
+        if where == "github":
+            most = min(most, ON_GITHUB)
+            continue
+        status = status or hub.compute.status()
+        there = [e for e in status["executors"].values() if e["online"] and not e["hub"]]
+        most = min(most, sum(len(e["gpus"]) if spec["compute"] == "gpu" else max(0, e["slots"] - e["slots_used"])
+                             for e in there))
+    return max(1, most)
+
+
 def run_remote(hub, spec, tar, cmd, priority) -> dict:
     """Run one command on the cluster for the hub itself and wait for it: {"ok", "exit", "tail", "executor"}."""
     from . import library
@@ -2249,6 +2323,7 @@ def check_gist(check) -> dict:
 
 
 STOPPED = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)     # what stops a hub, and the checks it is running
+_WORKTREES = threading.Lock()   # one `git worktree` command at a time: side by side they trip over each other's entries
 
 
 def run_check(hub, name, commit) -> dict:
@@ -2258,11 +2333,11 @@ def run_check(hub, name, commit) -> dict:
     spec, wrap = check_spec(ws, name), ws.cfg["runner"]["wrap"]
     cmd = spec["cmd"]
     res = {"name": name, "cmd": cmd, "commit": commit, "ok": None}
-    team = getattr(hub, "team", None)
-    if team and (team() or {}).get("check_on") == "github" and not offloaded(hub, spec):
+    where = place(hub, spec)
+    if where == "github":
         from . import actions
         return {**res, **actions.run(hub, name, commit, cmd, spec["timeout"])}
-    if offloaded(hub, spec):                # on an executor of the cluster
+    if where == "cluster":                  # on an executor of the cluster
         tar = subprocess.run(["git", "archive", "--format=tar.gz", commit], cwd=hub.root, capture_output=True,
                              check=True).stdout
         t0 = time.time()
@@ -2276,7 +2351,8 @@ def run_check(hub, name, commit) -> dict:
     tree = tmp / "tree"
     t0 = time.time()
     try:
-        git(hub.root, "worktree", "add", "-q", "--detach", str(tree), commit)
+        with _WORKTREES:
+            git(hub.root, "worktree", "add", "-q", "--detach", str(tree), commit)
         for link in ws.cfg["round"]["link"]:
             linked(hub.root, tree, link)
         (tmp / "home").mkdir()
@@ -2301,9 +2377,11 @@ def run_check(hub, name, commit) -> dict:
                 res.update(ok=False, exit=None, timed_out=spec["timeout"])
             res["tail"] = tail(log, 3000)
     finally:
-        git(hub.root, "worktree", "remove", "--force", str(tree), check=False)
+        with _WORKTREES:
+            git(hub.root, "worktree", "remove", "--force", str(tree), check=False)
         shutil.rmtree(tmp, ignore_errors=True)
-        git(hub.root, "worktree", "prune", check=False)
+        with _WORKTREES:
+            git(hub.root, "worktree", "prune", check=False)
     return {**res, "seconds": round(time.time() - t0, 1)}
 
 
@@ -2347,6 +2425,27 @@ def linked(root, tree, link) -> bool:
     return True
 
 
+_MERGED: dict = {}      # (repository, tree, parent, message) -> the commit made of them, oldest first
+_MERGED_LOCK = threading.Lock()
+
+
+def merged_commit(root, tree, parent, message) -> str:
+    """The commit of `tree` on `parent`: the one made before from the same three while git still has it, since a
+    new one would differ by its date alone, and what was checked on the old one would be lost."""
+    key = (str(root), tree, parent, message)
+    with _MERGED_LOCK:
+        cand = _MERGED.get(key)
+    if cand and git_rc(root, "cat-file", "-e", cand)[0] == 0:
+        return cand
+    cand = git(root, "commit-tree", tree, "-p", parent, "-m", message, env=IDENT)
+    with _MERGED_LOCK:
+        _MERGED.pop(key, None)
+        _MERGED[key] = cand
+        if len(_MERGED) > 1024:
+            _MERGED.pop(next(iter(_MERGED)))
+    return cand
+
+
 def merge(hub, item_id, item, d, main, index):
     """The item's change on top of `main`, as one commit. Returns (commit, code, problems, why): `why` names what
     kind of problem it is (nothing, conflict, there, scan, weakened), for what a send-back counts as, or `unchanged` for a
@@ -2375,8 +2474,8 @@ def merge(hub, item_id, item, d, main, index):
         return None, code, [f"git could not merge it onto the integration branch: {(err or out)[-300:]}"], "conflict"
     if lines[0] == git(root, "rev-parse", f"{main}^{{tree}}"):
         return None, code, ["merged onto the integration branch it changes nothing: the change is already there"], "there"
-    cand = git(root, "commit-tree", lines[0], "-p", main, "-m",
-               f"{item_id}: {d['title']}\n\nby {item.get('by')}, attempt {item['attempt']}", env=IDENT)
+    cand = merged_commit(root, lines[0], main,
+                         f"{item_id}: {d['title']}\n\nby {item.get('by')}, attempt {item['attempt']}")
     problems, _ = hub.scan(main, cand, set(), [], True, item_id)
     return (None if problems else cand), code, problems, "scan" if problems else None
 
@@ -2413,9 +2512,10 @@ def rebase_text(rebase) -> str:
     files. When the node could not apply it (`failed`), what a plain rework is told, and why."""
     if rebase.get("failed"):
         return ("The node could not apply your earlier attempt's change to this worktree ("
-                + " ".join(str(rebase["failed"]).split())[:300] + "), so it starts from ham/main alone: this is a "
+                + messages.label(rebase["failed"], 300) + "), so it starts from ham/main alone: this is a "
                 "plain rework.")
-    files = ", ".join(f"`{f}`" for f in rebase["files"][:12]) + (" and others" if len(rebase["files"]) > 12 else "")
+    files = (", ".join(f"`{messages.label(f, code=True)}`" for f in rebase["files"][:12])
+             + (" and others" if len(rebase["files"]) > 12 else ""))
     return (f"**Your earlier attempt's change is already in this worktree**, applied on top of the new ham/main "
             f"(commit `{rebase['commit']}`). It conflicts with what landed meanwhile in {files}: those files hold "
             "git's conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`), and the rest of the change is applied as it "
@@ -2449,16 +2549,74 @@ def infra(check) -> str:
     return next((s for s in INFRA if s in said), "")
 
 
+_PASSED: dict = {}      # result_key -> a check's result: a pass is kept while the hub runs, oldest dropped first,
+_FAILED: dict = {}      # a failure only for the landing pass it was found in (work clears it)
+_RESULTS_LOCK = threading.Lock()
+
+
+def result_key(hub, name, commit) -> tuple:
+    """What a check's result holds for: this commit, never another with the same tree, since a check may read git
+    history; and the command and the place it runs in as they are now."""
+    spec = check_spec(hub.ws, name)
+    return str(hub.root), name, spec["cmd"], place(hub, spec), commit
+
+
+def keep_result(key, res) -> None:
+    """Keep a verdict for the next time this commit is checked; what is no verdict is never kept."""
+    if res.get("ok") is None or res.get("interrupted") or infra(res):
+        return
+    kept = {k: v for k, v in res.items() if k != "log"}     # a whole cluster log would stay in memory
+    with _RESULTS_LOCK:
+        if not res["ok"]:
+            _FAILED[key] = kept
+            return
+        _PASSED.pop(key, None)
+        _PASSED[key] = kept
+        if len(_PASSED) > 256:
+            _PASSED.pop(next(iter(_PASSED)))
+
+
+def ran(hub, name, commit, res, reused=False) -> None:
+    hub.ws.event("check_ran", name=name, commit=commit, ok=res.get("ok"), seconds=res.get("seconds"), reused=reused)
+
+
+def run_once(hub, name, commit) -> dict:
+    """One run of the check runner, with its event."""
+    res = hub.check_runner(hub, name, commit)
+    ran(hub, name, commit, res)
+    return res
+
+
+def known_result(key) -> dict | None:
+    """The result kept under a `result_key` (a copy, marked `reused`), or None."""
+    with _RESULTS_LOCK:
+        known = _PASSED.get(key) or _FAILED.get(key)
+    return {**known, "reused": True} if known else None
+
+
 def checked(hub, name, commit, tasks=()) -> dict:
+    """A check's result on a commit: the one it already has (a copy, marked `reused`), else a run's."""
+    key = result_key(hub, name, commit)
+    known = known_result(key)
+    if known:
+        ran(hub, name, commit, known, reused=True)
+        return known
+    res = run_checked(hub, name, commit, tasks)
+    if result_key(hub, name, commit) == key:    # its command was not edited while it ran
+        keep_result(key, res)
+    return res
+
+
+def run_checked(hub, name, commit, tasks) -> dict:
     """Run a check; one that failed for its machinery (infra) is run once more on the same tree. Two such failures
     in a row are no verdict: the result has ok None and `infra`, and the changes wait for the next landing pass."""
-    res = hub.check_runner(hub, name, commit)
+    res = run_once(hub, name, commit)
     why = infra(res)
     if not why:
         return res
     hub.ws.event("check_infra", tasks=list(tasks), name=name, commit=commit, why=why,
                  executor=res.get("executor"), rerun=True)
-    again = hub.check_runner(hub, name, commit)
+    again = run_once(hub, name, commit)
     twice = infra(again)
     if not twice:
         return {**again, "reran": why}
@@ -2467,7 +2625,7 @@ def checked(hub, name, commit, tasks=()) -> dict:
     return {**again, "ok": None, "infra": twice, "reran": why}
 
 
-_BASE: dict = {}        # (repository, check, commit) -> what that check came to on that tree, as a base run found it
+_BASE: dict = {}        # (repository, check, command, commit) -> what that check came to there, as a base run found it
 _BASE_RUN: set = set()  # the checks run on a base in this landing pass (work clears it): one each, no more
 
 
@@ -2475,7 +2633,7 @@ def base_result(hub, name, base) -> dict:
     """What check `name` comes to on `base`, the tree a failing change was merged onto, or {} when that is not
     known and this landing pass has already run `name` on a base once. A tree that landed through that very check
     passed it, and is not run again; a run whose machinery failed is not kept."""
-    key = (str(hub.root), name, base)
+    key = (str(hub.root), name, check_cmd(hub.ws, name), base)
     if key not in _BASE:
         st = load(hub.ws)      # read only: judged with no lock held
         if any(x.get("landed") == base and (x.get("check") or {}).get("name") == name
@@ -2485,7 +2643,7 @@ def base_result(hub, name, base) -> dict:
             return {}
         else:
             _BASE_RUN.add(name)
-            got = hub.check_runner(hub, name, base)
+            got = run_once(hub, name, base)
             if got.get("ok") is None or infra(got):
                 return {}
             _BASE[key] = {k: got.get(k) for k in ("ok", "exit")}
@@ -2524,17 +2682,30 @@ def same(item, snap) -> bool:
 
 def land(hub, snaps, tip, main) -> bool:
     """Move ham/main from `main` to `tip`, only if it is still at `main` and every change in it is still waiting
-    to land as it was when it was judged: a task canceled meanwhile stays off ham/main."""
+    to land as it was when it was judged, and may land (standing.py): a task canceled meanwhile stays off ham/main,
+    and so does the change of someone removed, or no longer vouched for, while it was checked."""
     ws = hub.ws
     with ws.lock():
         st = load(ws)
-        if not all(same(st["items"].get(i), snap) for i, snap in snaps.items()):
+        if not all(same(st["items"].get(i), snap)
+                   and newcomers.verdict(hub, st["items"][i], descriptor(ws, i) or {}) == "go" for i, snap in snaps.items()):
             return False
         return git_rc(hub.root, "update-ref", MAIN, tip, main)[0] == 0      # compare-and-swap
 
 
-def judge(hub, item_id, item) -> dict:
-    """Everything slow for one item, with no lock held: merge, check, and for an accepted item the landing."""
+def needs(ws, root, item, d, base, cand) -> list:
+    """The checks a change judged on its own must pass: `checks_for`, then `board.hot_check` for a hot change, which
+    answers to more than its author named."""
+    names = checks_for(ws, root, d, base, cand)
+    extra = ws.cfg["board"].get("hot_check") or ""
+    if item.get("hot") and extra in ws.cfg["board"]["checks"] and extra not in names:
+        names.append(extra)
+    return names
+
+
+def judge(hub, item_id, item, also=()) -> dict:
+    """Everything slow for one item, with no lock held: merge, check, and for an accepted item the landing. `also`
+    are the checks of what landed earlier in this landing pass, which the tree must still pass."""
     ws, root = hub.ws, hub.root
     d, main = descriptor(ws, item_id), rev(root, MAIN)
     index = ws.p("local", "index.board")
@@ -2553,13 +2724,11 @@ def judge(hub, item_id, item) -> dict:
         if problems:
             return unmerged(hub, item_id, item, code, problems, why, main)
         # Its own check, then the one every change must pass (board.required_check), then, for a hot change, the
-        # hot check: a hot change answers to more than its author named. The first to fail sends it back.
-        names = checks_for(ws, root, d, main, cand)
+        # hot check, then those of what landed before it in this pass. The first to fail sends it back.
+        names = needs(ws, root, item, d, main, cand)
         extra = ws.cfg["board"].get("hot_check") or ""
-        if item.get("hot") and extra in ws.cfg["board"]["checks"] and extra not in names:
-            names.append(extra)
         check = None
-        for name in names:
+        for name in names + [n for n in also if n not in names]:
             more = checked(hub, name, cand, (item_id,))
             if more.get("infra"):           # its machinery failed twice: no verdict, it waits for the next pass
                 git(root, "update-ref", tryref, cand)
@@ -2567,11 +2736,12 @@ def judge(hub, item_id, item) -> dict:
             if more.get("ok") is False:
                 git(root, "update-ref", tryref, cand)
                 return {"state": "open", "check": more, "why": blamed(hub, d, more, main, item_id)}
-            # The record keeps what each further check came to beside the first.
-            role = "hot_check" if name == extra and name != required(ws) else "required_check"
-            check = {**check, role: check_gist(more)} if check else more
+            # The record keeps what each further check of its own came to beside the first.
+            if name in names:
+                role = "hot_check" if name == extra and name != required(ws) else "required_check"
+                check = {**check, role: check_gist(more)} if check else more
             if more.get("interrupted"):
-                check = {**check, "interrupted": True}      # judged again later, every check with it
+                check = {**(check or more), "interrupted": True}    # judged again later, every check with it
                 break
         git(root, "update-ref", tryref, cand)
     if item["state"] == "checking":     # it merged, and passed its check if it has one: it lands
@@ -2731,125 +2901,248 @@ def nearby(hub, ws, st, item_id, commit, now):
         ws.event("task_nearby", task=other, landed=item_id, commit=commit, files=both[:20])
 
 
-def batch(hub, jobs) -> dict | None:
-    """A merge queue: several waiting changes, each with a check, merged one after another onto ham/main and
-    checked once, together. If every check passes on the result they all land at once. If not, the batch is
-    halved, and each half checked on top of what passed before it, down to the change that broke it: one bad
-    change in eight costs about seven runs, not one per change and a combined run after each. Returns
-    {item: result}, or None when fewer than two changes merge or nothing could be run, for the ordinary path.
+def cuts(top, m) -> list:
+    """At most `m` prefix lengths spread evenly over 1..top, the last of them `top`."""
+    step = -(-top // m)
+    return list(dict.fromkeys(min(step * (j + 1), top) for j in range(m)))
 
-    Changes may name different checks. A tree that lands passes the check of every change in it, so the second
-    half of a split is checked on top of the first with the first half's checks as well as its own: `A` (check
-    c1) passing alone and `B` (check c2) passing on top of it by c2 says nothing of c1, which `A + B` may break."""
+
+def at_once(calls) -> list:
+    """What each of `calls` returns, all run at once and all waited for; the first exception among them is raised
+    here after that. Daemon threads, not a ThreadPoolExecutor: Python waits for a pool's threads when it exits, so
+    a check that hangs would hold up the hub's stop."""
+    done, broke = {}, {}
+
+    def one(i, call):
+        try:
+            done[i] = call()
+        except BaseException as e:  # raised again below, on the calling thread
+            broke[i] = e
+    threads = [threading.Thread(target=one, args=x, name=f"check-{x[0]}", daemon=True) for x in enumerate(calls)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if broke:
+        raise broke[min(broke)]
+    return [done[i] for i in range(len(threads))]
+
+
+def batch(hub, jobs, state=None) -> dict | None:
+    """A merge queue: waiting changes that each have a check, merged one after another onto ham/main as P1, P2, ...
+    Pn, where Pm holds the first m of them. Up to `slots` of these prefixes are checked at once, spread evenly up to
+    the longest; the longest that passes lands whole. When none passes, the round after looks below the shortest that
+    failed, until one passes or P1 itself has failed: then the first change is the culprit and goes back.
+
+    One call settles one thing, a landing or a culprit. `work` records it and calls again, and what is known by then
+    of the prefixes that are left is found by commit (`known_result`), not run again. With one slot a round is one
+    check, first of all the changes together and then of the lower half of what is in doubt.
+
+    `state` is what one landing pass (`work`) carries from call to call: `size`, how many changes are taken for each
+    slot, which starts at `board.batch`, is halved by a culprit and doubled by a landing; and `also`, the checks of
+    what landed earlier in the pass. Changes may name different checks, and a tree that lands passes the check of
+    every change in it and those in `also`: `A` (check c1) passing alone and `B` (check c2) passing on top of it by
+    c2 says nothing of c1, which `A + B` may break.
+
+    Returns {item: result}, or None for the ordinary path: when there was one change only, none merged, or no
+    check came to a verdict. Everything but the checks themselves stays on the calling thread."""
     ws, root = hub.ws, hub.root
+    state = {} if state is None else state
     if git(root, "symbolic-ref", "-q", "HEAD", check=False) == MAIN:
         return None                     # the ordinary path says why nothing can land
     if unrequired(ws):
         return None                     # so does it of a required check that is not defined
+    top = max(1, int(ws.cfg["board"].get("batch", 8)))
+    size, also = min(top, state.get("size", top)), list(state.get("also", ()))
+    named = [(descriptor(ws, i) or {}).get("check") for i, _ in jobs]
+    k = slots(hub, [n for n in dict.fromkeys([*named, required(ws), *also]) if n])
     main = rev(root, MAIN)
     index = ws.p("local", "index.board")
     index.parent.mkdir(parents=True, exist_ok=True)
-    out, need = {}, {}          # need: each merged change's checks, its own and board.required_check
 
-    def chain(group, base):         # each change merged onto the one before; what does not merge goes back
-        tip, merged = base, []
-        for item_id, item in group:
-            d = descriptor(ws, item_id)
-            cand, code, problems, why = merge(hub, item_id, item, d, tip, index)
-            if problems and why in ("there", "conflict") and tip != main:
-                # It may be in, or clash with, an earlier change of this batch only, which may never land: it is
-                # judged on its own later, against ham/main, and nothing is counted against it now.
-                continue
-            if problems:
-                out[item_id] = unmerged(hub, item_id, item, code, problems, why, main)
-                continue
-            need[item_id] = checks_for(ws, root, d, tip, cand)
-            tip = cand
-            merged.append((item_id, item, d, cand))
-        return tip, merged
+    out, chain, need, tip = {}, [], [], main        # need: each merged change's checks, its own first
+    for item_id, item in jobs[:size * k]:           # each merged onto the one before; what does not merge goes back
+        d = descriptor(ws, item_id)
+        cand, code, problems, why = merge(hub, item_id, item, d, tip, index)
+        if problems and why in ("there", "conflict") and tip != main:
+            # It may be in, or clash with, an earlier change of this chain only, which may never land: it is
+            # judged later, against ham/main, and nothing is counted against it now.
+            continue
+        if problems:
+            out[item_id] = unmerged(hub, item_id, item, code, problems, why, main)
+            continue
+        need.append(checks_for(ws, root, d, tip, cand))
+        chain.append((item_id, item, d, cand))
+        tip = cand
+    n = len(chain)
+    if not n or len(jobs) < 2:
+        return out or None
 
-    def run(tip, names, known=None, tasks=()):    # every check the tree must pass, each run once
-        if known and set(names) <= set(known):
-            return {n: known[n] for n in names}
-        return {n: checked(hub, n, tip, tasks) for n in sorted(names)}
+    def names(m):       # every check Pm must pass; its last change's own first, so that a culprit is told of its own
+        return list(dict.fromkeys([*need[m - 1], *(x for own in need[:m - 1] for x in own), *also]))
 
-    def hold(merged, results):          # a check's machinery failed twice: they wait, none is blamed
-        bad = next(r for r in results.values() if r.get("infra"))
-        for i, *_ in merged:
-            out[i] = {"state": "checking", "infra": bad}
+    def run(m):         # one commit's checks in turn: a check on GitHub deletes the ref of its commit when it ends
+        results = {}
+        for name in names(m):
+            results[name] = checked(hub, name, chain[m - 1][3], [i for i, *_ in chain[:m]])
+            if results[name].get("ok") is False or results[name].get("interrupted"):
+                break                   # it has failed whatever the others say, or the hub is stopping
+        return results
 
-    def settle(group, base, known=None, also=frozenset(), chained=None):
-        """What of `group` passes on top of `base`: (the new tip, [(item, d, cand, results)]). `also` are the
-        checks of what was accepted below `base` in this batch, which the tree must still pass. `known` is what
-        a run on exactly the tree this chain makes came to, when the caller has it."""
-        tip, merged = chained or chain(group, base)
-        if not merged:
-            return base, []
-        names = {n for i, *_ in merged for n in need[i]} | set(also)
-        results = run(tip, names, known, [i for i, *_ in merged])
-        if all(r.get("ok") for r in results.values()):
-            # a tree that passed is a base the next change of this batch may be compared against without a run
-            _BASE.update({(str(root), n, tip): {"ok": True, "known": True} for n in results})
-            return tip, [(i, d, c, results) for i, _, d, c in merged]
-        if any(r.get("infra") for r in results.values()):
-            hold(merged, results)
-            return base, []
-        if len(merged) == 1:
-            item_id, item, d, cand = merged[0]
-            # Its own check first; else the first check of the changes below it that it breaks.
-            check = next(r for r in [results[n] for n in need[item_id]] + [results[n] for n in sorted(names)]
-                         if not r.get("ok"))
-            if check.get("ok") is None:
-                return base, []         # nothing ran: judged on its own
-            git(root, "update-ref", f"refs/heads/ham/try/{item_id}.{item['attempt']}", cand)
-            out[item_id] = {"state": "open", "check": check, "why": blamed(hub, d, check, base, item_id)}
-            return base, []
-        group = [(i, item) for i, item, _, _ in merged]
-        half = len(group) // 2
-        tip_a, good_a = settle(group[:half], base, None, also)
-        # When the first half passed whole, the second on top of it is the very tree that just failed, with the
-        # very checks: what ran on it is reused.
-        tip_b, good_b = settle(group[half:], tip_a, results if len(good_a) == half else None,
-                               set(also) | {n for i, *_ in good_a for n in need[i]})
-        return tip_b, good_a + good_b
+    def passed(m):
+        return all(got[m].get(name, {}).get("ok") for name in names(m))
 
-    tip, merged = chain(jobs, main)
-    if len(merged) < 2:
-        return out or None             # one left: the ordinary path judges it
-    first = run(tip, {n for i, *_ in merged for n in need[i]}, tasks=[i for i, *_ in merged])
-    if any(r.get("infra") for r in first.values()):
-        hold(merged, first)
+    def failed(m):      # a real failure: what is no verdict has ok None (run_checked), and leaves Pm unknown
+        return any(r.get("ok") is False for r in got[m].values())
+
+    got = {}            # prefix length -> {check: result}
+    for m in range(1, n + 1):
+        kept = {name: known_result(result_key(hub, name, chain[m - 1][3])) for name in names(m)}
+        got[m] = {name: r for name, r in kept.items() if r}
+    if k > 1:
+        getattr(hub, "compute", None)       # made on first use: here, not by two checks at once
+    while True:
+        lo = max((m for m in got if passed(m)), default=0)
+        hi = next((m for m in range(lo + 1, n + 1) if failed(m)), None)
+        if lo or hi == 1:
+            break
+        todo = cuts(n, k) if hi is None else cuts(hi - 1, max(2, k))[:k]
+        got.update(zip(todo, [run(m) for m in todo] if k == 1 else at_once([lambda m=m: run(m) for m in todo])))
+        if any(passed(m) or failed(m) for m in todo):
+            continue                        # each answer leaves fewer in doubt: this ends
+        lost = next((r for m in todo for r in got[m].values() if r.get("infra")), None)
+        if not lost:
+            return out or None              # nothing ran: one at a time
+        for i, *_ in chain[:max(todo)]:     # a check's machinery failed twice: they wait, none is blamed
+            out[i] = {"state": "checking", "infra": lost}
         return out
-    if any(r.get("ok") is None for r in first.values()):
-        return None                     # nothing ran: one at a time
-    tip, good = settle([(i, item) for i, item, _, _ in merged], main, first, chained=(tip, merged))
-    if good:
-        if not land(hub, {i: dict(jobs)[i] for i, *_ in good}, tip, main):
-            return {}                   # ham/main moved, or one of them was canceled: the next pass tries again
-        together = [i for i, *_ in good]
-        for item_id, d, cand, results in good:
-            own = need[item_id][:1]
-            check = {**(results[own[0]] if own else {}), "together_with": [i for i in together if i != item_id]}
-            for n in need[item_id][1:]:     # the record keeps what each further check came to beside the first
-                check["required_check"] = check_gist(results[n])
-            out[item_id] = {"state": "completed", "cand": cand, "main_at": main, "check": check, "landed": cand,
-                            "batch": together}
+
+    if not lo:                              # P1 failed: the first change breaks its own check, or one below it
+        item_id, item, d, cand = chain[0]
+        check = next(got[1][x] for x in names(1) if got[1].get(x, {}).get("ok") is False)
+        git(root, "update-ref", f"refs/heads/ham/try/{item_id}.{item['attempt']}", cand)
+        out[item_id] = {"state": "open", "check": check, "why": blamed(hub, d, check, main, item_id)}
+        state["size"] = max(1, size // 2)
+        return out
+    good, results, tip = chain[:lo], got[lo], chain[lo - 1][3]
+    if not land(hub, {i: item for i, item, *_ in good}, tip, main):
+        return {}                           # ham/main moved, or one of them was canceled: the next call tries again
+    # a tree that passed is a base the next change of this pass may be compared against without a run
+    _BASE.update({(str(root), x, check_cmd(ws, x), tip): {"ok": True, "known": True} for x in results})
+    state.update(size=min(top, size * 2), also=names(lo))
+    together = [i for i, *_ in good]
+    for (item_id, _, _, cand), own in zip(good, need):
+        check = {**(results[own[0]] if own else {}), "together_with": [i for i in together if i != item_id]}
+        for x in own[1:]:                   # the record keeps what each further check came to beside the first
+            check["required_check"] = check_gist(results[x])
+        out[item_id] = {"state": "completed", "cand": cand, "main_at": main, "check": check, "landed": cand,
+                        "batch": together}
     return out
 
 
+def cleared(hub, st, now, skip=()) -> tuple[list, bool]:
+    """What waits to be merged, checked or landed and may be: ([(id, a copy of its item)], did this change the
+    board). Every such change is asked about (standing.verdict). One that waits for the run's owner is marked `held`
+    and left out, said once to its author and to the maintainers, and dropped after `board.hold_days`; one whose maker
+    was removed is dropped, and somebody else does the task. The caller holds the lock and saves `st`."""
+    ws, out, moved = hub.ws, [], False
+    most = float(ws.cfg["board"].get("hold_days", 7)) * 86400
+    for i, x in sorted(st["items"].items()):
+        if x["state"] not in newcomers.WAITING or i in skip:
+            continue
+        d = descriptor(ws, i) or {}
+        said, was, sub = newcomers.verdict(hub, x, d), x.get("held"), x.get("sub")
+        if said != "go" and x["state"] == "integrating" and x.get("cand") \
+                and git_rc(hub.root, "merge-base", "--is-ancestor", x["cand"], MAIN)[0] == 0:
+            said = "go"                     # on ham/main already, the hub stopped before it wrote that down (judge)
+        if said == "wait":
+            if (was or {}).get("sub") != sub:
+                x["held"], moved = {"sub": sub, "since": now}, True
+                tell_held(hub, i, x, d, now)
+            elif 0 < most <= now - was["since"]:
+                expire(hub, st, i, x, d, now)
+                moved = True
+            continue
+        if was:
+            x.pop("held")
+            moved = True
+        if said == "gone":
+            drop(x)
+            moved = True
+            ws.event("change_dropped", task=i, by=x.get("by"), why="removed")
+            continue
+        if was and was.get("sub") == sub:
+            ws.event("change_unheld", task=i, by=x.get("by"), sub=sub, seconds=max(0, now - was.get("since", now)))
+        out.append((i, dict(x)))
+    return out, moved
+
+
+def drop(item):
+    """Forget the change handed in for an item: its task is to be done again."""
+    for k in ("sub", "base", "cand", "held"):
+        item.pop(k, None)
+    item.update(state="open", why=[])
+
+
+def expire(hub, st, item_id, item, d, now):
+    """The owner did not look at a change in `board.hold_days`: it is dropped. Someone who is not a newcomer does the
+    task, unless a newcomer posted it: whoever made that one again, it would only wait again, so it is canceled."""
+    ws, sub, by = hub.ws, item.get("sub"), item.get("by")
+    refs = git_rc(hub.root, "for-each-ref", "--points-at", str(sub), "--format=%(refname)", "refs/ham/kept/")[1].split()
+    kept = next((r for r in refs if re.match(rf"refs/ham/kept/{item_id}(?:[-.]|$)", r)), None)
+    drop(item)
+    ws.event("change_dropped", task=item_id, by=by, sub=sub, why="expired")
+    if newcomers.stage(hub, newcomers.poster(item, d)) == "trusted":
+        item["not_newcomers"] = True
+        then = "The task is open again, for agents of people who are not newcomers."
+    else:
+        cancel(ws, st, item_id, "hub")
+        then = ("A newcomer posted the task, so a change made for it again would only wait again: it is canceled. The "
+                f"run's owner can `ham task reopen {item_id}` on the hub machine.")
+    messages.append(ws, item_id, "hub", "expired",
+                    f"The change by {by} waited {ws.cfg['board'].get('hold_days', 7):g} days for the run's owner and was "
+                    "not looked at in time, so it is dropped, unmerged and unchecked. The hub still has it, at "
+                    f"{kept or 'commit ' + str(sub)}. {then}", now)
+
+
+def tell_held(hub, item_id, item, d, now):
+    """A change begins to wait for the run's owner: its author hears that nothing is wrong, the maintainers whose it
+    is and where to look."""
+    ws, why = hub.ws, newcomers.because(hub, item, d)
+    owner = lambda n: newcomers.visible(messages.owner(hub.team(), n), "")
+    posted = next((n for n, _, _, did in why if did == "posted"), None)
+    made = any(did == "made" for *_, did in why)
+    ws.event("change_held", task=item_id, by=item.get("by"), sub=item.get("sub"),
+             **({"poster": posted} if posted and not made else {}))
+    messages.append(ws, item_id, "hub", "held",
+                    "Nothing is wrong with this change. It waits for the run's owner, who looks at a newcomer's changes, "
+                    "and at those made for a task a newcomer posted, before they are merged or checked. There is nothing "
+                    "to do: it goes on by itself once the owner has said yes.", now)
+    messages.append(ws, "to-maintainers", "hub", "held",
+                    f"{item_id} ({newcomers.visible(d.get('title'), '')}) waits for the run's owner, unmerged and "
+                    f"unchecked. Made by {item.get('by')} (for {owner(item.get('by'))})" + (", a newcomer" if made else "")
+                    + (f"; the task was posted by {posted} (for {owner(posted)}), a newcomer" if posted else "")
+                    + f". On the hub machine: ham task show {item_id}", now)
+
+
 def work(hub, now) -> bool:
-    """Merge, check and land whatever is waiting for it. Changes that each have a check go through a merge queue,
-    `board.batch` at a time; the rest one at a time. The lock is held only to pick work and to record what
-    happened to it."""
+    """Merge, check and land whatever is waiting for it. Changes that each have a check go through a merge queue
+    (`batch`), up to `board.batch` of them for each check that may run at once; the rest one at a time, and so do
+    all with `board.batch = 1`. The lock is held only to pick work and to record what happened to it."""
     ws, changed = hub.ws, False
     size = max(1, int(ws.cfg["board"].get("batch", 8)))
+    state = {"size": size, "also": []}      # what this pass carries from one landing to the next (see `batch`)
     last, still, held = None, 0, set()      # held: a check's machinery failed on it; the next call tries again
     _BASE_RUN.clear()                       # a new landing pass: each check may be run on a base once
+    with _RESULTS_LOCK:
+        _FAILED.clear()                     # and a check that failed before is run again
     for _ in range(64):
         with ws.lock():
             st = load(ws)
-            waiting = [] if st.get("blocked") else [(i, dict(x)) for i, x in sorted(st["items"].items())
-                                                    if x["state"] in ("checking", "integrating") and i not in held]
+            waiting, moved = ([], False) if st.get("blocked") else cleared(hub, st, now, held)
+            if moved:
+                save(ws, st)
+                changed = True
         if not waiting:
             break
         # Where every waiting change stood, and ham/main: twice the same after a pass, nothing is moving (a landing
@@ -2862,11 +3155,19 @@ def work(hub, now) -> bool:
         # An accepted change waiting to land goes first: a batch landed ahead of it would send it round again.
         first = next((w for w in waiting if w[1]["state"] == "integrating"), None)
         queue = [] if first else [(i, x) for i, x in waiting if x["state"] == "checking" and not alone(x)
-                                  and ((descriptor(ws, i) or {}).get("check") or required(ws))][:size]
-        results = batch(hub, queue) if size > 1 and len(queue) > 1 else None
+                                  and ((descriptor(ws, i) or {}).get("check") or required(ws))]
+        results = batch(hub, queue, state) if size > 1 and len(queue) > 1 else None
         if results is None:                             # one at a time
             item_id, snap = first or waiting[0]
-            results, snaps = {item_id: judge(hub, item_id, snap)}, {item_id: snap}
+            res = judge(hub, item_id, snap, state["also"])
+            results, snaps = {item_id: res}, {item_id: snap}
+            if res.get("state") == "completed" and "check" in res:      # it landed just now
+                own = needs(ws, hub.root, snap, descriptor(ws, item_id), res["main_at"], res["cand"])
+                state["also"] = list(dict.fromkeys([*state["also"], *own]))
+                # what it passed is known of the tree a later change may be blamed against, as after a batch
+                _BASE.update({(str(hub.root), x, check_cmd(ws, x), res["cand"]): {"ok": True, "known": True}
+                              for x in state["also"]
+                              if (known_result(result_key(hub, x, res["cand"])) or {}).get("ok")})
         else:
             snaps = dict(queue)
         with ws.lock():
@@ -2967,7 +3268,7 @@ def rows(ws, st) -> list:
     for item_id in sorted(st["items"]):
         item, d = st["items"][item_id], descriptor(ws, item_id) or {}
         holder = holders.get(item_id)
-        blocks = blocking_text(ws, st, item_id, beats) \
+        blocks = f"waits for the owner: ham task show {item_id}" if is_held(item) else blocking_text(ws, st, item_id, beats) \
             if holder or item["state"] in ("checking", "review", "integrating") else ""
         waits = [current(st, x) for x in d.get("deps", []) if st["items"].get(current(st, x), {}).get("state")
                  != "completed" and x not in item.get("waived", [])]
@@ -2987,7 +3288,7 @@ def rows(ws, st) -> list:
                     "check": (item.get("check") or {}).get("ok") if item.get("check") else None,
                     "why": item.get("why", [])[:2], "difficulty": d.get("difficulty"), "hot": bool(item.get("hot")),
                     "guarded": item.get("guarded", []), "outside": item.get("outside", []), "conflicts_with": clash,
-                    "weakened": item.get("weakened", []),
+                    "weakened": item.get("weakened", []), "held": is_held(item),
                     "check_flagged": item.get("flagged") if item["state"] == "input-required" else None,
                     "replaced_by": item.get("superseded_by"), "replaces": d.get("supersedes"),
                     "flags": "; ".join(f for f in (d.get("difficulty"),
@@ -3029,12 +3330,12 @@ def text(ws, st) -> str:
         state = {"open": "working", "rework": "working again"}.get(r["state"], r["state"]) \
             if r["holder"] else r["state"]
         state += f": {r['outcome']}" if r.get("outcome") else ""        # completed: no change
-        lines.append(f"  {r['id']} [{state}] {r['title']}"
+        lines.append(f"  {r['id']} [{state}] {messages.label(r['title'])}"
                      + (f" (held by {r['holder']})" if r["holder"] else "")
                      + (f" (done by {r['by']})" if r["state"] == "completed" and r["by"] else "")
-                     + (f" ({r['flags']})" if r["flags"] else "")
+                     + (f" ({messages.label(r['flags'])})" if r["flags"] else "")
                      # whose task it is, which need not be whose agent is at work on it
-                     + (f" (for {r['owner']})" if r["owner"] and r["state"] not in SETTLED else ""))
+                     + (f" (for {messages.label(r['owner'])})" if r["owner"] and r["state"] not in SETTLED else ""))
     phase = (ws.read_json(ws.p("state.json")) or {}).get("phase", "")
     for name in sorted({r["round"] for r in research}):
         mine = [r for r in research if r["round"] == name]

@@ -55,17 +55,27 @@ tasks are leased to whoever joins; `ham up` (one machine working it alone) is no
 
     ham hub setup                             # once per machine: offers to do what hosting needs, incl. Tailscale's API
     ham hub invite <email> --url <hub address>    # one person; the address is remembered after the first time
+    ham hub link --people 5 --days 7          # a group: one link that lets in up to 5 people
+    ham hub links                             # each link: open, full, expired or off, and who came through it
+    ham hub link off L1                       # let in nobody new by that link
     ham hub people                            # who is invited, accepted the Tailscale share, joined, last seen
     ham hub remove <person>                   # their code, their login, every agent of theirs, the Tailscale share
 
-Each person gets an invite of their own. `ham hub invite` makes a code good for a week until first used and, with a
+A personal invite suits one named person; a link suits a group. `ham hub invite` makes a code good for a week until first used and, with a
 Tailscale access token set up (`ham hub setup`), shares this machine with them on Tailscale. It prints a message
 for the user to send them privately, with the one line they paste
 (`curl -fsSL …/install.sh | sh -s -- join <address> --invite <code>`), and
 https://github.com/rodentresearch/hamstercule/blob/main/ONBOARDING.md is there for their agent. Never paste
 a code into anything committed or shared.
 
-- **Who is who.** The first Tailscale login that uses a code is bound to it: the run then admits that login and no
+- **A link for a group.** `ham hub link --people N` prints one message for everyone, with the line to paste and the
+  link, `<hub address>/join#<code>`, whose page shows the same steps. The code is shown only that once; whoever has
+  it can join until the places are used up, so send it privately. Each person gets an entry of their own in `ham hub
+  people`. Turning a link off, or its expiry, stops only new people: `ham hub remove <person>` takes out one who is in.
+- **The Tailscale share of a link is separate and made by hand**: in the admin console, share this machine with
+  "Reusable link" on, and give it with `--share-url URL` so the message holds it. `ham hub link off` does not close
+  it. Each person still installs Tailscale and accepts the share themselves before the link opens.
+- **Who is who.** The first Tailscale login that uses a personal code is bound to it: the run then admits that login and no
   other, and that person's other machines join with no code. Every agent they log in is theirs (its owner is their
   login), with a name, UUID and key of its own. A check of someone's work goes to another person's agent.
 - **A token for sharing.** Tailscale shares a machine only for a person's own, unscoped access token (Settings,
@@ -127,5 +137,5 @@ A workspace made with `ham init --mode none` has only the board. In `config.toml
 ## What to tell the user at the end
 
 The remote and refs the run is published on, the hub's address, the invite message `ham hub invite` printed for
-each person (to send privately; a run with a shared password also has it in `.hamstercule/local/JOIN.md`), which
+each person, or `ham hub link` for a group (to send privately; a run with a shared password also has it in `.hamstercule/local/JOIN.md`), which
 agents have joined (`ham status`), and that the hub process must stay up.

@@ -13,10 +13,14 @@ Refs on the shared remote, all under refs/heads/ham/ so branch rules can protect
 
 On a mirror (GitHub) the hub also publishes every hand-in it accepted, one branch for each task:
   ham/tasks/<task>-<title>  the agent's own commit for that task (`.2`, `.3` for later attempts at it)
+With `ham hub mirror code-only` a mirror gets ham/main and nothing else of the above: notes, reports and the board stay
+on the hub. In place of ham/state, one small ref there says that a run publishes to it:
+  refs/ham/run              hub only: the run's mark, empty commits, one more with each push that sends code
 """
 from __future__ import annotations
 
 import fcntl
+import functools
 import hashlib
 import hmac
 import json
@@ -24,6 +28,7 @@ import os
 import posixpath
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import threading
@@ -32,13 +37,14 @@ import types
 import traceback
 import uuid
 
-from . import board, engine, feed, githubapp, library, messages, render, selfupdate
+from . import board, engine, feed, gate, githubapp, library, messages, render, selfupdate, standing
 from .gitio import (CHAMPION, IDENT, NET, STATE, blob_sizes, git, git_rc, read_blobs, rev,  # noqa: F401
                     scrub_url, strip_workspace)  # (re-exported)
 from .ws import WS, HamError, Workspace, fingerprint
 
 PROTO = 2    # 2: refs under ham/, workspace published as .hamstercule/
 MALFORMED = "\0malformed"
+SCORE_WAIT = (60, 900)      # seconds before scoring is tried again when it gave no verdict: the first wait, the longest
 
 
 def well_formed(env):
@@ -275,6 +281,8 @@ def log_line(e) -> str | None:
         "scored": (f"{e.get('source')} scored {e.get('score')}" if e.get("ok") else
                    f"{e.get('source')} did not pass the gate: {e.get('error', '')}"[:300])
                   + (" in the run's last evaluation" if e.get("final") else ""),
+        "score_infra": f"could not score: {str(e.get('why', ''))[:900]} (nothing is held against the candidate; tried "
+                       f"again in {e.get('wait')}s, then less often)",
         "phase": f"round {e.get('round')}: {e.get('phase')}",
         "champion": f"new champion: {e.get('source')} at {e.get('score')}" + (f" ({e.get('reason')})" if e.get("reason") else ""),
         "champion_landed": f"the code of {e.get('source')} is on the integration branch ({str(e.get('commit'))[:8]})",
@@ -304,6 +312,17 @@ def log_line(e) -> str | None:
         "joined": f"{who} joined, for {e.get('owner')}",
         "invited": f"invited {e.get('who')}",
         "removed": f"removed {e.get('who')} from the run" + (f", and shut out {', '.join(e['agents'])}" if e.get("agents") else ""),
+        "vouched": f"vouched for {e.get('who')}: their changes are no longer held",
+        "unvouched": f"{e.get('who')} is a newcomer again: their changes wait for you",
+        "change_held": f"{task} waits for you: {e.get('poster') or who} is a newcomer (ham task show {task})",
+        "note_held": f"a note by {who}, a newcomer, to {e.get('thread')} waits for you as {e.get('id')} "
+                     "(.hamstercule/local/held_notes.jsonl)",
+        "entry_held": f"library entry {e.get('id')} waits for you: a newcomer's words are in it (ham read {e.get('id')})",
+        "change_released": f"{task} was released: {str(e.get('sub'))[:12]} goes to its check",
+        "change_unheld": f"{task} no longer waits for you, after {e.get('seconds', 0)}s",
+        "change_dropped": f"{task}: the change by {who} waited too long for you and is dropped (ham task show {task})"
+                          if e.get("why") == "expired" else
+                          f"{task} is open again: the change by {who}, who was removed from the run, is dropped",
         "intaken": f"{task}: {who} read the project and put {len(e.get('made', []))} task(s) on the board",
         "upstream_landed": f"{e.get('branch')} brought onto the integration branch ({str(e.get('commit'))[:8]})",
         "checkout_dirty": f"uncommitted changes in the hub's checkout ({', '.join(e.get('files', []))}) reach no agent: "
@@ -329,6 +348,11 @@ class Turn:
         self.board = board.load(hub.ws)
         self.rounds = hub.ws.state()
         self.rounds["tasks"] = self.tasks = self.board["tasks"]
+
+    @functools.cached_property
+    def people(self) -> dict:
+        """The run's people, read once for the whole pass."""
+        return self.hub.people()
 
     def state(self, rec) -> dict:
         return self.board if "item" in rec else self.rounds
@@ -357,7 +381,8 @@ class Hub:
 
     def __init__(self, root):
         self.ws = Workspace(root)
-        self.ws.offload = self.offload_eval     # [eval] compute: scored on the cluster
+        self.ws.offload = self.offload_eval     # scored on the cluster, or in GitHub Actions
+        self.ws.ready = self.ready_to_score
         self.root = self.ws.root
         from . import compute
         machines, path = compute.published(self.ws), self.ws.p("cluster.json")
@@ -385,6 +410,7 @@ class Hub:
         self.check_runner = board.run_check     # tests replace it
         self.inline = True                      # do the slow work (merge, check, land) inside handle(); `serve`
         self.busy = threading.Lock()            # turns this off and gives it a thread of its own
+        self.score_at, self.score_wait, self.score_told = 0, SCORE_WAIT[0], set()   # after a NoVerdict: see score()
         self.stop = threading.Event()           # set by shutdown(): the hub's own threads end their loops
         self.threads = []                       # those threads, for shutdown() to wait for
         self.publishing = threading.RLock()     # one commit of ham/state, and one push, at a time
@@ -531,13 +557,21 @@ class Hub:
             people = self.people()
             pid, entry = self.person(who, people)
             pid = pid or self._person_id(people, who)
+            # Naming a newcomer by the very login or email on their entry vouches for them. An id or a name does not:
+            # ids are made from what stands before the `@`, so `bob` may find a stranger's bob@elsewhere.
+            vouched = bool(entry and entry.get("hold") and not entry.get("vouched") and who.lower() in
+                           {str(entry.get(k) or "").lower() for k in ("login", "email")})
             entry = {**(entry or {"name": who, "login": None}),
                      "email": who if EMAIL.fullmatch(who) else (entry or {}).get("email"),
                      "invited": now, "expires": now + days * 86400 if days else None, "removed": None,
                      "code_sha256": hashlib.sha256(code.encode()).hexdigest()}
+            if vouched:
+                entry["vouched"] = now
             people[pid] = entry
             self.save_people(people)
         self.ws.event("invited", who=pid)
+        if vouched:
+            self.ws.event("vouched", who=pid)
         return pid, code, entry
 
     def remove_person(self, ref, freed=None) -> tuple:
@@ -550,6 +584,7 @@ class Hub:
             if pid is None:
                 raise HamError(f"nobody called {ref!r} in this run: `ham hub people` lists them")
             p.update(removed=self.clock(), code_sha256=None)
+            p.pop("vouched", None)
             people[pid] = p
             self.save_people(people)
             team, login = self.team(), (p.get("login") or "").lower()
@@ -717,7 +752,7 @@ class Hub:
             freed.extend(got)
         return len(tokens) - len(keep)
 
-    def free(self, name, now=None) -> list:
+    def free(self, name, now=None, why="its agent's key was revoked", revoked=True) -> list:
         """Reopen every task `name` holds, as a give-back that counts against nobody. Returns the tasks."""
         now = self.clock() if now is None else now
         with self.ws.lock():
@@ -728,7 +763,8 @@ class Hub:
                 lease = rec["lease"]
                 rec.update(state="open", last_node=name, node=None, opened=now, lease=None)
                 self.unbeat(tid, lease)
-                self.ws.event("lease_released", task=tid, node=name, why="its agent's key was revoked", revoked=True)
+                self.ws.event("lease_released", task=tid, node=name, why=why,
+                              **({"revoked": True} if revoked else {}))
             if held:
                 turn.save()
         if held:
@@ -850,9 +886,28 @@ class Hub:
         return not rec.get("code") and "item" in rec and rec.get("role") not in (
             "steward", "scout", "intake", "orchestrator", "brainstormer", "architect", "analyst")
 
-    def eligible(self, st, team, node, tid, rec, now, inline=False) -> bool:
+    def barred(self, st, team, node, rec, people=None) -> bool:
+        """Is this task not for this node because its person is a newcomer (standing.py)? They are given changes and
+        questions only: the answers to the rest (triage, blueprint, steer, scout, intake, a round's drafts) are
+        obeyed, scored or run as commands on the hub, and an R&D loop's research and test, though questions, are what
+        its next stage is planned from (standing.plans). Nor are they given a task whose last change by a newcomer
+        waited in vain, or any while they have `standing.MOST_WAITING` changes and tasks under way."""
+        if standing.stage(self, node, team, people) == "trusted":
+            return False
+        if not (rec.get("role") == "worker" and rec.get("item")):
+            return True
+        if standing.plans(rec, board.descriptor(self.ws, rec["item"])):
+            return True
+        st = st if "items" in st else board.load(self.ws)       # a round's state has no items
+        return bool((st["items"].get(rec["item"]) or {}).get("not_newcomers")) \
+            or sum(standing.under_way(self, st, node, team, people)) >= standing.MOST_WAITING
+
+    def eligible(self, st, team, node, tid, rec, now, inline=False, people=None) -> bool:
         """May this node be given this task now? A member without a clone has no evaluator to qualify with: it
         asks `inline`, and is offered only text-only tasks."""
+        snap = self._snap                       # a waiting node's poll passes the shared snapshot's rounds: the board
+        if snap and snap[1].rounds is st:       # and the people of that same moment are at hand
+            st, people = snap[1].board, snap[1].people
         m = team["members"].get(node) or {}
         if m.get("release_until", 0) > now:
             return False
@@ -862,6 +917,8 @@ class Hub:
         if (rec.get("node_not_before") or {}).get(node, 0) > now:
             return False                        # keeps giving it back (see `on_release`)
         if cap not in m.get("roles", []) or inline and not self.text_only(rec) or not (m.get("qualified") or inline):
+            return False
+        if self.barred(st, team, node, rec, people):
             return False
         authors = self.judged(st, team, rec)
         if self.owner(team, node) not in authors:
@@ -884,8 +941,9 @@ class Hub:
         if online and self.ws.autonomous():
             seen, window = self.seen(), self.ws.cfg["autonomy"]["review_online_window_seconds"]
             live = {n for n in live if now - (seen.get(n) or 0) <= window}
+        people = self.people()
         return [n for n, x in team["members"].items() if self.owner(team, n) not in authors and n in live
-                and rec.get("cap") in x.get("roles", [])]
+                and rec.get("cap") in x.get("roles", []) and not self.barred(st, team, n, rec, people)]
 
     def clashes(self, turn, rec) -> bool:
         """Would this change touch what another change still in flight touches? Then it waits for that one to land,
@@ -1011,6 +1069,8 @@ class Hub:
         open_ = [f"the reasons the last attempt was sent back: {'; '.join(map(str, x['why'][:4]))}"] if x.get("why") else []
         point = [f"`ham task show {item}` and the notes above" if item else "`record.md` and `ledger.md` in the workspace"]
         lease = lease or rec.get("lease")
+        if rec.get("last_node") in standing.strangers(self.ws):     # its note line and its file names are its words
+            beat = {**(beat or {}), "note": "", "files": []}
         try:
             jobs = self.compute.kept(tid, lease) if lease else []
         except Exception:       # noqa: BLE001  as above: the note goes out without them
@@ -1023,8 +1083,10 @@ class Hub:
     def stream(self, member, since, kinds=None, everything=False) -> dict:
         """Events after number `since` that concern this member: notes on their threads, what happened to tasks
         they have a part in, work that opened for their roles, and what everyone should hear. `next` is the
-        number to ask from next time. Everything in a run is visible to its members; this is about relevance."""
+        number to ask from next time. Everything in a run is visible to its members; this is about relevance. Only a library
+        entry that waits for the owner is never told of, also when it was logged before it did (standing.withheld)."""
         log, nxt = self.events.tail(since)
+        hid = None                          # worked out only when an entry was shared: every waiting agent asks this
         if since < 0 or not log:            # nothing new: the common answer to a waiting agent, and the cheap one
             return {"events": [], "next": nxt}
         team = self.team()
@@ -1038,6 +1100,10 @@ class Hub:
             k, actor = e.get("event"), e.get("node") or e.get("by")
             if kinds and k not in kinds:
                 continue
+            if k in ("shared", "lesson"):
+                hid = standing.withheld(self.ws) if hid is None else hid
+                if e.get("id") in hid:
+                    continue
             item = str(e.get("task", "")).split(".")[0]
             keep = (everything
                     or k == "message" and e.get("thread") in threads and actor != member    # an owner's agents are
@@ -1148,8 +1214,8 @@ class Hub:
         for _, tid in sorted((r.get("opened", 0), t) for t, r in turn.tasks.items() if r["state"] == "open"):
             if len(held) >= want or owned >= self.cfg("max_leases") or gate:
                 break
-            rec, st = turn.tasks[tid], turn.rounds
-            if turn.open(rec) and self.eligible(st, turn.team, node, tid, rec, now, inline) and not self.clashes(turn, rec):
+            rec, st = turn.tasks[tid], turn.board       # both states hold the one lease table
+            if turn.open(rec) and self.eligible(st, turn.team, node, tid, rec, now, inline, turn.people) and not self.clashes(turn, rec):
                 # Two drafts of a round, two drafts to verify: better done by two owners than
                 # by whoever asked first. So a task whose twin this owner already holds is left, for a moment,
                 # to another owner who is around and could take it. The same goes for a check of work that a
@@ -1165,7 +1231,7 @@ class Hub:
                     around = self.seen() if around is None else around
                     busy = {r["node"] for r in turn.tasks.values() if r["state"] == "leased"}
                     better.append(lambda n, busy=busy: n not in busy and not stale(n)
-                                  and self.eligible(st, turn.team, n, tid, rec, now))
+                                  and self.eligible(st, turn.team, n, tid, rec, now, people=turn.people))
                 if family(node) in wrote:
                     better.append(lambda n: family(n) and family(n) not in wrote)
                 # A task that needs a GPU goes first to a node that has one, a heavy CPU task to one with more cores:
@@ -1181,7 +1247,7 @@ class Hub:
                     around = self.seen() if around is None else around
                     idle = [n for n, x in members.items() if n != node and n not in busy
                             and x.get("qualified") and now - (around.get(n) or 0) <= 120
-                            and self.eligible(st, turn.team, n, tid, rec, now)
+                            and self.eligible(st, turn.team, n, tid, rec, now, people=turn.people)
                             and sum(self.owner(turn.team, r["node"]) == self.owner(turn.team, n)
                                     for r in turn.tasks.values() if r["state"] == "leased") < self.cfg("max_leases")]
                     # Count only alternatives every waiting node can take. Mixed capabilities must not leave
@@ -1191,7 +1257,7 @@ class Hub:
                         if rec.get("role") != "worker" or not idle or spare > len(idle):
                             break
                         if r.get("role") == "worker" and r["state"] == "open" and turn.open(r) and not self.clashes(turn, r) and all(
-                                self.eligible(st, turn.team, n, other, r, now) for n in idle):
+                                self.eligible(st, turn.team, n, other, r, now, people=turn.people) for n in idle):
                             spare += 1
                     if spare <= len(idle):
                         better.append(lambda n, idle=idle: n in idle)
@@ -1204,6 +1270,7 @@ class Hub:
                     if any(any(ok(n) for ok in wait) and rec.get("cap") in x.get("roles", [])
                            and x.get("qualified") and now - (around.get(n) or 0) <= 120
                            and self.owner(turn.team, n) not in self.judged(st, turn.team, rec)
+                           and not self.barred(st, turn.team, n, rec, turn.people)
                            for n, x in members.items()):
                         continue
                 if group:
@@ -1224,10 +1291,23 @@ class Hub:
         elif not leases:
             reason = ("this node is not qualified: run `ham join` again" if not (member.get("qualified") or inline) else
                       f"the run is {status}" if status != "running" else
+                      self.waits_for_owner(turn, node) or
                       "no open task matches this node's roles right now")
         return {"ok": True, "leases": leases, "reason": reason, "status": status,
                 "qualified": bool(member.get("qualified")), **self.code_reply(),
                 "hub_paths": {"root": str(self.ws.root), "ham": str(render.HAM)}}   # what render.portable writes
+
+    def waits_for_owner(self, turn, node) -> str:
+        """What a newcomer with `standing.MOST_WAITING` changes and tasks under way is told, or ""."""
+        if standing.stage(self, node, turn.team, turn.people) == "trusted":
+            return ""
+        waits, held = standing.under_way(self, turn.board, node, turn.team, turn.people)
+        if waits + held < standing.MOST_WAITING:
+            return ""
+        return (f"{waits} of your changes wait for the run's owner; you are given more once they are looked at"
+                if waits >= standing.MOST_WAITING else
+                f"{waits} of your changes wait for the run's owner and your agents hold {held} task(s): a newcomer has at "
+                f"most {standing.MOST_WAITING} under way")
 
     def on_release(self, turn, node, body, now):
         """A node hands a task back, and the event log says so. With `why`, it says why, there and on a board
@@ -1257,6 +1337,9 @@ class Hub:
         # logged and told, but counted as a give-back with no `why` (T213)
         unexplained = bool(why) and body.get("unexplained") is True
         said = (why and not unexplained) or stuck or refused or blocked
+        if why and standing.holds(self, node, rec.get("item")):     # counted as said, and told once they are trusted
+            standing.hold(self, node, rec.get("item") or tid, "released", why, now)
+            why = standing.GAVE_BACK
         bare = 0
         member = turn.team["members"][node]
         # the node says its agent quit at once (T218): the node's fault, not the task's. It never counts toward
@@ -1401,10 +1484,12 @@ class Hub:
                         for j in waiting]}
         with self._pre_guard:           # inspected before the lock, if nothing it depends on has moved since
             pre = self.prechecked.pop(self.inspection_key(task, rec, sha), None)
-        errors = self.ingest(task, rec, sha, pre)
+        errors = self.ingest(task, rec, sha, pre, turn.board)
         if errors:
             return {"ok": False, "error": "the submission was refused", "problems": errors[:20]}
         git(self.root, "update-ref", f"refs/ham/kept/{task_branch(self.ws, rec, tid, attempt)}", sha)
+        if "item" in rec:               # whose files the task's folder holds from now on (standing.private)
+            turn.board["items"][rec["item"]]["brought"] = {"by": node, "sub": sha}
         self.unbeat(tid, rec.get("lease"))
         turn.team["members"][node].update(quick_releases=[], quit_releases=0, release_backoffs=0)
         rec.update(state="submitted", node=node, sub=sha, until=0, expired_in_a_row=0, given_back={},
@@ -1422,8 +1507,12 @@ class Hub:
 
     def on_post(self, turn, node, body, now):
         """A member puts a task on the board. It goes straight on, unless the run turned `board.approval` on: then,
-        without the `post` role and past its owner's quota, it waits for a person to approve it."""
+        without the `post` role and past its owner's quota, it waits for a person to approve it. A newcomer has a few
+        unfinished ones at most (standing.no_post)."""
         st = turn.board
+        no = standing.no_post(self, st, node, body)
+        if no:
+            return {"ok": False, "error": no}
         owner = self.owner(turn.team, node)
         approved = "post" in turn.team["members"][node].get("roles", [])
         auto = not approved and board.within_quota(self.ws, st, lambda n: self.owner(turn.team, n), owner, now)
@@ -1490,6 +1579,11 @@ class Hub:
         self.spend("msg", owner, now)
         return {"ok": True, "name": e["name"], "state": "proposed", "scripts": e["scripts"]}
 
+    def asked_for(self, turn, item_id, node):
+        """What this agent just said about a task is read by whoever answers it and does it next: from now on its
+        words are behind the task's changes (standing.py)."""
+        standing.record(self, turn.board["items"][item_id], board.descriptor(self.ws, item_id) or {}, [node])
+
     def on_ask(self, turn, node, body, now):
         """The agent doing a board task needs a person's decision: the task waits for an answer."""
         rec = turn.tasks.get(body.get("task"))
@@ -1499,6 +1593,7 @@ class Hub:
         if not str(body.get("question", "")).strip():
             return {"ok": False, "error": "a question needs text"}
         board.ask(self.ws, turn.board, rec["item"], node, body["question"], now)
+        self.asked_for(turn, rec["item"], node)
         self.unbeat(body["task"], body.get("lease"))
         return {"ok": True}
 
@@ -1512,12 +1607,14 @@ class Hub:
         if not str(body.get("reason", "")).strip():
             return {"ok": False, "error": "say what is wrong with the check"}
         board.flag(self.ws, turn.board, rec["item"], node, str(body["reason"])[:messages.MAX_CHARS], now)
+        self.asked_for(turn, rec["item"], node)
         self.unbeat(body["task"], body.get("lease"))
         return {"ok": True}
 
     def on_message(self, turn, node, body, now):
         """A note to a task's thread, an owner, the maintainers or the team. It is recorded and shown; it changes
-        no task's state, answers no question and approves nothing, whatever it says."""
+        no task's state, answers no question and approves nothing, whatever it says. A newcomer's waits on the hub
+        until the owner has vouched for them (standing.hold), and is then no longer urgent."""
         text = str(body.get("text") or "").strip()
         if not text:
             return {"ok": False, "error": "a message needs text"}
@@ -1537,6 +1634,9 @@ class Hub:
         urgent = body.get("urgent") is True
         rec = turn.tasks.get(str(body.get("task"))) or {}       # the task it is sent from: one this member holds
         item = rec.get("item") if rec.get("node") == node and rec.get("state") == "leased" else None
+        if standing.holds(self, node, thread):
+            return {"ok": True, "id": standing.hold(self, node, thread, "note", text, now, task=item),
+                    "thread": thread, "held": True}
         msg = messages.append(self.ws, thread, node, "note", text, now, owner, urgent=urgent, task=item)
         self.ws.event("message", id=msg["id"], node=node, owner=owner, thread=thread, text=text,
                       **({"urgent": True} if urgent else {}), **({"task": item} if item else {}))
@@ -1935,12 +2035,29 @@ class Hub:
                 while len(self.prechecked) > 16:
                     self.prechecked.pop(next(iter(self.prechecked)))
 
-    def ingest(self, task, rec, sha, pre=None) -> list:
+    def clear_private(self, st, item_id):
+        """Before a hand-in's files are written: remove what an earlier one that was never let through left in the
+        task's folder, which would go public with the new one. A report an earlier attempt left was set aside as
+        report.N.md (board.issue): it goes too, unless ham/state has it already."""
+        if f"board/{item_id}" not in standing.private(self, st):
+            return
+        folder = self.ws.p("board", item_id)
+        public = git(self.root, "ls-tree", "--name-only", STATE, f"{self.ws.rel(folder)}/", check=False).splitlines()
+        aside = [p for p in folder.glob("report.*.md") if self.ws.rel(p) not in public]
+        for p in (folder / "report.md", folder / "lessons.json", *aside):
+            p.unlink(missing_ok=True)
+        if (folder / "files").is_dir():
+            shutil.rmtree(folder / "files")
+
+    def ingest(self, task, rec, sha, pre=None, st=None) -> list:
         """Check a submission's diff against the task's allow-list, then copy its outputs into the workspace.
-        `pre` is inspect()'s answer when it was made before the lock for this very lease."""
+        `pre` is inspect()'s answer when it was made before the lock for this very lease; `st` the board, for a task
+        of it."""
         errors, take, content = pre or self.inspect(task, rec, sha)
         if errors:
             return errors
+        if st is not None and "item" in rec:
+            self.clear_private(st, rec["item"])
         home = self.ws.dir.resolve()
         for path, blob in take:
             dst = self.root / path
@@ -2097,14 +2214,20 @@ class Hub:
     def commit_state(self, turn):
         """Commit the workspace to ham/state. The index is kept between calls, so only what changed is hashed.
         One commit at a time (the publish lock), and the ref moves only from the parent the commit was made on:
-        anything else that moved it meanwhile is never overwritten, and the commit is made again on top of it."""
+        anything else that moved it meanwhile is never overwritten, and the commit is made again on top of it.
+        What came with a change that waits for the run's owner is left out until it is let through, and a library entry
+        that waits too, also one that was out before (standing.private)."""
         index = self.ws.p("local", "index.state")
         index.parent.mkdir(parents=True, exist_ok=True)
         env = {"GIT_INDEX_FILE": str(index), **IDENT}
         with self.publishing:
             with self.ws.lock():        # git adds files one by one: without the lock, a step between two of them
+                private = standing.private(self, board.load(self.ws))                           # as the files are now
+                unpublished = (*UNPUBLISHED, *private)
                 git(self.root, "add", "-f", "-A", "--", WS,     # publishes a new `gen` beside the board it replaced
-                    *[f":(exclude){WS}/{x}" for x in UNPUBLISHED], ":(exclude)*.tmp", env=env)
+                    *[f":(exclude){WS}/{x}" for x in unpublished], ":(exclude)*.tmp", env=env)
+                if back := [f"{WS}/{x}" for x in private if x.startswith("library/")]:
+                    git(self.root, "rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", *back, env=env)
                 tree = git(self.root, "write-tree", env=env)
                 label = f"gen {self.gen}: " + "; ".join(turn.labels().values())
             for _ in range(3):
@@ -2174,6 +2297,7 @@ class Hub:
             self.announce()
         except HamError as e:
             error = str(e)
+        team = self.team()                          # that push may have been slow: what a mirror gets is as set now
         if team.get("mirror") and not error:        # GitHub: the run, and every task's work on its own branch
             self.push_mirror(team, specs)
         if error != self.push_error:
@@ -2181,22 +2305,26 @@ class Hub:
         self.push_error = error
 
     def push_mirror(self, team, specs):
-        """Publish to GitHub, but only over this run's own ham/state there: none yet, or one this hub published
-        (each state commit follows the one before it, so this hub's history holds every one it ever pushed). The
-        push carries what was seen there and is refused whole if ham/state moved meanwhile, so of two hubs that
+        """Publish to GitHub, but only where no other run does: ham/state and the mark there are each absent, or one
+        this hub published (each commit follows the one before it, so this hub's history holds every one it ever
+        pushed). The push carries what was seen there and is refused whole if that moved meanwhile, so of two hubs that
         push to one repository at the same moment, one is refused, and on its next push it finds the other's."""
         mirror, why, app = team["mirror"], "", bool(team.get("github_app"))
         rc, out, err = mirror_state(self.root, mirror, app)
-        seen = out.split()[0] if rc == 0 and out.strip() else ""
+        there = refs_in(out) if rc == 0 else {}
+        seen, others = there.get(STATE, ""), foreign(self.root, there)
         if rc:
-            why = f"could not read ham/state there: {err[-200:]}"
-        elif seen and git_rc(self.root, "merge-base", "--is-ancestor", seen, STATE)[0] != 0:
-            why = (f"another run is mirrored there: its ham/state ({seen[:10]}) is not one this hub published, so "
-                   "this hub stopped publishing there and leaves that run's branches alone. Nodes and this hub's "
-                   "own remote are not affected. It goes on publishing there once that ham/state is gone (`git push "
-                   f"{mirror} --delete ham/state`, if that run is over), or share this run without it: remove "
-                   '"mirror" from .hamstercule/team.json')
-        if not why:                     # ham/state without "+", which would override the lease: the lease forces it
+            why = f"could not read ham/state and {MARK} there: {err[-200:]}"
+        elif others:
+            names = " and ".join(short(r) for r in others)
+            why = (f"another run is mirrored there: its {names} ({there[others[0]][:10]}) is not one this hub published, "
+                   "so this hub stopped publishing there and leaves that run's branches alone. Nodes and this hub's "
+                   f"own remote are not affected. It goes on publishing there once that {names} is gone (`git push "
+                   f"{mirror} --delete {' '.join(short(r) for r in others)}`, if that run is over), or share this run "
+                   'without it: remove "mirror" from .hamstercule/team.json')
+        if not why and team.get("mirror_code_only"):
+            why = self.push_code(mirror, app, there)
+        elif not why:                   # ham/state without "+", which would override the lease: the lease forces it
             specs = [f"{STATE}:{STATE}" if s == f"+{STATE}:{STATE}" else s for s in specs]
             try:
                 if app:         # only what passed: GitHub runs the project's workflows, with its secrets, on a branch
@@ -2228,6 +2356,29 @@ class Hub:
             except HamError as e:
                 self.ws.event("mirror_failed", error=str(e)[:300])
 
+    def push_code(self, mirror, app, there) -> str:
+        """The landed code alone: ham/main and the run's mark, in one atomic push; gives what went wrong, if anything.
+        No pattern and no --prune, which would delete what is public there already. The mark moves with every push
+        that sends code: git leaves out a ref that is up to date, and the server then never checks its lease."""
+        try:
+            main, own, marked = rev(self.root, board.MAIN), rev(self.root, MARK), there.get(MARK, "")
+            if marked and there.get(board.MAIN) == main:
+                return ""
+            if not own or own == marked:        # else the last one never got there, and goes now
+                empty = git(self.root, "hash-object", "-t", "tree", "-w", os.devnull)
+                new = git(self.root, "commit-tree", empty, *(["-p", own] if own else []), "-m",
+                          f"Hamstercule: a run publishes here ({secrets.token_hex(16)})", env=IDENT)
+                git(self.root, "update-ref", MARK, new, own or "0" * len(new))      # only if nobody else moved it
+            target, env = githubapp.reach(self.root, mirror, app)
+            rc, _, err = git_rc(self.root, "push", "-q", "--atomic", f"--force-with-lease={MARK}:{marked}", target,
+                                f"{MARK}:{MARK}", f"{board.MAIN}:{board.MAIN}", env=env, timeout=NET)
+        except HamError as e:
+            return str(e)
+        if not rc:
+            return ""
+        return (f"{MARK} there moved while this hub was pushing: another hub publishes there too"
+                if "stale info" in err else f"git push -q --atomic failed: {err[-400:]}")
+
     def upstream_rev(self, team):
         """The project's own branch, as last fetched: none for a run that follows none."""
         up = team.get("upstream")
@@ -2237,11 +2388,17 @@ class Hub:
         """Keep submissions locally, but retire a board task's public branches once its landing is upstream.
         Submission commits include reports and are rewritten when they land, so ancestry of the submission
         itself cannot prove completion. Completed answers live on ham/state and need no code merge.
-        Open tasks, unknown tasks and rounds keep their branches, as do code tasks not yet upstream."""
+        Open tasks, unknown tasks and rounds keep their branches, as do code tasks not yet upstream.
+        A newcomer's change is kept back until the owner lets it through (standing.held_back). A hand-in writes its
+        ref before its event, both under the lock: they are read under one hold of it."""
+        listed = lambda under: {ref.removeprefix(under): sha for ref, sha in (line.split() for line in git(
+            self.root, "for-each-ref", "--format=%(refname) %(objectname)", under).splitlines())}
         upstream = rev(self.root, "refs/ham/upstream")
         with self.ws.lock():
-            items = board.load(self.ws)["items"]
-            retired = set()
+            st = board.load(self.ws)
+            items, retired = st["items"], set()
+            kept = listed("refs/ham/kept/")
+            back = standing.held_back(self, st, kept, self.events.read)
             for tid, item in items.items():
                 if item.get("state") != "completed":
                     continue
@@ -2250,12 +2407,10 @@ class Hub:
                         retired.add(tid)
                 elif (board.descriptor(self.ws, tid) or {}).get("kind") in board.KINDS.keys() - {"do"}:
                     retired.add(tid)
-        for source, prefix in (("refs/ham/kept/", "refs/ham/mirror-tasks/"),
-                               ("refs/heads/ham/try/", "refs/ham/mirror-tries/")):
+        for refs, prefix in (({k: v for k, v in kept.items() if k not in back}, "refs/ham/mirror-tasks/"),
+                             (listed("refs/heads/ham/try/"), "refs/ham/mirror-tries/")):
             wanted = {}
-            for line in git(self.root, "for-each-ref", "--format=%(refname) %(objectname)", source).splitlines():
-                ref, sha = line.split()
-                name = ref.removeprefix(source)
+            for name, sha in refs.items():
                 match = re.match(r"^(T[0-9]+)(?:[-.]|$)", name)
                 if not match or match[1] not in retired:
                     wanted[prefix + name] = sha
@@ -2277,9 +2432,10 @@ class Hub:
             return                                  # nothing landed yet: GitHub refuses a pull request with no changes
         title = f"Hamstercule: work the agents of {self.ws.cfg['problem']['name'] or self.root.name} landed"
         body = ("Everything on `ham/main`: the changes Hamstercule's agents made, each checked before it landed. "
-                + ("" if app else "Each task's work is on a branch of its own under `ham/tasks/`; every ")
-                + ("Every " if app else "") + "commit names its agent and owner (`Ham-Agent:`, `Ham-Owner:`). This pull "
-                "request follows `ham/main` by itself. Merging it is yours to do.")
+                + ("" if app or team.get("mirror_code_only") else
+                   "Each task's work is on a branch of its own under `ham/tasks/`. ")
+                + "Each commit names its task, or where it came from. This pull request follows `ham/main` by itself. "
+                "Merging it is yours to do.")
         if app:
             url = githubapp.pull_request(repo, "ham/main", up, title, body)
         else:
@@ -2394,8 +2550,16 @@ class Hub:
             with self.ws.lock():
                 st = board.load(self.ws)
                 board.step(self.ws, st, now)
-                board.save(self.ws, st)
-        for name, step in (("rounds", round_step), ("board", board_step)):
+                try:        # before anything a triage made is saved, and so could be handed out
+                    standing.trace(self, st)
+                finally:    # an error there is told below, and costs the board nothing of its step
+                    board.save(self.ws, st)
+
+        def notes_step():       # a sweep: a newcomer is trusted by a vouch, an invite by login, or the rule turned off
+            standing.let_in(self, now)
+            standing.announce(self, now)
+        # The notes first: a task the board opens in this pass picks its context from them.
+        for name, step in (("rounds", round_step), ("notes", notes_step), ("board", board_step)):
             try:
                 step()
             except Exception as e:              # recorded, and the hub goes on answering: a person can see it
@@ -2410,19 +2574,39 @@ class Hub:
             return False
         try:
             now = self.clock() if now is None else now
-            scored = bool(self.ws.state().get("gates_due"))
-            if scored:                          # the candidates of a finished draft: minutes, sometimes
-                engine.step(self.ws, now=now)
+            scored = self.score(now)
             return board.work(self, now) or self.plan_checks() or scored
         finally:
             self.busy.release()
+
+    def score(self, now) -> bool:
+        """Score the candidates of finished drafts, which can take minutes. Returns whether scoring was tried. When
+        the machinery gave no verdict, the candidates stay unscored and are tried again after a wait that doubles;
+        until then the board's work goes on without them."""
+        due = bool(self.ws.state().get("gates_due"))
+        if due and now < self.score_at:
+            return False
+        try:
+            if due:
+                engine.step(self.ws, now=now)
+        except gate.NoVerdict as e:
+            wait, why = self.score_wait, str(e)
+            self.score_at, self.score_wait = now + wait, min(2 * wait, SCORE_WAIT[1])
+            reason = re.sub(r"\b\d+\b", "#", why)     # the same reason with another count of minutes is not new
+            if reason not in self.score_told:
+                self.score_told.add(reason)
+                self.ws.event("score_infra", why=why[:900], wait=wait)
+        else:
+            self.score_at, self.score_wait, self.score_told = 0, SCORE_WAIT[0], set()
+        return due
 
     # ---- compute -----------------------------------------------------------
     @property
     def compute(self):
         if getattr(self, "_compute", None) is None:
             from . import compute
-            self._compute = compute.Broker(self.ws, clock=lambda: self.clock())
+            self._compute = compute.Broker(self.ws, clock=lambda: self.clock(),
+                                           refuse=lambda by: standing.no_compute(self, by))
         return self._compute
 
     def on_compute(self, node, api, raw) -> tuple:
@@ -2529,17 +2713,39 @@ class Hub:
             return
         messages.append(self.ws, item, "hub", "compute_refused", text, now)
 
-    def offload_eval(self, cmd, artifact) -> dict | None:
+    def ready_to_score(self):
+        """Before a round's candidates are scored in GitHub Actions: NoVerdict when one of the run's evaluators cannot
+        go there, or when the champion does not score there as it did."""
+        from . import actions
+        if (self.team() or {}).get("check_on") == "github":
+            why = actions.unmovable(self.ws) or actions.champion_differs(self)
+            if why:
+                raise gate.NoVerdict(why)
+
+    def offload_eval(self, cmd, artifact, private=False) -> dict | None:
         """Score a candidate on the cluster when [eval] compute asks for it and there are executors: the
-        project's tracked files and the artifact go as the job's files. None: score it here, as always."""
-        from . import compute
+        project's tracked files and the artifact go as the job's files. Else in GitHub Actions when the checks run
+        there (actions.score). None: score it here, as always. A job the machinery lost raises NoVerdict; one its
+        executor timed out is a result, as a candidate can hang. A `private` command, which reads what only the hub
+        may hold, goes nowhere: None, or NoVerdict when the checks run on GitHub and the owner has not let it run
+        here (`private_on_hub`)."""
+        from . import actions, compute
+        if private:
+            if (self.team() or {}).get("check_on") == "github" and self.ws.cfg["eval"].get("private_on_hub") is not True:
+                raise gate.NoVerdict(actions.unmovable(self.ws) or actions.private_refused([("", cmd)]))
+            return None
         e = self.ws.cfg["eval"]
         spec = {"compute": e.get("compute") or "", "vram_gb": float(e.get("vram_gb") or 0), "timeout": int(e["timeout"])}
-        if not board.offloaded(self, spec):
+        where = board.place(self, spec)
+        if where == "github":
+            return actions.score_eval(self, cmd, artifact)
+        if where != "cluster":
             return None
         files = [f for f in git(self.root, "ls-files", "-z").split("\0") if f and not f.startswith(WS + "/")]
         t0 = time.time()
         got = board.run_remote(self, spec, compute.tar_files(self.root, [*files, artifact]), cmd, "eval")
+        if not got.get("timed_out") and board.infra(got):
+            raise gate.NoVerdict(str(got.get("error") or "") or str(got.get("tail") or "").rstrip().rsplit("\n", 1)[-1])
         return {**got, "seconds": round(time.time() - t0, 1)}
 
     def plan_checks(self) -> bool:
@@ -2787,32 +2993,78 @@ def serve_code(ws) -> str:
     return "ham-code"
 
 
+MARK = "refs/ham/run"    # on a mirror that gets the code alone: the sign, in place of ham/state, that a run publishes there
+
+
 def mirror_state(root, mirror, app=False):
-    """What ham/state is on the mirror: `git ls-remote`'s answer, empty when there is none."""
+    """What says on the mirror whose it is, ham/state and the mark, and its ham/main: `git ls-remote`'s answer (read it
+    with `refs_in`), empty when there is none of them."""
     try:
         target, env = githubapp.reach(root, mirror, app)
     except HamError as e:
         return 1, "", str(e)
-    return git_rc(root, "ls-remote", target, STATE, env=env, timeout=NET)
+    return git_rc(root, "ls-remote", target, STATE, MARK, board.MAIN, env=env, timeout=NET)
 
 
-def mirror_free(root, mirror, app=False):
+def refs_in(out) -> dict:
+    """{ref: commit} of what `git ls-remote` printed. It matches the ends of names, so a name is looked up whole."""
+    return {ref: sha for sha, ref in (ln.split(None, 1) for ln in out.splitlines() if ln.strip())}
+
+
+def short(ref) -> str:
+    return ref.removeprefix("refs/heads/")
+
+
+def foreign(root, there) -> list:
+    """Which of ham/state and the mark on a mirror another run published: those this hub's own do not descend from."""
+    return [ref for ref in (STATE, MARK) if there.get(ref) and
+            (not rev(root, ref) or git_rc(root, "merge-base", "--is-ancestor", there[ref], ref)[0])]
+
+
+def mirror_free(root, mirror, app=False, own=False):
     """Refuse to mirror a run where another run already is. Two hubs mirroring to one repository overwrite each
     other there: ham/state and ham/champion are force-pushed, their agents' and drafts' branches pruned, and the
-    second one's ham/main is refused once the two have landed different work. A run's ham/state is the sign."""
+    second one's ham/main is refused once the two have landed different work. A run's ham/state is the sign, or its
+    mark where it publishes the code alone. With `own`, what this very run published there is no reason to refuse."""
     rc, out, err = mirror_state(root, mirror, app)
     if rc:
         raise HamError(f"could not reach {mirror} to check that no other run is mirrored there: {err[-300:]}. Fix "
                        "access to it, or share the run without it: `ham hub init --no-mirror`")
-    if out.strip():
+    there = refs_in(out)
+    found = foreign(root, there) if own else [ref for ref in (STATE, MARK) if there.get(ref)]
+    if found:
         url = git(root, "remote", "get-url", mirror, check=False) or mirror
+        what = " and ".join(f"its {'branch' if ref == STATE else 'mark'} {short(ref)}" for ref in found)
+        gone = " ".join(short(ref) for ref in (*found, board.MAIN) if ref in there)
         raise HamError(
-            f"{url} already has a Hamstercule run: its branch ham/state is there (last published "
-            f"{out.split()[0][:10]}). A second hub mirroring to it would overwrite that run's branches. To work on "
+            f"{url} already has a Hamstercule run: {what} is there (last published "
+            f"{there[found[0]][:10]}). A second hub mirroring to it would overwrite that run's branches. To work on "
             "that run, join it: ask its owner for the join line. If that run is over and this one replaces it, "
-            f"delete its branches first (`git push {mirror} --delete ham/state ham/champion ham/main`, and its "
+            f"delete it there first (`git push {mirror} --delete {gone}`, and its ham/champion, "
             "ham/tasks/, ham/draft/ and ham/try/ branches if nobody needs them), then run this again. Or share "
             "this run without mirroring it there: `ham hub init --no-mirror`.")
+
+
+def same_repository(root, one, other) -> bool:
+    """Do two of a remote's name, `owner/name` and an address stand for one repository? Each is compared as it is
+    written and as git's `insteadOf` settings turn it."""
+    def places(where):
+        url = git(root, "config", "--get", f"remote.{where}.url", check=False) or where
+        if on_github(root, url):
+            url = f"https://github.com/{url}.git"
+        for u in (url, git(root, "ls-remote", "--get-url", url, check=False) or url):
+            hit = re.match(r"(?:[a-z+]+://)?(?:[^@/]+@)?(?:ssh\.|www\.)?github\.com(?::\d+)?[:/]+([^/]+/[^/]+?)(?:\.git)?/*$",
+                           u, re.I)             # more spellings than github_repo reads
+            path = os.path.join(root, u.removeprefix("file://"))
+            path = next((p for p in (path, path.rstrip("/") + ".git") if os.path.exists(p)), None)
+            yield (f"github.com/{hit[1]}".lower() if hit else os.path.realpath(path).removesuffix("/.git") if path else
+                   u.rstrip("/"))
+    return bool(set(places(one)) & set(places(other)))
+
+
+def on_github(root, target) -> bool:
+    """Is it `owner/name`, and not a path that is there?"""
+    return bool(re.fullmatch(r"[\w.-]+/[\w.-]+", target)) and not os.path.exists(os.path.join(root, target))
 
 
 def code_policy(ws) -> dict:
@@ -2844,23 +3096,38 @@ def set_mirror(root, target, create=False, out=print) -> str | None:
     """`ham hub mirror`: publish a run that is already shared to a repository on GitHub too (or stop, with
     `off`). `target` is a git remote of the hub's clone, `owner/name` on GitHub, or a URL; a repository that is not
     there is made, private, with `create`. From then on every push of the hub goes there as well: ham/main, the
-    workspace on ham/state, and each task's work on its own branch under ham/tasks/. Returns the remote's name."""
+    workspace on ham/state, and each task's work on its own branch under ham/tasks/. Two more words are settings, kept
+    in team.json as `mirror_code_only` whatever the mirror is, also through `off`: after `code-only` a mirror gets
+    ham/main and the run's mark, and nothing else; `everything` goes back. Returns the remote's name."""
     hub = Hub(root)
     if hub.team() is None:
         raise HamError("share the run first: `ham hub init`")
+    if target == "code-only":
+        return code_only(hub, out)
+    if target == "everything":
+        return everything(hub, out)
+    team = hub.team()
+    private = bool(team.get("mirror_code_only"))
     if target == "off":
         with hub.ws.lock():
             team = hub.team()
             was = team.pop("mirror", None)
             team.pop("github_app", None)
             hub.save_team(team)
-        out(f"no longer publishing to {was}" if was else "this run had no mirror")
+        out((f"no longer publishing to {was}" if was else "this run had no mirror")
+            + (". The code-only setting stays: a mirror set later gets the landed code alone (`ham hub mirror everything` "
+               "ends that)" if private else ""))
         return None
+    if private and same_repository(root, team.get("remote") or "origin", target):
+        raise HamError(f"{scrub_url(target)} is this run's own remote ({team.get('remote') or 'origin'}): its nodes read the notes and "
+                       "reports there, on ham/state, so it cannot have the code alone, as this run is set to publish. "
+                       "Nothing was changed. Mirror to another repository, or publish everything: `ham hub mirror "
+                       "everything` first")
     mirror = target
     if not git(root, "remote", "get-url", target, check=False):
-        short = bool(re.fullmatch(r"[\w.-]+/[\w.-]+", target)) and not os.path.exists(os.path.join(root, target))
-        repo = target if short else github_repo(target)        # anything else is an address or a path, as git takes it
-        url = f"https://github.com/{target}.git" if short else target
+        named = on_github(root, target)
+        repo = target if named else github_repo(target)        # anything else is an address or a path, as git takes it
+        url = f"https://github.com/{target}.git" if named else target
         if repo and shutil.which("gh") and not githubapp.installed(repo):
             there = subprocess.run(["gh", "repo", "view", repo, "--json", "name"], capture_output=True, text=True,
                                    timeout=60).returncode == 0
@@ -2877,14 +3144,14 @@ def set_mirror(root, target, create=False, out=print) -> str | None:
                 git(root, "config", "credential.https://github.com.helper", "")
                 git(root, "config", "--add", "credential.https://github.com.helper", "!gh auth git-credential")
         mirror = "github"
+        if private and team.get("remote") == mirror:        # the run's own remote, where all of ham/state goes: not to
+            mirror = "github-mirror"                        # be pointed at the mirror
         git(root, "remote", "remove", mirror, check=False)
         git(root, "remote", "add", mirror, url)
     app = githubapp.installed(githubapp.remote_repo(root, mirror))
-    rc, seen, _ = mirror_state(root, mirror, app)
-    if rc or seen.strip() and git_rc(root, "merge-base", "--is-ancestor", seen.split()[0], STATE)[0]:
-        mirror_free(root, mirror, app)  # out of reach, or another run's: said, with what to do
+    mirror_free(root, mirror, app, own=True)        # out of reach, or another run's: said, with what to do
     reached, env = githubapp.reach(root, mirror, app)
-    if not git(root, "ls-remote", "--heads", reached, env=env, timeout=NET):
+    if not private and not git(root, "ls-remote", "--heads", reached, env=env, timeout=NET):
         git(root, "push", "-q", reached, f"{board.MAIN}:{board.MAIN}", env=env, timeout=NET)    # an empty repository:
     up = git(root, "rev-parse", "--abbrev-ref", "HEAD", check=False)     # ham/main first, so it is what GitHub shows
     with hub.ws.lock():
@@ -2901,10 +3168,105 @@ def set_mirror(root, target, create=False, out=print) -> str | None:
     if hub.mirror_error or hub.push_error:
         raise HamError(f"the mirror is set, but the first push to it failed: {hub.mirror_error or hub.push_error}")
     out(f"publishing to {scrub_url(git(root, 'remote', 'get-url', mirror))}"
-        + (f" as the GitHub App {githubapp.load()['slug']}: ham/main and ham/state (work that has not landed stays here)."
-           if app else ": ham/main, ham/state, and each task's work on its own branch under ham/tasks/.")
-        + " A hub that is serving picks this up with its next change.")
+        + (f" as the GitHub App {githubapp.load()['slug']}" if app else "")
+        + (f": the landed code alone, on ham/main, with the run's mark {MARK} (`ham hub mirror everything` ends that)."
+           if private else ": ham/main and ham/state (work that has not landed stays here)." if app else
+           ": ham/main, ham/state, and each task's work on its own branch under ham/tasks/.")
+        + " A hub that is serving picks this up with its next change."
+        + ("" if private else " `ham hub mirror code-only` publishes only the code."))
+    if private:
+        already_public(hub, out)
     return mirror
+
+
+def code_only(hub, out) -> str | None:
+    """`ham hub mirror code-only`: from now on a mirror gets the landed code alone. Kept also with no mirror yet."""
+    root = hub.root
+    with hub.ws.lock():
+        team = hub.team()
+        mirror, remote = team.get("mirror"), team.get("remote") or "origin"
+        served = ("Nothing was changed. A run whose code the hub serves itself (`ham hub init` without `--remote`) is what "
+                  "keeps them private")
+        if mirror and same_repository(root, remote, mirror):
+            raise HamError(f"this run's own remote ({remote}) and its mirror are one repository, and the run's nodes read "
+                           f"the notes and reports there, on ham/state: they cannot be kept off it. {served}")
+        if not mirror and not team.get("serves_code"):
+            raise HamError(f"this run has no mirror, and its own remote ({remote}) carries the notes and reports to its "
+                           f"nodes, on ham/state: this setting would not hide them there. {served}. If that remote is "
+                           'private and you will mirror the run to another repository, put "mirror_code_only": true in '
+                           ".hamstercule/team.json first, then `ham hub mirror <repo>`")
+        team["mirror_code_only"] = True
+        hub.save_team(team)
+    if mirror:
+        hub.push()
+        if hub.mirror_error:            # perhaps this run's serving hub moved the mark at the same moment
+            hub.push()
+        if hub.mirror_error or hub.push_error:
+            raise HamError("the setting is saved, so nothing but code goes to the mirror from now on, but the push to it "
+                           f"failed: {hub.mirror_error or hub.push_error}")
+        out(f"from now on {mirror} gets the landed code alone: ham/main, and the run's mark {MARK}. Notes, reports and the "
+            "board stay on the hub.")
+        already_public(hub, out)
+    else:
+        out("saved: this run has no mirror now, and one set later (`ham hub mirror <repo>`) gets the landed code alone, on "
+            f"ham/main, with the run's mark {MARK}.")
+    out("Still to be seen there: task titles and node names, in the commit messages on ham/main.")
+    if team.get("check_on") == "github":
+        out("Checks run on GitHub, so each change is pushed there to be checked before it passes, also one that then fails "
+            "(`ham hub checks hub` runs them here).")
+    if git(root, "log", "-1", "--format=%H", board.MAIN, "--", WS, check=False):
+        out(f"The project's own history on ham/main has commits with files under {WS}/: this setting cannot hide those.")
+    out("A hub that was started before this version of Hamstercule must be restarted now: until then it goes on publishing "
+        "everything.")
+    return mirror
+
+
+def everything(hub, out) -> str | None:
+    """`ham hub mirror everything`: the end of `code-only`."""
+    with hub.ws.lock():
+        team = hub.team()
+        team.pop("mirror_code_only", None)
+        hub.save_team(team)
+    mirror = team.get("mirror")
+    all_of_it = "everything written since the start of the run, also while it was private"
+    if not mirror:
+        out(f"the code-only setting is off. This run has no mirror now; one set later gets {all_of_it}.")
+        return None
+    hub.push()
+    if hub.mirror_error or hub.push_error:
+        raise HamError(f"the code-only setting is off, but the push to {mirror} failed: {hub.mirror_error or hub.push_error}. "
+                       f"The next one that succeeds publishes {all_of_it}; to stop that: `ham hub mirror code-only`")
+    out(f"publishing everything to {mirror}: {all_of_it}, is now public to whoever can read that repository. "
+        "`ham hub mirror code-only` publishes only the code from then on, and takes nothing back.")
+    return mirror
+
+
+def already_public(hub, out):
+    """After a push of the code alone: make sure the mirror shows the run's mark, then say which of a run's branches
+    are there from before, and how to delete them. Deletes nothing."""
+    team = hub.team()
+    mirror = team["mirror"]
+    target, env = githubapp.reach(hub.root, mirror, team.get("github_app"))
+    there = refs_in(git(hub.root, "ls-remote", target, MARK, "refs/heads/ham/*", env=env, timeout=NET))
+    if MARK not in there:
+        raise HamError(f"the code was pushed, but {mirror} does not list the run's mark {MARK}, by which this hub knows the "
+                       "mirror as its own: every later push there would be refused. The code-only setting is kept; "
+                       "publish to another repository, or stop with `ham hub mirror off`")
+    names = sorted(short(r) for r in there if r.startswith("refs/heads/ham/") and
+                   r not in (board.MAIN, "refs/heads/ham/checks"))
+    if not names:
+        out("Nothing else of the run was public there under ham/.")
+        return
+    families = {}
+    for name in names:
+        families.setdefault(name[:name.find("/", 4) + 1] or name, []).append(name)
+    said = [f"{len(got)} branches under {family}" if len(got) > 3 else ", ".join(got) for family, got in families.items()]
+    out(f"Already public there, and left as it is: {', '.join(said)}. To delete these branches, in {hub.root}:")
+    out(f"  git push {shlex.quote(mirror)} --delete {' '.join(map(shlex.quote, names))}")
+    out("That recalls nothing: clones and forks keep their copies, and GitHub can go on showing a commit to anyone who has "
+        "its hash. Change any password or key that is in them. "
+        "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/"
+        "removing-sensitive-data-from-a-repository")
 
 
 def init(root, remote=None, base="HEAD", mirror=None) -> Hub:

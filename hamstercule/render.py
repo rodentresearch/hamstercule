@@ -6,6 +6,9 @@ import secrets
 import shlex
 from pathlib import Path
 
+from . import messages
+from .messages import label
+
 HERE = Path(__file__).resolve().parent
 HAM = HERE.parent / "bin" / "ham"
 
@@ -27,8 +30,7 @@ def free_direction(dirs) -> str:
 
 
 def clip(text, n=240):
-    text = " ".join(str(text or "").split())
-    return text if len(text) <= n else text[: n - 1] + "…"
+    return label(text or "", n)
 
 
 def sources_text() -> str:
@@ -68,9 +70,12 @@ def fill(text, values):
 
 
 def defuse(text, tag) -> str:
-    """Untrusted text that goes inside `<tag>…</tag>`, with any such tag of its own made harmless, so the text
-    cannot close its fence and go on as if the hub were speaking."""
-    return re.sub(r"<(/?)(" + re.escape(tag) + r")", r"&lt;\1\2", str(text), flags=re.I)
+    """Untrusted text that goes inside `<tag>…</tag>`, with every fence tag of its own made harmless, so the text
+    cannot close its fence, or open another, and go on as if the hub were speaking. A tag that messages.TAGS does
+    not list is refused: text shown elsewhere could forge it."""
+    if tag not in messages.TAGS:
+        raise ValueError(f"{tag!r} is not a fence: add it to messages.TAGS")
+    return messages.defuse(text)
 
 
 def fenced(tag, text, note="", **attrs) -> str:
@@ -146,8 +151,9 @@ def prompt(ws, st, t, errors) -> str:
         "outputs": "\n".join(f"- `{p}`" for p in t.outputs.values()),
         "slot": slot.get("slot", ""), "slot_dir": ws.abs(slot["dir"]) if slot else "",
         "work": ws.abs(slot["work"]) if slot else "",
-        "note": slot.get("note") or "(none)",
-        "direction_id": d.get("id", ""), "direction_title": d.get("title", ""), "direction_claim": d.get("claim", ""),
+        "note": label(slot.get("note")) or "(none)",
+        "direction_id": label(d.get("id")), "direction_title": label(d.get("title")),
+        "direction_claim": label(d.get("claim")),
         "max_provers": ws.cfg["round"]["provers"], "max_entries": ws.cfg["round"]["max_ledger_entries"],
         "protected": ", ".join(ws.cfg["eval"]["protected"]) or "(none listed)",
     }
@@ -158,14 +164,13 @@ def prompt(ws, st, t, errors) -> str:
     values["compute"] = compute_text(ws, full=True)
     rec = (st.get("tasks") or {}).get(t.id) or {}
     mine = Path(values["slot_dir"]) / "lessons.json" if t.role == "prover" else None
-    from . import messages
     values["closing"] = closing(ws, rules(ws, st, t), rec.get("lessons"), mine,
                                 messages.render(ws, t.id, "Where earlier holders of this task left it"))
     body = fill((HERE / "prompts" / f"{t.role}.md").read_text(), values)
     text = fill((HERE / "prompts" / "_frame.md").read_text(), {**values, "body": body})
     if errors:
         text += ("\n\n## This is a retry\n\nA previous attempt at this task left output the harness could not accept:\n\n"
-                 + "\n".join(f"- {e}" for e in errors[:12])
+                 + fenced("sent-back", "\n".join(f"- {e}" for e in errors[:12]))
                  + "\n\nKeep whatever earlier work is sound (files may already exist at the output paths) and fix these.\n")
     return portable(ws, text, keep=True)
 
@@ -286,8 +291,8 @@ def rules_in(text, loose=False, polarity=False) -> list:
 def rule(text, source, quoted=True, checked=False, forbid=False) -> dict:
     """One rule: its words, where they come from, whether they are a copy (quoted) or the hub's own, and whether
     the hub checks it in code when the task is handed in. `forbid` says it is a prohibition whatever its words
-    (it stood under `Must not`)."""
-    return {"text": " ".join(str(text).split()), "source": source, "quoted": quoted, "checked": checked,
+    (it stood under `Must not`). Words and source are labels: they may name a task's scope, a member's words."""
+    return {"text": label(text), "source": label(source), "quoted": quoted, "checked": checked,
             "not": bool(forbid or FORBIDS.search(str(text)))}
 
 
@@ -448,7 +453,7 @@ def other_code(ws) -> str:
            "code outside their own directories, and your worktree does not have those changes. Each one has a "
            "checkout of the whole project as that draft left it:", ""]
     for name, t in sorted(trees.items()):
-        files = ", ".join(f"`{c.split(' ', 1)[1]}` ({word.get(c[0], 'changed')})" for c in t["changed"])
+        files = ", ".join(f"`{label(c.split(' ', 1)[1], code=True)}` ({word.get(c[0], 'changed')})" for c in t["changed"])
         more = f" and {t['more']} more" if t.get("more") else ""
         out.append(f"- {name.replace('-', '/')}: {files}{more}. Its tree: `{ws.p('trees', name)}`")
     out += ["", "A file one of these drafts names is in its tree. It is not missing, and its absence from your "
@@ -482,7 +487,7 @@ def shown(ws, st, source, said=False) -> str:
     mark = " (the champion)" if source == champ.get("source") else ""
     if e:
         line = (f"- {source}{mark}: " + (f"gate score {e['gate_score']}; " if e.get("gate_score") is not None else "")
-                + f"approach \"{e.get('approach') or clip(e['method'], 120)}\"; {e['status']}; "
+                + f"approach \"{label(e.get('approach')) or clip(e['method'], 120)}\"; {e['status']}; "
                 + (f"artifact `{e['artifact']}`, " if e.get("artifact") else "") + f"draft `{e['draft']}`")
         gate_file = ws.abs(e["draft"]).with_name("gate.json")
     elif mark:                                  # the baseline: the champion before any draft was accepted
@@ -493,8 +498,9 @@ def shown(ws, st, source, said=False) -> str:
     out = str((ws.read_json(gate_file, {}) or {}).get("stdout_tail") or "").strip() if said else ""
     if out:
         out = out[-1200:]       # a fence longer than any run of backticks in the output: it cannot close it early
-        fence = "`" * max(3, 1 + max((len(r) for r in re.findall(r"`+", out)), default=0))
-        line += (f"\n\nThe evaluator's output on {source}, exactly as the harness captured it:\n\n{fence}\n{out}\n{fence}")
+        ticks = "`" * max(3, 1 + max((len(r) for r in re.findall(r"`+", out)), default=0))
+        line += "\n\n" + fenced("file", f"The evaluator's output on {source}, exactly as the harness captured it:\n\n"
+                                f"{ticks}\n{out}\n{ticks}")
     return line
 
 
@@ -553,7 +559,7 @@ def tried(ws, slot, cap=10) -> str:
     lines = []
     for e in rec[:cap]:
         worst = next((o for o in e["objections"] if o.get("severity") in ("fatal", "major")), None)
-        lines.append(f"- {key(e)} [{e['approach']}] {e['status']}"
+        lines.append(f"- {key(e)} [{label(e['approach'])}] {e['status']}"
                      + (f", gate {e['gate_score']}" if e.get("gate_score") is not None else "")
                      + (f". Objection ({worst.get('by')}): {clip(worst.get('text'), 180)}" if worst else ""))
     if len(rec) > cap:
@@ -597,7 +603,7 @@ def _verifier(ws, st, t, v):
                           "often a way round the evaluator than a better method: before you accept, find out where "
                           "the gain comes from, and look in particular for the special-casing described below.")
     else:
-        gate_text = (f"The harness ran the frozen evaluator on the candidate and it FAILED: {g.get('error')}. "
+        gate_text = (f"The harness ran the frozen evaluator on the candidate and it FAILED: {label(g.get('error'))}. "
                      "The candidate cannot be accepted; still check the claims, because sound fragments are kept.")
     return {"lens": t.ctx["lens"], "gate": gate_text, "draft": d / "draft.md", "claim": d / "claim.json"}
 
@@ -641,10 +647,10 @@ def _reviewer(ws, st, t, v):
                      "reported to do, the relevant theory and bounds, and the techniques that top results use."),
         "targeted": "Answer one targeted question that current attempts are stuck on.",
     }.get(e["kind"], f"Survey the problem from the '{e['kind']}' angle.")
-    q = e["question"] + (f"\n\nWhy it is being asked: {e['why']}" if e.get("why") else "")
+    q = label(e["question"]) + (f"\n\nWhy it is being asked: {label(e['why'])}" if e.get("why") else "")
     if e.get("direction"):
         d = ws.directions().get(e["direction"], {})
-        q += f"\n\nIt concerns direction {e['direction']}: {d.get('title', '')}: {d.get('claim', '')}"
+        q += f"\n\nIt concerns direction {e['direction']}: {label(d.get('title'))}: {label(d.get('claim'))}"
     return {"lit_id": e["id"], "lit_kind": e["kind"], "scope": scope, "question": q,
             "sources": "" if e["kind"] == "internal" else sources_text() + "\n"}
 
@@ -657,7 +663,7 @@ def _writer(ws, st, t, v):
         prev = (f"\n\nThis is rewrite {n}. The audit of the previous version (`{ws.p('final', f'report.v{n - 1}.md')}`) "
                 f"found errors, listed in `{ws.p('final', f'audit.v{n - 1}.json')}`. Fix every one of them.")
     rows = [f"- {f['id']}: {f['score']}" + ("" if f["fresh"] else " (not evaluated again)")
-            + (f"; approach \"{f['approach']}\"" if f.get("approach") else "") for f in finalists(ws, st)]
+            + (f"; approach \"{label(f['approach'])}\"" if f.get("approach") else "") for f in finalists(ws, st)]
     return {"selected": st.get("selected") or "none", "previous": prev, "stop_reason": st.get("stop_reason", ""),
             "finalists": "\n".join(rows) or "- (no verified result)"}
 
@@ -693,13 +699,13 @@ def record_md(ws) -> str:
            "Pooled by direction. Each attempt gives the method used and the objections it failed on.", ""]
     for did, d in dirs.items():
         mine = [e for e in rec if e["direction"] == did]
-        out += [f"## {did}: {d['title']} [{d['status']}]", "", f"Claim to establish: {d['claim']}", ""]
+        out += [f"## {did}: {label(d['title'])} [{d['status']}]", "", f"Claim to establish: {label(d['claim'])}", ""]
         if d["status"] == "excluded":
             out += [f"Excluded by ledger entry {d.get('excluded_by')}. Do not revisit.", ""]
         if not mine:
             out += ["No attempts yet.", ""]
         for e in mine:
-            out += [f"### {_attempt_line(e)}", "", f"- Approach: {e.get('approach') or '(none recorded)'}; {_began(e)}",
+            out += [f"### {_attempt_line(e)}", "", f"- Approach: {label(e.get('approach')) or '(none recorded)'}; {_began(e)}",
                     f"- Method: {clip(e['method'], 600) or '(none recorded)'}",
                     f"- Outcome: {clip(e['summary'], 600) or '(none recorded)'}", f"- Draft: `{e['draft']}`"]
             if e.get("near"):
@@ -720,7 +726,7 @@ def ledger_md(ws) -> str:
     led = ws.ledger()
     gone = superseded(led)
     live = [e for e in led if e["id"] not in gone]
-    label = lambda e: e.get("claim_type") or ("vouched" if e.get("verified_by") == "human" else "interpretive")
+    known = lambda e: e.get("claim_type") or ("vouched" if e.get("verified_by") == "human" else "interpretive")
     out = ["# Verified ledger", "",
            "Each entry survived verification in isolation (or was vouched for by the human). Entries may be reused "
            "without re-establishing them, within their stated conditions. Dead ends are excluded: do not revisit.", "",
@@ -728,22 +734,23 @@ def ledger_md(ws) -> str:
            "verifier re-ran the evidence and got it), **interpretive** (it rests on a reviewer's judgement: use it "
            "as a lead and say so when you build on it), **vouched** (a person said so).", ""]
     if live:
-        out += ["## Index", ""] + [f"- {e['id']} [{e['kind']}, {label(e)}] {clip(e['statement'], 110)}" for e in live] + [""]
+        out += ["## Index", ""] + [f"- {e['id']} [{e['kind']}, {known(e)}] {clip(e['statement'], 110)}" for e in live] + [""]
     names = {"result": "Results", "fact": "Facts", "dead_end": "Dead ends (excluded)"}
 
     def show(e):
-        lines = [f"### {e['id']}", "", e["statement"], "", f"- Conditions: {e.get('conditions') or '(none stated)'}",
-                 f"- Evidence: {'; '.join(e.get('evidence', [])) or '(none)'}",
-                 f"- How it is known: {label(e)}",
+        lines = [f"### {e['id']}", "", f"- Statement: {label(e['statement'])}",
+                 f"- Conditions: {label(e.get('conditions')) or '(none stated)'}",
+                 f"- Evidence: {label('; '.join(map(str, e.get('evidence', [])))) or '(none)'}",
+                 f"- How it is known: {known(e)}",
                  f"- Origin: {e['origin']}, verified by {e['verified_by']}"]
         v = e.get("verifier")
         if v or e.get("produced_by"):
-            made = ", ".join(sorted({w["owner"] for w in e.get("produced_by", [])})) or "unrecorded"
-            lines.append(f"- Produced by {made}; verified by {v['owner'] if v else 'unrecorded'}"
+            made = ", ".join(sorted({label(w["owner"]) for w in e.get("produced_by", [])})) or "unrecorded"
+            lines.append(f"- Produced by {made}; verified by {label(v['owner']) if v else 'unrecorded'}"
                          + (" (a self-check: nobody independent was available)" if v and v.get("self_check") else ""))
         if "independent" in e:      # how many of its checkers answer to someone other than its producers
             lines.append(f"- Independent checkers it passed: {e['independent']}"
-                         + (f" (model families: {', '.join(e['families'])})" if e.get("families") else "")
+                         + (f" (model families: {label(', '.join(e['families']))})" if e.get("families") else "")
                          + ("" if e["independent"] else ". Everyone who checked it answers to the owner who produced "
                             "it: treat it as a lead until someone else has checked it"))
         if e.get("excludes"):
@@ -761,7 +768,8 @@ def ledger_md(ws) -> str:
         out += ["## Superseded (kept for the record; do not build on these)", ""]
         for e in led:
             if e["id"] in gone:
-                out += [f"### {e['id']} (superseded by {gone[e['id']]})", "", e["statement"], ""]
+                out += [f"### {e['id']} (superseded by {gone[e['id']]})", "",
+                        f"- Statement: {label(e['statement'])}", ""]
     if not led:
         out.append("Empty so far.")
     return portable(ws, "\n".join(out) + "\n")
@@ -800,15 +808,15 @@ def digest(ws, st) -> str:
         for e in mine:
             counts[e["status"]] = counts.get(e["status"], 0) + 1
         tally = ", ".join(f"{n} {s}" for s, n in counts.items()) or "no attempts"
-        out += [f"### {did} [{d['status']}] {d['title']}", "", f"- Claim: {d['claim']}",
-                f"- Source: {d['source']}; attempts: {tally}"]
+        out += [f"### {did} [{d['status']}] {label(d['title'])}", "", f"- Claim: {label(d['claim'])}",
+                f"- Source: {label(d['source'])}; attempts: {tally}"]
         if d["status"] == "excluded":
             out.append(f"- Excluded by ledger entry {d.get('excluded_by')}.")
         if d.get("parked_reason") and d["status"] == "parked":
-            out.append(f"- Parked: {d['parked_reason']}")
+            out.append(f"- Parked: {label(d['parked_reason'])}")
         out += [f"- Board {x[2:]}" for x in built(ws, did, bst=bst)]     # what the task board did for this direction
         for e in mine[-3:]:
-            line = f"- {_attempt_line(e)} [{e.get('approach') or 'no approach recorded'}; {_began(e)}]: {clip(e['summary'] or e['method'], 260)}"
+            line = f"- {_attempt_line(e)} [{label(e.get('approach')) or 'no approach recorded'}; {_began(e)}]: {clip(e['summary'] or e['method'], 260)}"
             worst = [o for o in e["objections"] if o.get("severity") in ("fatal", "major")]
             if worst:
                 line += f" Objection ({worst[0].get('by')}): {clip(worst[0].get('text'), 260)}"
@@ -843,11 +851,14 @@ def digest(ws, st) -> str:
     out += ["", "## Standing instructions in force", "",
             "Each has an id. You add an instruction or retire one by its id; none is ever reworded.", ""]
     for role in ("prover", "verifier"):
-        out += [f"### {role}", "", ws.standing(role), ""]
+        out += [f"### {role}", "", fenced("file", ws.standing(role)), ""]
     out += ["## Where to read more", "", f"- Record of every attempt: `{ws.p('record.md')}`",
             f"- Last round's summary: `{ws.p('rounds', rid(r - 1), 'summary.md')}`" if r > 1 else "- (first round)"]
     from . import library
-    shared = [e for e in library.entries(ws) if e["status"] == "open" and e["kind"] not in ("note", library.LESSON)]
+    from .standing import withheld
+    hid = withheld(ws)
+    shared = [e for e in library.entries(ws) if e["status"] == "open" and e["kind"] not in ("note", library.LESSON)
+              and e["id"] not in hid]
     if shared:
         out += ["", "## Shared in the library", "",
                 "Ideas, open problems, papers and findings that members put in the run's library. Unverified. Each "

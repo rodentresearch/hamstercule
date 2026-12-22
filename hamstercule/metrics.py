@@ -1256,6 +1256,110 @@ def termination_lag_lines(tl) -> list:
     return out
 
 
+RECORD = ("handed_in", "landed", "sent_back", "reverted", "waiting")
+
+
+def person_of(team, people) -> dict:
+    """{agent: the id of its person}: the roster's `person`, or, for an agent that joined before the roster kept one,
+    whoever's login or name it gave (as `ham hub people` counts agents). An agent of nobody known is left out."""
+    logins, names = ({str(p[k]).lower(): pid for pid, p in reversed(list(people.items())) if p.get(k)}
+                     for k in ("login", "name"))
+    out = {}
+    for agent, m in ((team or {}).get("members") or {}).items():
+        pid = m.get("person") or (logins.get(str(m["login"]).lower()) if m.get("login") else
+                                  names.get(str(m.get("owner") or agent).lower()))
+        if pid in people:
+            out[agent] = pid
+    return out
+
+
+def people_record(ws, people) -> dict:
+    """What became of each person's code changes (tasks of kind `do`), all their agents together: {person's id:
+    {handed_in, landed, sent_back, reverted, waiting}}. It informs the owner; nothing is decided by it.
+
+    A send-back is put down to whoever handed in the change it was about, not to who took the task next. A hand-in
+    that came to no commit (done as no change) is not counted. `reverted` counts only what `board.reverted` sees: a
+    commit on ham/main with git's own words "This reverts commit". A revert done as a board task has no such words,
+    so it is not counted. An event of an agent nobody knows is skipped."""
+    out = {pid: dict.fromkeys(RECORD, 0) for pid in people}
+    who, last, commits, code = person_of(ws.team(), people), {}, {}, {}
+
+    def count(agent, what, n=1):
+        if isinstance(agent, str) and agent in who:
+            out[who[agent]][what] += n
+
+    for e in ws.read_jsonl(ws.p("events.jsonl")):
+        if not isinstance(e, dict) or e.get("event") not in ("submitted", "task_completed", "task_sent_back"):
+            continue
+        item, _, part = str(e.get("task")).partition(".")
+        if part not in ("", "do"):
+            continue
+        if item not in code:
+            code[item] = (board.descriptor(ws, item) or {}).get("kind") == "do"
+        if not code[item]:
+            continue
+        if e["event"] == "submitted":
+            last[item] = e.get("node")
+            count(last[item], "handed_in")
+        elif e["event"] == "task_sent_back":
+            count(last.get(item), "sent_back")
+        elif e.get("commit"):
+            count(e.get("by"), "landed")
+            # A change that was on ham/main already is completed with the commit it found there: another's.
+            commits.setdefault(str(e["commit"]), e.get("by"))
+        else:
+            count(last.pop(item, None), "handed_in", -1)
+    gone = tuple(board.reverted(ws))
+    for sha, by in commits.items():
+        if gone and sha.startswith(gone):
+            count(by, "reverted")
+    for item, x in board.load(ws)["items"].items():
+        if board.is_held(x) and (board.descriptor(ws, item) or {}).get("kind") == "do":
+            count(x.get("by"), "waiting")
+    return out
+
+
+def record_text(r) -> str:
+    """One person's record, short."""
+    return (f"{r['handed_in']} in, {r['landed']} landed, {r['sent_back']} back, {r['reverted']} reverted, "
+            f"{r['waiting']} waiting")
+
+
+def newcomers(ev) -> dict:
+    """What holding newcomers' changes for the owner (standing.py) costs, from the events alone and with no names. A
+    task canceled or replaced while its change waited waits no more, though no event says its change was let go."""
+    n, open_, trusted = Counter(e["event"] for e in ev), set(), set()
+    for e in ev:
+        k = e["event"]
+        if k == "change_held":
+            open_.add(e.get("task"))
+        elif k in ("change_unheld", "change_dropped", "task_canceled", "task_superseded", "task_completed"):
+            open_.discard(e.get("task"))
+        elif k == "vouched":
+            trusted.add(e.get("who"))
+        elif k == "unvouched":
+            trusted.discard(e.get("who"))
+    waits = [e["seconds"] / 3600 for e in ev if e["event"] == "change_unheld" and _num(e.get("seconds"))]
+    return {"held": n["change_held"], "released_one_by_one": n["change_released"], "let_through": n["change_unheld"],
+            "dropped": dict(Counter(str(e.get("why")) for e in ev if e["event"] == "change_dropped")),
+            "people_vouched_for": len(trusted), "waiting_now": len(open_),
+            "wait_hours": {"median": round(statistics.median(waits), 2) if waits else None,
+                           "longest": round(max(waits), 2) if waits else None}}
+
+
+def newcomers_lines(x) -> list:
+    """The 'Newcomers' line of `text`; none when nothing was ever held."""
+    if not x or not x["held"]:
+        return []
+    w = x["wait_hours"]
+    return [f"Newcomers: {x['held']} change(s) held for the owner, {x['released_one_by_one']} released one by one, "
+            f"{x['let_through']} let through"
+            + (f" after a median of {w['median']:g} h (longest {w['longest']:g} h)" if w["median"] is not None else "")
+            + f", {sum(x['dropped'].values())} dropped"
+            + (f" ({', '.join(f'{k} {v}' for k, v in sorted(x['dropped'].items()))})" if x["dropped"] else "")
+            + f", {x['waiting_now']} waiting now; {x['people_vouched_for']} people vouched for."]
+
+
 def compute(ws) -> dict:
     ev = [e for e in ws.read_jsonl(ws.p("events.jsonl")) if isinstance(e, dict) and isinstance(e.get("event"), str)]
     n = Counter(e["event"] for e in ev)
@@ -1387,6 +1491,7 @@ def compute(ws) -> dict:
     out["give_backs"] = give_backs(ev, time.time())
     out["termination_lag"] = termination_lag(ev)
     out["weakened_tests"] = weakened_tests(ev)
+    out["newcomers"] = newcomers(ev)
     out["agents"] = mask(out["agents"])     # last: baseline read the unmasked blocks; text and --json see these
     out["not_measured"] = NOT_MEASURED
     return out
@@ -1442,6 +1547,7 @@ def text(m) -> str:
     lines += give_back_lines(m.get("give_backs"))
     lines += termination_lag_lines(m.get("termination_lag"))
     lines += weakened_lines(m.get("weakened_tests"))
+    lines += newcomers_lines(m.get("newcomers"))
     lines.append("Not measured here:")
     lines += [f"  - {x}" for x in m["not_measured"]]
     return "\n".join(lines)

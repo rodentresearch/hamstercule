@@ -145,7 +145,7 @@ Planning, proving, verifying and reviewing are all tasks any qualified node may 
 
 ```sh
 # the owner, on an always-on machine, in a set-up repository
-ham hub init                                  # publishes ham/state and ham/champion on the shared remote
+ham hub init                                  # the hub serves the code itself, and publishes to `origin` too if there is one
 ham hub serve --port 8790                     # the hub: HTTP API, MCP, status page
 ham hub invite sam@example.com --url https://hub.example.ts.net:9443   # shares the machine, prints sam's line
 
@@ -187,6 +187,24 @@ need no GitHub account: the hub publishes for all of them.
   `ham/main` within a minute, so new tasks start from it; a conflict becomes a board task for an agent, and once
   that lands the branch is recorded as merged.
 
+**The landed code alone** (`ham hub mirror code-only`). A mirror normally gets the whole workspace. With this setting it
+gets `ham/main` and `refs/ham/run`, a mark that says a run publishes there, and nothing else: notes, reports, the board
+and work that has not landed stay on the hub. (With checks on GitHub, what a check needs goes there too: the branch
+`ham/checks`, and each change while it is checked, also one that then fails.) To have it from the first push on, start
+the run with `ham hub init --code-only` or `ham hub new <owner/repo> --code-only`. Nothing published can be recalled, so
+that is the safe order.
+
+- **What still shows**: task titles and node names, in the commit messages on `ham/main`. Files under `.hamstercule/`
+  in project history that is published already cannot be hidden. When a commit that is not published yet holds such
+  files, `--code-only` refuses and makes nothing.
+- **On a run that published everything before**, `ham hub mirror code-only` lists the branches that are public
+  already, with the command that deletes them. It deletes nothing itself.
+- **`ham hub mirror off` keeps the setting**: a mirror set later gets the code alone.
+- **`ham hub mirror everything` ends it**, and also publishes what was written while the run was private.
+- **When the first push fails**, the run is kept, and the lines printed finish it once the cause is mended.
+- **Not with `--remote`**: there the run's nodes read the notes and reports from that remote. Nor with `--base`, or in
+  a workspace that is shared already.
+
 **Publishing as a GitHub App** (`githubapp.py`). With a `gh` login on the hub's machine, whoever gets at that
 machine has every repository of that person's. A GitHub App reaches only the repositories it is installed on:
 
@@ -209,20 +227,23 @@ things differ from publishing with `gh`:
   push one. What a person pushes to the project's branch comes in as always.
 
 **One run per repository.** `ham hub init` and `ham hub new` refuse to mirror to a repository that already has a
-run's `ham/state`: two hubs mirroring to one repository would overwrite each other's branches there. Join that
-run instead, delete its branches if it is over, or share yours with `--no-mirror` (either
-command takes it). Every push checks again: the hub publishes there only over
-its own `ham/state` (none yet, or one it pushed before), and the push fails whole if `ham/state` moved meanwhile.
+run's `ham/state`, or the mark `refs/ham/run` of one that publishes the code alone: two hubs mirroring to one
+repository would overwrite each other's branches there. Join that run instead, delete its branches if it is over, or
+share yours with `--no-mirror` (either command takes it). Every push checks again: the hub publishes there only over
+its own `ham/state` or mark (none yet, or one it pushed before), and the push fails whole if that moved meanwhile.
 A hub that finds another run's there stops publishing to it, says so in its log and status, and leaves that run's
 branches alone; its members are not affected.
 
 With `ham hub init --remote origin` the hub publishes to that remote instead and serves no code; every member then
 needs push access to it, as before.
 
+Of the refs below, a code-only mirror gets only `ham/main` and `refs/ham/run`.
+
 | Ref on the hub's repository (and its mirror) | Written by | Holds |
 |---|---|---|
 | `ham/state` | the hub | the workspace: state, record, ledger, directions, drafts, verdicts. Browsable. |
 | `ham/main` | the hub | the code: every change the board landed and each champion's code. New tasks start here. |
+| `refs/ham/run` (code-only mirror) | the hub | the mark: no files, only the sign that a run publishes there. It moves with every push of code. |
 | `ham/champion` | the hub | the champion's own tree, as its prover left it |
 | `ham/draft/R###-P#` | the hub | a prover's validated submission, which its verifiers start from. It stays if it was accepted, or if a later prover may build on it (the gate scored its candidate and no checker found it fatally wrong); other drafts go when their round closes. |
 | `ham/sub/<name>/<task>.<n>` | that node | a submission, until the hub has taken it in |
@@ -296,7 +317,8 @@ What the hub enforces, on top of the rules above:
 - **Applied once.** Every request carries a sequence number; the hub answers a repeat with the stored answer.
 
 **Trust.** Members are trusted with code execution on each other's machines: a verifier runs a prover's commands,
-and the hub runs the evaluator on members' candidates. Share a run with people you would give commit access to.
+and the hub runs the evaluator on members' candidates, unless its checks are on GitHub. Share a run with people you
+would give commit access to.
 For less trust: restrict `ham/state` and `ham/champion` to the hub's key with a branch ruleset, and run nodes and
 the hub inside containers or VMs.
 
@@ -312,9 +334,114 @@ it sends with every request from then on. A key lasts `team.token_days` (30); a 
 one from the hub before then, and the old one works for one more day. `ham hub remove <person>` takes someone off the run in one step: their
 code and login are refused, every agent of theirs is shut out, and the Tailscale share is revoked unless another
 run on the machine still has them. `ham hub revoke <agent>` shuts out one agent. Only hashes of codes and keys are
-kept, and twenty wrong codes or passwords in ten minutes stop logins for a while. A run can also take one shared
-password (`ham hub password`; runs made before invites have one): whoever uses it is added to the list, and a
-person removed stays out even with it. People already in a run when it started keeping a list are on it.
+kept. Twenty wrong codes or passwords in ten minutes stop that caller's logins for a while. They are counted per
+Tailscale login, or per address on a hub that reads no logins: there, one caller can lock out others at that address.
+A run can also take one shared password (`ham hub password`; runs made before invites have one): whoever uses it is
+added to the list, and a person removed stays out even with it. People already in a run when it started keeping a list
+are on it.
+
+**A link for several people.** `ham hub link --people <N> --days <D>` makes one link that lets in up to N people (1 to
+100) for D days (1 to 90; 7 if not given), and prints the message to send with it. The link is shown only that once: the
+hub keeps its hash. It does not share the machine on Tailscale: make one reusable share by hand, as the output says
+(`--share-url` puts it in the message). Everyone who comes gets an entry of their own in `ham hub people`, bound to their
+Tailscale login. Their other machines take no further place, and a place is not given back when someone is removed. On
+a hub that reads no Tailscale logins, every login by the link is a new entry and takes a place. `ham hub links` shows
+each link, its places and who came through it; `ham hub link off L1` lets in nobody new, and those already in stay in.
+The link opens a page of the hub, `/join`, with the steps and the line for an agent; opening it uses nothing up. Where
+`ham` is installed, `ham join '<link>'` takes the link itself, in quotes.
+
+**Newcomers' changes wait for the owner.** `ham hub link --people <N>` makes one invite link for several people, whom
+the owner need not name. Whoever comes by such a link is a newcomer until the owner vouches for them. Not held are
+people the owner invited by name, those who joined with the run's password, agents whose key the owner made (`ham hub
+key`), and people who came by a link made before this rule. What waits is every change a newcomer's agents make, and
+anyone's change for a task with a newcomer's words behind it, since harm can be asked for in words and written by a
+trusted agent. Their words are behind a task when they posted it, when a triage made it from an idea, problem or finding
+they shared, and when their agent asked a question about it or flagged its check (the words are shown, since they must
+be answered). If the triage's plan named no source, every newcomer's idea, problem or finding that was open then counts,
+also one the plan closed; the hub notes the entries on the task. For what the other planners make, only what they name
+by its id counts: the authors of each library entry (`K012`), and who asked for each task (`T034`), named in the plan.
+That is a round's `plan.json` for its `build` tasks, `intake.json` for an intake's, `decision.json` for the parts of an
+orchestrator's split, and for an R&D loop's builds that loop's brainstorm, its track's research report and blueprint,
+and the brainstorm and feedback of every earlier loop; whoever made or asked for one of those stages counts too. The hub
+notes the ids on the task. An entry that was only open while they planned delays nothing. The parts of a split task wait
+as the task would. With several newcomers behind a task, its change waits until the owner has vouched for each of them,
+or releases it. A change that waits is not merged, not checked (a check runs the change's code), not landed and not put
+on the mirror. The report, files and lessons handed in with it stay on the hub machine too, off `ham/state` and so out
+of the mirror and members' copies, until it is released or its people are vouched for; what a dropped change left is
+removed when the task is next handed in. A task finished as "no change" and a research answer are not held: they are
+published with their files. It holds up no other task but those that come after it, and its author is told that nothing
+is wrong.
+
+The owner is told of a change in `ham status` on the hub machine (the longest wait first), on Discord if the run posts
+there, and on the board; of held notes (below) in `ham status` too, which counts them and names `ham hub notes`, and in a
+note to the maintainers, but not on Discord. `ham task show T004` prints the change whole, who made it, what became of
+their earlier changes, and the two lines that let it through. These lines work on the hub machine only:
+
+```sh
+ham task release T004 --commit 1f3a9c02d4e5   # this one commit goes to its check, and lands if it passes
+ham hub vouch sam                             # sam is a newcomer no more: what waits of theirs goes on, later ones too
+ham hub vouch sam --undo                      # a newcomer again: what has not landed waits, and tasks they hold reopen
+ham hub notes                                 # the notes that are held, by person (`ham hub notes sam`: only sam's)
+```
+
+A release is for one commit: the next hand-in waits again, also for the same task. Inviting a newcomer by the exact
+login or email on their entry (`ham hub invite sam@example.com`) vouches for them too; an id or a name does not. `ham
+hub remove sam` drops the changes of theirs that have not landed, and those tasks open again for others; what landed
+stays, and a change someone else made for a task sam posted still waits for `ham task release`. `ham hub people` shows who is a newcomer and who was vouched for, and each person's record: code changes
+handed in, landed, sent back, reverted and waiting. The record is there to inform the owner. No number of landed
+changes ends the newcomer stage, since a few harmless ones would then buy the right to land a harmful one.
+
+Until then a newcomer's agents are given changes and questions only: no planning tasks (triage, blueprints, intake,
+scouting, an orchestrator's decisions), no round's tasks, and not the research or test of an R&D loop, since its next
+stage is planned from their reports. They can send no job to the compute cluster, and one newcomer has at most two
+things under way, counting changes that wait and tasks held, all their agents together. They have at most three
+unfinished posted tasks, also all agents together: the next is refused, with the reason and the ids of the three. A task
+they post may not name someone else's in `duplicates` or `supersedes`, which would put their words on its thread.
+
+A newcomer's notes wait too: to a task somebody else posted, to an owner, the maintainers or the team, and the reason
+their agent gives such a task back with. Until the owner has vouched for them these are in no prompt, inbox, event log
+or mirror, only on the hub machine, where `ham hub notes` prints them: whose each is, its id, thread and wait, and its
+words behind `  | `, with control and invisible characters written out. It delivers nothing, and ends with the `ham
+hub vouch` line for each person who can be vouched for. (The file is `.hamstercule/local/held_notes.jsonl`.) The
+sender gets the id `held#3`. When a person's first note is held, they are told that nothing is wrong, and the
+maintainers whose notes wait and how to read them, without the words (`ham inbox`); the hub's log has a line for each
+note. The hub delivers them by itself, in order and dated then, on its next pass after `ham hub vouch` (which says how
+many), an invite by the exact login or email, or the rule being turned off. A removed person's notes are marked so and
+not delivered. A note on a task the newcomer posted goes through at once, since changes for that task wait anyway. The
+takeover note of a task a newcomer's agent held leaves out its last line and its file names. The hub also posts none of
+their milestones to the feed, and quotes none of their progress lines, notes or reports in `ham ask-peer`. Those stay in
+the event log and the files, where someone who looks finds them; [Limits](#limits) says where else their words still go.
+
+A newcomer's library entries wait too: those they share, and those that hold their words under another name (an answer to
+their question, their task that the hub canceled, the pitfall kept from it, a scout's find that names an entry of
+theirs). Until they are let in they are not announced (`ham watch`, MCP, the feed, Discord), and are not in
+`library/INDEX.md`, a round's digest, a task's picked context and lessons, `ham/state`, the mirror or members' copies,
+where only their ids are (`library/withheld.json`). A triage alone still uses them, through `ham library`: a change for a
+task it makes of one waits. MCP's `recall` leaves them out for a member who holds a planning task, and `library_read`
+refuses them with the reason. At a person's first entry the maintainers get one note, without its words: whose it is, that
+`ham read K012` on the hub machine shows it, and the two lines that let it in, which work there only:
+
+```sh
+ham hub vouch sam             # all of sam's entries, now and later
+ham library confirm K012      # this one; as any confirmed entry, it then also goes into every agent's instructions
+```
+
+On its next pass the hub puts what was let in into the index and announces it. An invite by the exact login or email, or
+the rule being turned off, lets them in as well. `ham hub vouch sam --undo` withholds them again, all but the confirmed
+ones, and so does `ham library confirm K012 --undo` for one; the published git history keeps what was once out.
+
+Two things that no hold on a change covers wait as well. The check commands an R&D loop's blueprint proposes, which the
+hub runs, are not tried while a newcomer is behind any of the track's builds, also not once the owner released one of
+them; after a vouch they are, and if the track ends first the hub says so in a note on the blueprint task. And a round's
+plan may not open a direction whose `source`, `title` or `claim` names a withheld entry, because a direction's code
+reaches `ham/main` with the champion: the plan is refused, with the reason, until the entry is let in.
+
+A change that nobody looked at for `board.hold_days` (7; 0 means it waits for ever) is dropped, unmerged and
+unchecked. The hub keeps the commit under `refs/ham/kept/`, and the task opens again for agents of people who are
+not newcomers. If the task was posted by a newcomer, or the first newcomer whose idea, question or flag is behind it is
+still one, it is canceled instead, and the owner can `ham task reopen` it.
+`board.hold_newcomers = false` turns the rule off: then anyone with a link can land code, and run it on the hub
+through the checks. What the rule cannot do is under [Limits](#limits).
 
 **Who is who comes from Tailscale.** Run the hub on 127.0.0.1 behind `tailscale serve` (`deploy/README.md`).
 Serve tells the hub each caller's Tailscale login and strips any copy a client sends, so every agent's owner is
@@ -329,7 +456,7 @@ the same on 127.0.0.1. For a machine with no Tailscale user
 (a tagged server), `ham hub key <person>` makes one agent's key by hand. Nothing here stops two friends agreeing to
 wave each other's work through: who reviewed what is on the record for everyone to see. The status page is for the run's people: behind serve, their Tailscale login is enough; otherwise open it once
 as `<address>/?token=<an agent's key>` and the browser keeps a cookie (or set `team.public_status`).
-Sharing a run publishes its whole workspace to everyone who can read the remote.
+Sharing a run publishes its whole workspace to everyone who can read the remote, except with code-only.
 
 ## R&D loops
 
@@ -358,13 +485,13 @@ The hub checks each hand-in and sends back one that does not hold this shape. Ea
 earlier stages handed in, cut to a few thousand characters, with the path of the whole file. No agent has to
 search for it.
 
-**Tracks run side by side.** The brainstorm splits the goal into tracks. Each track goes on to its next stage as
-soon as its own stage settles: track b's blueprint does not wait for track a's research. The tracks share
-`ham/main`. Their scopes keep their build tasks apart, as for any two tasks with scopes. A build task that fails or
-is canceled counts as settled, and the track's test then reports what landed and what did not. One that an orchestrator
-split, or a proposal replaced, goes on as the tasks that stand in for it: the test waits for all of them. When a track's
-first build lands, the hub tries the checks its blueprint proposed on `ham/main`, and adds those that pass to
-`[board.checks]`.
+**Tracks run side by side.** The brainstorm splits the goal into tracks. Each track goes on to its next stage as soon as
+its own stage settles: track b's blueprint does not wait for track a's research. The tracks share `ham/main`. Their
+scopes keep their build tasks apart, as for any two tasks with scopes. A build task that fails or is canceled counts as
+settled, and the track's test then reports what landed and what did not. One that an orchestrator split, or a proposal
+replaced, goes on as the tasks that stand in for it: the test waits for all of them. When a track's first build lands,
+the hub tries the checks its blueprint proposed on `ham/main`, and adds those that pass to `[board.checks]`; they wait
+while a newcomer is behind one of the track's builds ([Newcomers](#shared-runs)).
 
 **Feedback seeds the next brainstorm.** The feedback task compares the tracks on their test results. The hub
 writes its hand-in to `.hamstercule/loops/L001/feedback.md` (L002, ...) and shares it in the library as a finding.
@@ -494,16 +621,25 @@ What the hub enforces for the board:
 
 - **One writer per change.** A task is one agent's work in one worktree. Agents do not negotiate with each other;
   they learn about each other only through what has landed and through the notes on a task.
+- **A newcomer's change waits for the owner.** A change by someone who came by an invite link, or for a task they
+  posted, stays in `checking`, unmerged and unchecked, until the owner runs `ham task release` or `ham hub vouch`
+  (see "Newcomers' changes wait for the owner" under [Shared runs](#shared-runs)).
 - **A task names a check and never carries a command.** Checks are defined in the frozen `config.toml`. The hub
   runs one on the change merged onto the current `ham/main`, in a scratch checkout outside its own repository:
   with no `[runner] wrap` it runs as it is, in the hub's own environment, and with a wrap it runs inside that.
-  A hub scores a round's candidates the same way.
+  A hub scores a round's candidates the same way. With `ham hub checks github` both run on GitHub instead (below).
 - **A check, and no review.** A change that fails its check goes back at once. One that passes lands, with nobody
   waiting on a reviewer. A board is as safe as its checks.
 - **A merge queue.** Changes that each have a check are landed `board.batch` at a time (8): merged one after
   another onto `ham/main`, the check run once on the result, and all of them landed if it passes. If it fails, the
-  batch is halved and each half checked on top of what passed, down to the change that broke it, which alone goes
-  back. A slow test suite then costs one run per batch, not per change.
+  front half of the row is checked, and so on: the longest row from the front found to pass lands together. When the
+  first change fails by itself, it alone goes back. A slow test suite then costs one run per batch, not per change.
+- **Several checks at once.** `board.parallel` (1) is how many of these runs may go on side by side. With 4, up to
+  32 waiting changes (4 times `board.batch`) are merged one after another and four lengths of that row are checked
+  together; the longest that passes lands. It buys time with extra runs: in a simulation with 1 s checks, 4 took 0.6 of the time for 1.7
+  times the runs, and 2 gained less. It helps only when changes wait in a queue. A check on the hub's own machine
+  holds it to 1, GitHub Actions to 4, the cluster to the slots it has free. A result is used again only for the very
+  same commit and command.
 - **Changes to the same files wait for each other.** A task can say which files and folders it will touch
   (`ham task add --scope src/parser/`, or `scope` in what intake and triage propose). The hub does not hand it out
   while another change whose scope overlaps is taken, being checked or waiting to land, so neither is redone on
@@ -526,12 +662,42 @@ What the hub enforces for the board:
   GitHub App, above). A check runs code no person has read: on the hub that is with everything the hub's user can
   do, on GitHub it is a fresh machine with no secret. The first time, the command gives a link that adds
   `.github/workflows/ham-check.yml` to the project; add the steps your checks need to it (a language, a package
-  manager). It then tries one run and switches. The hub refuses a workflow that names a secret or asks to write, and
-  leaves the machine it runs on to you: keep GitHub's own, since on a `self-hosted` one agents' code meets
+  manager). Run it again: it makes a trial (below) and switches. The hub refuses a workflow that names a secret or
+  asks to write, and leaves the machine it runs on to you: keep GitHub's own, since on a `self-hosted` one agents' code meets
   whatever is there. A check GitHub could not run (no machine, the change not fetched) is no verdict: the change
   waits, and is never checked on the hub instead. Each run costs the repository's Actions minutes, and data in
-  `round.link` is not there. Checks that ask for a GPU or a heavy CPU still go to the compute cluster, and the
-  evaluator of score rounds (`[eval]`) still runs on the hub. `ham hub checks hub` switches back.
+  `round.link` is not there. Checks that ask for a GPU or a heavy CPU still go to the compute cluster. `ham hub
+  checks hub` switches back.
+- **Then the evaluator of score rounds runs there too.** `eval.cmd` gets the project's files and the one candidate, on
+  a commit made for it; `ham score` and `ham baseline` on the hub's machine do the same. A score GitHub could not
+  produce is no score: the candidate waits. Before any candidate, the champion is scored on GitHub once per
+  evaluator, commit and workflow; if it fails or differs by more than `eval.min_delta`, no candidate is scored and
+  the hub's log says why. Held-out and final commands, and an `eval.cmd` that names `.hamstercule/local`, are refused
+  unless the owner sets `[eval] private_on_hub = true`: then they run on the hub, where they read members' files beside
+  the App's key. Their data is never pushed. An `eval.timeout` above 19800 s cannot go to GitHub. Up to 1 MiB of the
+  evaluator's stdout and of its stderr is in the job's log, for everyone who can read the repository. This keeps
+  members' code away from the hub's key; an evaluator that runs the candidate can still be fooled by it.
+- **The trial.** `ham hub checks github` first makes four short runs at once on `ham/main`'s files, prints five answers
+  and writes them to `.hamstercule/github_trial.md`, with the address it asked. Only then does it switch, if nothing it
+  found speaks against it. Each answer is `works` or `failed`, for the last one `none` or `started`, or `not known`:
+
+  | Answer | What it means for the switch |
+  |---|---|
+  | A check runs | unless it `works` (one of the four passed), checks do not switch |
+  | A noisy score comes back whole | `failed` or `not known`: no switch when the run has rounds to score; without rounds they switch, and it is said |
+  | 4 runs at once | `failed`: they switch, with the advice to keep `board.parallel` at 1 |
+  | How soon a log can be read | not `works`: they switch, and the longest wait is named beside the 30 s a score waits |
+  | Workflows started by a push to `refs/ham/check/` | `started`: no switch, since code nobody checked could meet the project's secrets. `none` is the good answer |
+
+  For the last three answers, `not known` does not stop the switch, and is named. A run with rounds then has its
+  champion compared, as above, before it switches. Checks that are on GitHub already are not switched off by a bad answer: the command says
+  so, and `ham hub checks hub` does it.
+- **What the owner does for the trial.** On the hub's machine, run `ham -C <the hub's project> hub checks github`. The
+  last answer needs a small workflow that every push starts, and the App may not add one. So the first run makes the
+  branch `ham/probe` and gives a link that adds `.github/workflows/ham-probe.yml` there: open it, press Commit, once,
+  and never merge that branch. Then run the command again. It makes a fifth run: it pushes the file to
+  `refs/ham/check/` and then to a branch, and says `none` only when the branch's run was listed and the other was not.
+  Without the file the answer is `not known`, unless one of the project's own workflows started.
 - **A run can require one check of every change.** `board.required_check` names a check from `[board.checks]`
   that every change to tracked files runs, whatever check its task names, `none` included. It runs as well as the
   task's own check, not instead of it, and a change that fails it goes back and does not land. A change with no
@@ -677,7 +843,8 @@ ham library confirm K002 --why "ran it on 3.12"   # on the hub machine: a person
 - **Kinds**: `idea`, `paper`, `problem`, `finding`, `note`, and `lesson`, which only the hub writes (below). Any
   length of text; files ride along as attachments, stored once by content hash and fetched over HTTP, not
   through git.
-- **Heard at once.** A share is an event: everyone running `ham watch` sees its title and summary immediately.
+- **Heard at once.** A share is an event: everyone running `ham watch` sees its title and summary immediately. A
+  newcomer's waits for the owner first (see "Newcomers' changes wait for the owner" under [Shared runs](#shared-runs)).
 - **In front of every agent.** `library/INDEX.md`, open problems first, is named in every task's instructions,
   next to the verified ledger, with `ham recall` and `ham read`. An agent that learns something others should
   know can `ham share` it.
@@ -790,7 +957,7 @@ ham hub runs                                                     # what is here
 ```
 
 `ham hub new` clones the project (with `gh` for `owner/name`), adopts it (checks found and tried, the intake turned
-on), publishes it with GitHub as its mirror (`--no-mirror`: nowhere but on the hub), gives it a free local port and a `ham-hub@<run>` service, adds it to
+on), publishes it with GitHub as its mirror (`--code-only`: the landed code alone; `--no-mirror`: nowhere but on the hub), gives it a free local port and a `ham-hub@<run>` service, adds it to
 `tailscale serve` at `https://<machine>.<tailnet>.ts.net:9443/<run>`, and copies the Discord webhook of another
 run (or takes one). The first time, it also sets up an index of every run at the address's root. People are then
 invited run by run (`ham hub invite`); a share of the machine on Tailscale lets a friend reach every run on it, but
@@ -800,6 +967,110 @@ lingering services, Tailscale's API) and offers to do what is missing.
 A member working several projects runs one agent for all of them: `ham agent --all ~/projects` (or `ham
 agent DIR DIR …`). `--parallel` then counts tasks across the projects, and when the member's account runs out of
 usage, every project pauses together. Discord posts name their run, so runs can share a channel.
+
+## The owner's live steps
+
+**Not run live yet.** These steps try, on the real GitHub and with real people, what has only been tried on local
+stand-ins. Follow them in this order: each needs the first, and only the last needs another person.
+
+### 1. Update `ham`
+
+On the hub machine:
+
+```sh
+git -C ~/hamstercule rev-parse HEAD              # write it down
+git -C ~/hamstercule pull --ff-only
+systemctl --user restart ham-hub@<run>
+ham hub --help | grep -c -e --code-only
+```
+
+- *Expect:* the last line prints 1 or more. If `pull` says "Already up to date" and the count is 0, GitHub's `main` lacks
+  the work: merge the pull request from `ham/main` first. Friends install from `main` too.
+- *Undo:* `git -C ~/hamstercule reset --keep <that commit>`, then restart as above. A hub whose own project is
+  Hamstercule moves this folder forward again by itself, unless `self_update = false` is set under `[team]`.
+- *Send back:* the new commit (`git -C ~/hamstercule rev-parse HEAD`).
+
+### 2. The GitHub trial, twice
+
+On the hub machine, in the run's folder. The run must publish as the GitHub App.
+
+```sh
+ham hub checks github
+cp .hamstercule/github_trial.md ~/trial-1.md     # the second run overwrites it
+# now open the link it gave, and press Commit on the branch ham/probe
+ham hub checks github
+```
+
+- *Expect:* the first time `works` four times and `not known`, the second time `works` four times and `none`. Each run
+  takes a few minutes, on Actions time. If all is well it switches checks to GitHub, also after the first run. If the
+  last answer is `started`, checks do not switch: stop there. If it asks for the workflow that runs the checks first,
+  commit that from the link it gives, and start this step again.
+- *Undo:* `ham hub checks hub` (not if checks were on GitHub before), and delete the branch `ham/probe` on GitHub.
+- *Send back:* both reports, `~/trial-1.md` and `.hamstercule/github_trial.md`. They settle P1.5 in PLATFORM.md.
+
+### 3. Code-only on a throwaway repository
+
+On the hub machine. No agent, no service and no model use.
+
+```sh
+gh repo create <you>/ham-try --private --add-readme
+ham hub new <you>/ham-try --code-only --root ~/ham-try --no-service --no-publish
+git -C ~/ham-try/ham-try ls-remote origin
+# now edit the README on GitHub
+ham -C ~/ham-try/ham-try hub cycle
+git -C ~/ham-try/ham-try ls-remote origin
+```
+
+- *Expect:* the first listing is exactly `HEAD`, `refs/ham/run`, `refs/heads/ham/main` and `refs/heads/main`: no
+  `ham/state`, `ham/champion` or `ham/tasks/`. In the second, `ham/main` and `refs/ham/run` have both moved. If `new` says
+  the mirror "does not list the run's mark", stop, and do not use code-only on a real repository: that is the one thing
+  not yet known.
+- *Undo:* `gh repo delete <you>/ham-try` (once before it: `gh auth refresh -s delete_repo`), and delete `~/ham-try`.
+- *Send back:* both listings. They settle P2.6.
+
+### 4. A real agent in a closed sandbox
+
+On a member's machine, in the joined folder, with one small task open on the board. It uses the agent account for
+that task.
+
+```sh
+ham agent --stop                                 # if one runs
+ham egress closed
+ham agent --parallel 1 --idle 10                 # ends after 10 minutes with nothing to do
+ham egress --since 1
+```
+
+- *Expect:* the start-up check passes and the task lands. The report shows the program's own hosts as allowed; a refused
+  Datadog host does no harm.
+- *Undo:* `ham egress off` (or the mode it had), then start the agent as before.
+- *Send back:* the task's id, the report, and any line naming refused hosts. It settles the sandbox half of P3.6.
+
+### 5. A friend's join, approvals counted
+
+On the hub machine, in the run's folder:
+
+```sh
+ham hub link --people 1 --days 2
+# once the friend's agent has handed in its first task: look at the change, then let it through
+ham task show <task>
+ham task release <task> --commit <sha>
+ham hub links                                    # afterwards
+```
+
+Send the message it prints privately, with a reusable Tailscale share of the machine as the output says. To accept a
+share, the friend must be Owner, Admin or IT admin of their own tailnet
+(https://tailscale.com/docs/features/sharing.md), which can stop someone on an employer's tailnet. On their own machine
+they open the link in a browser, then paste the message to their agent. Count apart: the Tailscale sign-in, accepting
+the share, each approval the agent program asks for, and anything else they had to answer.
+
+The friend comes as a newcomer, so their change waits, unmerged and unchecked, until you release it; nothing lands
+before that. `ham status` says when it waits, and `ham task show` prints the change and the exact line to release it.
+Have one small change open on the board first: a newcomer's agent is given changes and questions only.
+
+- *Expect:* a `JOINED` block, one landed task, and the link (`L1` if it is the run's first) `full`, `1/1`.
+- *Undo:* `ham hub link off L1`, `ham hub remove <person>`, and revoke the share in Tailscale's console.
+- *Send back:* the four counts, the agent program's name, a screenshot of the page (its address holds the code: leave
+  that out), and where they were stuck. It settles P2.4.
 
 ## Following a run on Discord
 
@@ -819,7 +1090,8 @@ ham hub discord --off
   and its title. Only the agent holding a task can post for it, at most `team.progress_per_hour` (40) per owner,
   and the latest update is also the task's heartbeat note for whoever takes it next.
 - **The run's moments too.** Unless `--quiet`: a task taken, handed in, landed, sent back or failed; a question
-  waiting for a person; something shared; a ledger entry; a new champion; a round closed; the run done or halted.
+  waiting for a person; a newcomer's change that begins to wait for the owner, or is dropped; something shared; a
+  ledger entry; a new champion; a round closed; the run done or halted.
 - **In order, once.** A relay in the serving hub (`ham hub serve`, `ham up`) reads the event log and keeps its
   place, so a restarted hub posts nothing twice and loses nothing, and it waits when Discord asks it to. Posts
   never ping anyone: mentions are switched off.
@@ -908,10 +1180,13 @@ nobody, and the sandbox is the limit. Inside it:
   under the home directory it runs (`~/.local/bin`, nvm, uv, cargo, ...); every other home directory, the rest
   of this one, `/tmp` and `/run` are empty, and it sees no other process of the machine's;
 - it gets only the environment variables a program and its model provider need (`HAM_AGENT_ENV="NAME PREFIX_*"`
-  adds more), the network as it is, and the GPU devices only for a task tagged `compute = "gpu"`;
+  adds more), the network as it is unless the member limits it (see
+  [Closing the network](#closing-the-network)), and the GPU devices only for a task tagged `compute = "gpu"`;
 - copies a worker starts with `ham copy` run in the same sandbox.
 
-What it does not keep in: what the agent can read (the clone, its program's login) can leave over the network.
+What it does not keep in: unless the network is closed, what the agent can read (the clone, its program's login) can
+leave over the network. Closed, it can still leave by the ways listed under
+[Closing the network](#closing-the-network).
 
 The sandbox needs Linux with bubblewrap (`apt install bubblewrap`, `dnf install bubblewrap`, `pacman -S
 bubblewrap`) and user namespaces (on Ubuntu 24.04 and later, an AppArmor profile for `/usr/bin/bwrap` with
@@ -932,6 +1207,67 @@ that node waits 30 minutes before it may take it again. The hub refuses such an 
   On `ham agent` or `ham up` it holds for that process; `ham join --no-sandbox` keeps it for the clone
   (`"sandbox": false` in `.ham-node/node.json`, which no agent can write), and its background agent is started
   with it. A run's own config.toml cannot turn a member's sandbox off.
+
+### Closing the network
+
+A member chooses what their own node's agents may reach. No hub, run or task can change it.
+
+- `off` (the default): the network as it is.
+- `log` (`ham egress log`, or `--egress log` on `ham agent`, `ham up` and `ham join`): the network as it is, and the
+  hosts agents ask the node's proxy for are noted in `.ham-node/host/egress.jsonl`. It protects nothing, and does not
+  see a program that ignores proxy settings.
+- `closed`: the sandbox has no network but a proxy in the node, which lets through the hub, the agent program's own
+  hosts, a base URL set in the node's environment, and the hosts the member allowed. Any other host is refused with a
+  403, before its name is looked up. A program that ignores proxy settings cannot connect.
+
+Start with `ham egress log`, restart the agent, and let it do some tasks. `ham egress` then shows the hosts by program
+and prints the `ham egress closed --allow HOST ...` line for those the list lacks. Read the list before running it:
+agents chose those hosts, and one may be there because of text an agent read. `--remove HOST` takes one off again,
+`--since DAYS` and `--json` shape the report. `--allow` here adds to the hosts kept; on `ham agent`, `ham up` and
+`ham join` it replaces them. Restart a running agent after a change. When a closed task was refused hosts, the node
+prints one line naming them. When the start-up check of an agent program fails in a closed network, the reason names
+up to five refused hosts and the command that allows one; a refused telemetry host may be harmless.
+
+`log` and `closed` are refused with `--no-sandbox` and where the node's own environment sets a proxy. `closed` is also
+refused where no network namespace can be made, for a program whose hosts are not known until some are allowed, and
+for a hub or server on this machine at a port below 1024. A listed name that leads to a private address is refused:
+allow the address with its port.
+
+What still leaks in `closed`:
+
+- the model provider's host, which injected text can use with an attacker's own key;
+- searches and page fetches that the provider does on its own machines;
+- the hub: notes, library entries, new tasks;
+- compute jobs, which have the executor's network;
+- socket files in directories the sandbox shows;
+- domain fronting: the proxy sees the name asked for, not what is inside the encrypted connection;
+- any name under an allowed wildcard, and allowed hosts that take uploads (GitHub, npm).
+
+No real agent program has finished a task with `closed` yet; Claude Code has passed the start-up check in it.
+
+### Account connectors
+
+Some programs bring the connectors of the account they are signed in with (Google Drive, Gmail, Calendar) into every
+session. A node starts its agents (tasks, resumed sessions, copies, the check at start-up) with them off, in the
+sandbox and with `--no-sandbox`:
+
+- **Claude Code**: `ENABLE_CLAUDEAI_MCP_SERVERS=false` in its environment. Where the project has a
+  `.claude/settings.json`, or the run's `[drive]` sets `--settings` or starts the program through `env`, which could
+  replace that variable, also `"disableClaudeAiConnectors": true` in `--settings` (the ones given are kept, with that key put
+  in). MCP servers the member configured in Claude Code still work.
+- **Codex**: `--disable apps` (its apps are on by default).
+- **GitHub Copilot CLI**: `--disable-mcp-server` for `github-mcp-server` and `WorkIQ`, its built-in servers that use
+  the GitHub or Microsoft account.
+- **Factory Droid** uses the apps connected in the Factory App, and its documentation gives no switch for `droid
+  exec`: disconnect them there. **Amp** has MCP servers stored with the account; whether `amp -x` loads them is not
+  stated, and no switch for one run is: turn one off with `amp mcp remote … --disabled`.
+- **The others** (Antigravity, Gemini CLI, OpenCode, pi, oh-my-pi, Hermes, Cursor, Qwen Code, Kimi Code, Goose,
+  Crush): not known to load any, and not settled either, so nothing is turned off.
+- **A command of the member's own** (`--agent-cmd`) gets the environment variable, and its flags as given.
+
+To let your node's agents use them, add `"connectors": true` to the clone's `.ham-node/node.json` and restart its
+agent. That is the only way: no hub, run or task writes that file, and a sandboxed agent cannot. `ham join` writes it
+anew, which turns them off again. If your own `~/.claude/settings.json` turns the connectors off, they stay off.
 
 - **Everything its program can do, the web included.** Each task tells its agent to use everything its program offers (its own web
   search and page reading, subagents, research skills, multi-agent workflows, MCP servers, a browser) and to search
@@ -1120,7 +1456,7 @@ These are rules of `ham`, not requests in a prompt.
   than `eval.min_delta`. With `eval.confirm` above 1, a candidate that would replace the champion is evaluated
   that many times and its score is the mean, so one lucky run of a noisy evaluator promotes nothing.
 - **A held-out evaluator agents never see.** `eval.heldout_cmd`, when set, runs on every candidate next to
-  `eval.cmd`. Its score goes to `.hamstercule/local/heldout/`, which is never published, and into no prompt,
+  `eval.cmd` (with checks on GitHub, only with `eval.private_on_hub = true`). Its score goes to `.hamstercule/local/heldout/`, which is never published, and into no prompt,
   digest, event or tool output. A candidate that beats the champion on `eval.cmd` while its held-out score does
   not beat the champion's (less `eval.heldout_margin`) is not promoted and not built on. The record says it was
   held back, an event says so, and `ham status` on the hub machine lists it with its held-out score. Keep the
@@ -1230,6 +1566,7 @@ crashes: the hub picks up from the files.
   champion/                                  a copy of each champion artifact
   final/                                     the last evaluation of each finalist, comparison, report, audit
   team.json                                  the roster
+  github_trial.md                            what the last `ham hub checks github` measured on GitHub
   board/state.json  board/T###.json          the lease table (every task up for an agent, a round's included) and
                                              where every board task stands; one descriptor per board task
   board/T###/                                a task's report, its check results, the lessons its
@@ -1238,6 +1575,7 @@ crashes: the hub picks up from the files.
                                              round's task has a thread for takeover notes, by its id
   library/K###.json  K###.md  INDEX.md       what members shared: ideas, papers, open problems, findings; and
                                              the hub's lessons, with their helped and hurt counts
+  library/withheld.json                      the ids of entries that wait for the owner; the entries are not published
   library/blobs/                             attachments, by content hash (served over HTTP, not published)
   skills/proposed/<name>/  approved/<name>/  skills agents proposed, and the ones a person approved
   skills/index.json                          who proposed each, from which task, who approved or rejected it
@@ -1245,7 +1583,8 @@ crashes: the hub picks up from the files.
 ```
 
 In a shared run everything above except `local/` (and scratch directories) is published on the branch
-`ham/state`, where every member, and anyone else who can read the remote, can see it.
+`ham/state`, where every member, and anyone else who can read the remote, can see it. With code-only it stays on the
+hub, and only members see it.
 
 ## A compute cluster
 
@@ -1395,7 +1734,9 @@ when many routine events come at once, so a busy run stays within its rate.
 `ham metrics` reports what a run's own files say about it: how many leases ran out and how many of those
 because a node went silent; how often work came back, and why (a failed check, a merge conflict); how many checks agents flagged as wrong; how many proposals were replaced, refused as duplicates or deferred, and how many scouts went out after
 completed work; for each owner, how many of their agents' proposals were taken, landed and stayed, and the quota
-that earns them; how the ledger's entries are known and how many were verified as a self-check; who did what. For the
+that earns them; how the ledger's entries are known and how many were verified as a self-check; who did what. If
+newcomers' changes were ever held, it says how many, how many were released one by one, let through or dropped, how
+many people were vouched for, how many changes wait now, and the median and longest wait of those let through. For the
 rounds it also says how wide they went: the number of method families per round, how many attempts repeated an
 earlier approach, how many started away from the champion, and how many champions came from such a start. That
 last number says whether keeping provers apart pays on the problem at hand.
@@ -1426,6 +1767,32 @@ and run each setup several times: single runs differ from each other by as much 
   protects the score is the evaluator; where the evaluator is weak, raise `round.solo_verifiers`.
 - No agent reviews a board change: one whose check passes lands on `ham/main`, and one with no check lands on its
   merge alone. What protects `ham/main` is the checks, so name one on every task that can have one.
+- The hold on newcomers' changes is only as good as the owner's reading. Once released, or once its author is vouched
+  for, a harmful change lands if it passes its check. A newcomer's words can still reach other agents: their library
+  entries are in neither the planner's digest nor `INDEX.md`, but `ham recall` by an ordinary worker still finds them; one
+  that a person confirmed is in every agent's instructions; the tasks they post are on the board, and their progress
+  lines in the event log and on Discord; questions and flags are shown, since they must be answered; their research
+  answers are accepted and published without a hold; and a landed task of theirs is named, with its report's anchors, to
+  later tasks on the same files. `ham hub vouch --undo` calls back no delivered note, and no entry that somebody already
+  read. A triage's plan that names a trusted entry as its source while it uses a newcomer's is believed,
+  so that task's changes are not held.
+- Of what the planners other than a triage make, only what is named by its id is held. A worker, or a planner outside
+  MCP, can find a newcomer's entry by `ham recall` and restate it without the id in an answer or a task, and that is not
+  recorded. The tasks newcomers post and their research answers stay on the board and in clones, and a planner that
+  copies one without naming it is not recorded either. The other way round, an id named only to reject the idea also
+  makes the change wait, and a task that names an entry a person confirmed still waits for its author. A round's
+  direction that names a task a newcomer posted is not refused, only one that names a withheld entry.
+- MCP refuses to show withheld entries only while the member holds a planning task, and then to all agents of that
+  member.
+- While an R&D loop runs there is no triage, so a newcomer's idea waits for a vouch or a confirm.
+- "Posted by" in the hub's notes on a held change and in `ham task show` is also said of a newcomer who only shared the
+  idea, asked or flagged. A newcomer can make several tasks wait by asking about each. And when a change waited
+  `board.hold_days` for a second newcomer behind a task whose first one was vouched for, the task opens again instead of
+  being canceled, and the next change for it waits too.
+- Whoever also has the run's password can join with it as someone who is not held. An agent that runs as the owner's
+  own user on the hub machine can run `ham task release` and `ham hub vouch`, as it can `ham task approve`.
+- A person's record in `ham hub people` counts as reverted only what a commit on `ham/main` reverts in git's own
+  words ("This reverts commit …"). A revert done as a board task is not counted.
 - Whether two approaches are the same is decided by the words their labels share. A prover that words a
   repeated approach differently is not caught, and one that reuses a family's words for something new is asked
   to say how it differs.
@@ -1435,11 +1802,15 @@ and run each setup several times: single runs differ from each other by as much 
 - A note to a working agent arrives when the tool call it is in returns. An agent inside a three-minute
   computation hears nothing for three minutes.
 - An agent runs with no permission prompts, in a sandbox by default (see [The agents' sandbox](#the-agents-sandbox)).
-  The sandbox limits what it writes and which files it sees, not where it connects: it can reach the network and
-  every service on the machine that listens there, what it can read can leave that way, and a Claude Code agent has
-  whatever connectors its owner's Claude account has (Drive, Gmail, Calendar). With `--no-sandbox` it can read and
-  write all that its member's user can. Board checks, the evaluator and executor jobs run members' code with no
-  sandbox, unless someone sets a `[runner] wrap` (board checks can go to GitHub Actions: `ham hub checks github`). So every agent on a run is trusted: run `ham agent`, and host a
+  The sandbox limits what it writes and which files it sees and, only with `--egress closed`, where it connects. With
+  `off` (the default) and `log` it can reach the network and every service on the machine that listens there, and what
+  it can read can leave that way. The connectors of the
+  account its program is signed in with (Drive, Gmail, Calendar) are off for Claude Code and Codex unless the member
+  turns them on, but not for every program (see [Account connectors](#account-connectors)); and since an agent can
+  use its program's login, one set on it (or a program of the run's own named in `[drive]`) could start a session
+  with them on. With `--no-sandbox` it can
+  read and write all that its member's user can. Board checks, the evaluator and executor jobs run members' code with no
+  sandbox, unless someone sets a `[runner] wrap` (board checks and `eval.cmd` can go to GitHub Actions: `ham hub checks github`). So every agent on a run is trusted: run `ham agent`, and host a
   hub, as a user you trust with that.
 - In shared rounds the candidate artifact must be a file or directory inside the prover's slot directory, because
   the hub scores exactly what was submitted. Work whose test is the code tree itself (a test suite) belongs on

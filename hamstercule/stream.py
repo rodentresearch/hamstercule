@@ -1488,9 +1488,11 @@ def main(argv=None) -> int:
     r.add_argument("--root", metavar="DIR", help="the worktree every log ran in (default: each log's own, from "
                                                  "Claude's init event or a task worktree path it names)")
     a = p.parse_args(argv)
-    replay(a.program, a.logs, a.calls, root=a.root)
+    replay(a.program, a.logs, a.calls, out=sys.stdout, root=a.root)
     return 0
 
 
 if __name__ == "__main__":
+    from .messages import Terminal
+    sys.stdout, sys.stderr = Terminal(sys.stdout), Terminal(sys.stderr)
     sys.exit(main())

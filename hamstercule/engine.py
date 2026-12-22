@@ -18,7 +18,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import gate, render
+from . import gate, messages, render
+from .standing import ids_in, named_withheld     # `standing` is a run's standing instructions here
 from .ws import WS, HamError, Workspace
 
 ROUND_PHASES = ["survey", "plan", "literature", "prove", "verify"]
@@ -165,7 +166,7 @@ def check_plan(ws, st, t):
         return errs
     if not isinstance(plan, dict):
         return ["plan.json must be a JSON object"]
-    dirs, have = ws.directions(), known_ids(ws)
+    dirs, have, waits = ws.directions(), known_ids(ws), named_withheld(ws)
     _req(plan, "rationale", str, errs)
     new_ids = set()
     for i, d in enumerate(_list(plan, "directions", errs)):
@@ -176,7 +177,11 @@ def check_plan(ws, st, t):
         did = _req(d, "id", str, errs, w)
         _req(d, "title", str, errs, w)
         _req(d, "claim", str, errs, w)
-        for x in missing(ws, _req(d, "source", str, errs, w), have):
+        for k in ("source", "title", "claim"):      # a direction's code lands with the champion, which nothing holds
+            for x in sorted(ids_in(d.get(k)) & waits):
+                errs.append(f"{w}{k}: {x} is a newcomer's and waits for the run's owner to vouch for them; until then "
+                            "make no direction of it")
+        for x in missing(ws, _req(d, "source", str, errs, w), have | waits):
             errs.append(f"{w}source: {x} is not in this run; name a review, attempt, ledger or library entry it has")
         if did:
             if did in dirs or did in new_ids:
@@ -637,19 +642,20 @@ def reserve(ws, st, tid, label, now) -> tuple:
     if taken:               # refused: whatever this prover had reserved before is still its own
         rec.pop("approach"), rec.pop("approach_t")
         rec.update(was)
-        return False, (f"{taken[0].rsplit('.', 1)[1]} of this round has already taken nearly this approach ({taken[1]!r}). "
-                       "Two provers of one round do not take the same approach: choose another.")
+        return False, (f"{taken[0].rsplit('.', 1)[1]} of this round has already taken nearly this approach "
+                       f"(\"{messages.label(taken[1])}\"). Two provers of one round do not take the same approach: choose another.")
     earlier = [e for e in ws.record() if key(e) not in {slot.get("base"), *(slot.get("also") or [])}]
     twin, fam = nearest(label, earlier), family({"approach": label})
+    named = messages.label(fam)
     if twin:
-        return True, (f"{key(twin)} already tried nearly this: [{twin['approach']}], which ended {twin['status']}"
+        return True, (f"{key(twin)} already tried nearly this: [{messages.label(twin['approach'])}], which ended {twin['status']}"
                       + (f" at gate score {twin['gate_score']}" if twin.get("gate_score") is not None else "")
                       + f".\nIts draft: {twin['draft']}\nChoose another approach. Or keep this one, and say in "
                       "claim.json under `differs` what you change and why that result does not apply to your attempt.")
     same = [key(e) for e in earlier if family(e) == fam]
     return True, ("It is yours: no earlier attempt and no other prover of this round is close to it. "
-                  + (f"Its method family ({fam}) was also used by {', '.join(same[:6])}." if same else
-                     f"Its method family ({fam}) is new to the run."))
+                  + (f"Its method family ({named}) was also used by {', '.join(same[:6])}." if same else
+                     f"Its method family ({named}) is new to the run."))
 
 
 def to_verify(ws, st, r) -> list:
@@ -911,9 +917,14 @@ def surprise(ws, st, score) -> dict | None:
 def run_gates(ws, todo):
     """Score candidates with the frozen evaluator, and with the held-out one when there is one. Called without the
     workspace lock: this can take minutes. The results are written together, under the lock, once all are in. One
-    evaluator that crashes does not lose the others' results: theirs are written, and its error is raised after."""
+    evaluator that crashes does not lose the others' results: theirs are written, and its error is raised after. So is
+    a NoVerdict (the machinery failed, not the candidate), unless there is a real crash to raise, which it would hide.
+    A hub's workspace has `ready`, which raises NoVerdict before anything is scored when no candidate could be finished."""
     if not todo:
         return
+    ready = getattr(ws, "ready", None)
+    if ready:
+        ready()
     champ = ws.state().get("champion") or {}
     incumbent, held = champ.get("score"), ws.cfg["eval"]["heldout_cmd"]
     if held and champ.get("source") and not heldout_file(ws, champ["source"]).exists():
@@ -938,9 +949,9 @@ def run_gates(ws, todo):
             ws.event("scored", source=job["source"], ok=bool(res.get("ok")), score=res.get("score"),
                      seconds=res.get("seconds"), **({"final": True} if job.get("final") else {}),
                      **({} if res.get("ok") else {"error": str(res.get("error", ""))[:300]}))
-    crashed = next((x for x in results if isinstance(x, Exception)), None)
-    if crashed:
-        raise crashed
+    raised = [x for x in results if isinstance(x, Exception)]
+    if raised:
+        raise next((x for x in raised if not isinstance(x, gate.NoVerdict)), raised[0])
 
 
 def exit_verify(ws, st):

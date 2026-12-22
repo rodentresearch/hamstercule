@@ -31,6 +31,7 @@ from pathlib import Path
 
 from . import codemap, library, skills
 from .gitio import git, git_rc
+from .messages import label
 from .ws import Workspace
 
 BEGIN = "<!-- hamstercule: begin. Written by the harness for this task and taken out of what you hand in. -->"
@@ -121,13 +122,13 @@ def _trusted(ws) -> str:
          "project's own notes. It is rewritten for each task, and not part of what you hand in.", "")
 
     if led:
-        label = lambda e: e.get("claim_type") or ("vouched" if e.get("verified_by") == "human" else "interpretive")
+        known = lambda e: e.get("claim_type") or ("vouched" if e.get("verified_by") == "human" else "interpretive")
         head("## Verified results (the ledger)", "",
              "Each passed the run's verification. How it is known: checked (the evaluator), reproduced (a "
              "verifier re-ran it), interpretive (a reviewer's judgement: a lead), vouched (a person said so). "
              "Dead ends are excluded: do not revisit them.", "")
-        add([" ".join(f"- {e['id']} [{e.get('kind')}, {label(e)}] {e.get('statement', '')}".split())
-             + (f" (conditions: {' '.join(str(e['conditions']).split())})" if e.get("conditions") else "")
+        add([f"- {e['id']} [{e.get('kind')}, {known(e)}] {label(e.get('statement'))}"
+             + (f" (conditions: {label(e['conditions'])})" if e.get("conditions") else "")
              for e in led], "`ham recall <words> --where ledger`")
         head("")
     if lib:
@@ -145,7 +146,7 @@ def _trusted(ws) -> str:
     if ok:
         head("## Skills a person approved for this run", "",
              "Read a skill's SKILL.md when its description fits your task, and follow it.", "")
-        add([f"- {name}: {' '.join(desc.split())} (`{ws.rel(d / 'SKILL.md')}`)" for name, desc, d in ok],
+        add([f"- {name}: {label(desc)} (`{ws.rel(d / 'SKILL.md')}`)" for name, desc, d in ok],
             "`ham skills list`")
         head("")
     return "\n".join(out).rstrip("\n")

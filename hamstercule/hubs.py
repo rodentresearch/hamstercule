@@ -264,7 +264,8 @@ def clone(repo, dest, branch=None):
     elif githubapp.short(repo) and shutil.which("gh"):
         cmd = ["gh", "repo", "clone", repo, str(dest), "--", "-q", *(["--branch", branch] if branch else [])]
     else:                               # `--`: a "repository" that starts with a dash is not an option to git
-        cmd = ["git", "clone", "-q", *(["--branch", branch] if branch else []), "--", repo, str(dest)]
+        # --no-local: a local path is sent as a pack, so a push or repack there meanwhile cannot break the clone
+        cmd = ["git", "clone", "-q", "--no-local", *(["--branch", branch] if branch else []), "--", repo, str(dest)]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, env=env)
     if p.returncode:
         raise HamError(f"could not clone {repo}: {(p.stderr or p.stdout).strip()[-300:]}")
@@ -306,10 +307,55 @@ def ensure_index(root=ROOT, https=SERVE_PORT, service=True, publish=True) -> lis
     return problems
 
 
+def code_only(root, base, mirror, out) -> tuple:
+    """`--code-only`: share a run whose mirror gets the landed code alone from the first push on, as nothing published
+    can be recalled. It is made with no mirror, set to code-only, and only then given one. Returns (the hub, why the
+    mirror could not be set, with the lines that finish it, or ''). A HamError means that nothing was made."""
+    from . import board, hub as hubmod
+    team = hubmod.Workspace(root).team()
+    if team is not None:                # a plain `ham hub mirror origin` here would publish everything
+        lines = ["ham hub mirror code-only"]
+        if mirror and not team.get("mirror"):
+            lines.append(f"ham hub mirror {shlex.quote(mirror)}")
+        raise HamError("this workspace already has a team, so nothing was made. To have its mirror get the landed code "
+                       f"alone, run in {root}{', in this order' if len(lines) > 1 else ''}:\n  " + "\n  ".join(lines))
+    if mirror:
+        hubmod.mirror_free(root, mirror, githubapp.installed(githubapp.remote_repo(root, mirror)))
+        # What ham/main will start from: itself if it is there, else the champion's branch if that is, else `base`
+        kept = next((ref for ref in (board.MAIN, hubmod.CHAMPION) if hubmod.rev(root, ref)), None)
+        for ref in (base, kept):
+            # --full-history: without it git leaves out a merged side branch that added the folder and removed it again
+            sha = ref and hubmod.rev(root, ref) and hubmod.git(
+                root, "log", "-1", "--full-history", "--format=%h", ref, "--not", f"--remotes={mirror}", "--", WS)
+            if sha:
+                raise HamError(
+                    f"commit {sha}, in the history of {hubmod.short(ref)}, is not on {mirror} yet and has files under "
+                    f"{WS}/: they would be published in the history of ham/main. Nothing was made. If it was pushed there "
+                    f"already, `git fetch {shlex.quote(mirror)}` and run this again; else take the folder out of the "
+                    "commits that are not published, or share the run with no mirror: --no-mirror")
+    hubmod.init(root, None, base, None)
+
+    def say(line):
+        if not line.startswith("A hub that was started before this version"):       # this run has had none
+            out(line)
+    try:
+        hubmod.set_mirror(root, "code-only", out=say)
+        if mirror:
+            hubmod.set_mirror(root, mirror, out=say)
+    except HamError as e:
+        h = hubmod.Hub(root)
+        lines = [] if h.team().get("mirror_code_only") else ["ham hub mirror code-only"]
+        if mirror:
+            lines.append(f"ham hub mirror {shlex.quote(mirror)}")
+        return h, f"{e}\nThe run is kept. Once the cause is mended, finish it in {root}:\n  " + "\n  ".join(lines)
+    return hubmod.Hub(root), ""
+
+
 def new(repo, name=None, root=ROOT, branch=None, discord=None, service=True, publish=True, https=SERVE_PORT,
-        out=print, mirror=True) -> dict:
+        out=print, mirror=True, private=False) -> dict:
     """One more project on this machine, working from the end of this call: its hub set up, served, joinable. With
-    `mirror` False the run is published nowhere but the hub: nothing is pushed to the repository it came from."""
+    `mirror` False the run is published nowhere but the hub: nothing is pushed to the repository it came from.
+    With `private` that repository gets the landed code alone, from the first push on (`code_only`)."""
     from . import adopt as adoptmod, discord as discordmod, hub as hubmod
     root = Path(root).expanduser()
     root.mkdir(parents=True, exist_ok=True)
@@ -346,7 +392,10 @@ def new(repo, name=None, root=ROOT, branch=None, discord=None, service=True, pub
         if mirror:                      # before anything is set up: a refused run leaves nothing behind
             hubmod.mirror_free(dest, mirror, githubapp.installed(githubapp.remote_repo(dest, mirror)))
         adoptmod.adopt(dest, name=name, out=lambda line: out(f"  {line}"))
-        h = hubmod.init(dest, None, "HEAD", mirror)
+        if private:                     # what fails once the run is made comes back as `late`, and the folder stays: the
+            h, late = code_only(dest, "HEAD", mirror, out)      # mirror may have a mark that only this run's history owns
+        else:
+            h, late = hubmod.init(dest, None, "HEAD", mirror), ""
     except HamError:
         shutil.rmtree(dest, ignore_errors=True)     # made by this call a moment ago
         raise
@@ -364,7 +413,7 @@ def new(repo, name=None, root=ROOT, branch=None, discord=None, service=True, pub
         h.save_team(team)
     if hook:
         discordmod.configure(h.ws, url=hook)
-    problems = ensure_index(root, https, service, publish)
+    problems = ensure_index(root, https, service, publish) + ([late] if late else [])
     if service:
         err = install_service("ham-hub@.service", name, _where(root, f"{name}.env", dest))
         if err:

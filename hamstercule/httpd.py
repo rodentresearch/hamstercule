@@ -22,7 +22,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import board, compute, engine, library, mcp, render, selfupdate
+from . import board, compute, engine, invites, library, mcp, messages, render, selfupdate
 from . import peers
 from .hub import CODE, log_line
 from .ws import HamError
@@ -44,6 +44,7 @@ exec "${{HAM_HOME:-$HOME/hamstercule}}/bin/ham" join {quoted} "$@"
 # The address /join.sh puts in the script it serves, in a shell line: nothing in it a shell would read as code.
 SAFE_BASE = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_.~-]+)*/?")
 JOIN_PATH = re.compile(r"(/[A-Za-z0-9_.~-]+)*/join\.sh")      # at the root, or under the path a proxy serves it at
+INVITE_PATH = re.compile(r"(/[A-Za-z0-9_.~-]+)*/join/?")      # the page an invite link opens (invites.page)
 # Theme variables, toggle button and small script shared by the hub's status page and the multi-run index page.
 # The script is allowed by its exact SHA-256 hash in Content-Security-Policy rather than 'unsafe-inline'.
 _DARK_VARS = (
@@ -130,7 +131,8 @@ THEME_TOGGLE = '<button type=button id=theme-toggle class=theme-toggle aria-pres
 SECURITY_HEADERS = (("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"),
                     ("Referrer-Policy", "no-referrer"),
                     ("Content-Security-Policy", f"default-src 'none'; style-src 'unsafe-inline'; "
-                                                f"script-src 'sha256-{THEME_SCRIPT_HASH}'; "
+                                                f"script-src 'sha256-{THEME_SCRIPT_HASH}' "
+                                                f"'sha256-{invites.PAGE_JS_HASH}'; "
                                                 "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"))
 
 MAX_BODY = 1_000_000
@@ -306,7 +308,7 @@ ONLINE_MINUTES = 10         # a member heard from this recently shows as online
 
 
 def esc(x) -> str:
-    return html.escape(str(x if x is not None else ""))
+    return html.escape(messages.terminal(x if x is not None else ""))
 
 
 def ago(m, what="") -> str:
@@ -860,6 +862,8 @@ def make_handler(hub):
             try:
                 if api is None and JOIN_PATH.fullmatch(url.path):  # no secret in it: the password is the joiner's
                     return self.join_sh()
+                if api is None and INVITE_PATH.fullmatch(url.path):     # nor here: a link's code stays in the browser
+                    return self.invite_page()
                 if api is None:
                     return self.page(url)
                 if api.startswith("/mcp"):
@@ -973,13 +977,29 @@ def make_handler(hub):
             self.send_header("Content-Length", "0")
             self.end_headers()
 
+        def own_address(self) -> str:
+            """The hub's address to print for a joiner: the run's remembered one, else the Host this request came to.
+            Empty when it is not plainly an address."""
+            base = ((hub.team() or {}).get("url") or f"http://{self.headers.get('Host', '')}").rstrip("/")
+            return base if SAFE_BASE.fullmatch(base) else ""
+
+        def invite_page(self):
+            """The page an invite link opens: how to join. It reads no link and changes nothing."""
+            if self.from_internet():
+                return self.reply(403, "not on the public internet", "text/plain; charset=utf-8")
+            base = self.own_address()
+            if not base:
+                return self.reply(400, "this hub does not know its own address: its owner sets it with "
+                                       "`ham hub link --people N --url ADDRESS`\n", "text/plain; charset=utf-8")
+            return self.reply(200, invites.page(base, self.caller_login()), "text/html; charset=utf-8")
+
         def join_sh(self):
             """The script behind the one line a person pastes to join. The hub's address goes into a shell line,
             so it must be one: the run's remembered address, else the Host this request came to, checked."""
             if self.from_internet():
                 return self.reply(403, "not on the public internet", "text/plain; charset=utf-8")
-            base = ((hub.team() or {}).get("url") or f"http://{self.headers.get('Host', '')}").rstrip("/")
-            if not SAFE_BASE.fullmatch(base):
+            base = self.own_address()
+            if not base:
                 return self.reply(400, "echo 'this hub does not know its own address: its owner sets it with "
                                        "`ham hub password --url ADDRESS` or `ham hub invite --url ADDRESS`' >&2; "
                                        "exit 1\n", "text/x-shellscript; charset=utf-8")
@@ -1016,9 +1036,9 @@ def make_handler(hub):
                     if not isinstance(body, dict):
                         return self.reply(400, {"error": "a login is a JSON object"})
                     try:
-                        got = hub.enroll(body.get("password"), body.get("name"), body.get("owner"), body.get("roles"),
-                                         login=self.caller_login(), invite=body.get("invite"),
-                                         caller=self.client_address[0])
+                        got = invites.login(hub, body.get("password"), body.get("name"), body.get("owner"),
+                                            body.get("roles"), login=self.caller_login(), invite=body.get("invite"),
+                                            caller=self.client_address[0])
                     except HamError as e:
                         return self.reply(403, {"error": str(e)})
                     return self.reply(200, got)
@@ -1202,7 +1222,7 @@ def serve(hub, host="127.0.0.1", port=8790, every=None, out=None, trust_headers=
                 for e in items:
                     line = log_line(e)
                     if line:
-                        out(line)
+                        out(" ".join(line.split()))
                 seen = seen_now
         threading.Thread(target=journal, daemon=True).start()
         if follow is not None and follow.offer:

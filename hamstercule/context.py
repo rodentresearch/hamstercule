@@ -218,9 +218,9 @@ def section(picked) -> str:
 
 
 def _note_line(m, where):
-    from .messages import FENCE, said
+    from .messages import FENCE, label, said
     who = {"human": "a person", "hub": "the hub"}.get(m.get("from"), f"{m.get('from')}")
-    return (f"- {said(m.get('id'))} ({said(m.get('kind'))} on {where} from {said(who)}): "
+    return (f"- {label(m.get('id'))} ({label(m.get('kind'))} on {where} from {label(who)}): "
             f"<{FENCE}>{said(clip(m.get('text')))}</{FENCE}>")
 
 
@@ -271,18 +271,18 @@ def from_library(ws, item_id, before=None) -> list:
     """Library entries and lessons, with their citation weight; a lesson's usage is its source's prior scaled by
     its tally (helped / hurt). A finding no person confirmed, written while another task was held, is unverified.
     `before` (replay): the entries shared before then, with the status and citation weight they had then; a
-    lesson's tally and an entry's trust are today's."""
-    from . import library
+    lesson's tally and an entry's trust are today's. Those that wait for the owner are left out (standing.withheld)."""
+    from . import library, standing
     every = library.entries(ws)
     if before is None:
         w = library.weights(ws, every)
     else:
         every = [_as_of(e, every, before) for e in every if float(e.get("t") or 0) < before]
         w = weights_at(ws, every, before)
-    out = []
+    out, theirs = [], standing.withheld(ws)
     for e in every:
         lesson = e.get("kind") == library.LESSON
-        if lesson and e.get("status") != "open":
+        if e["id"] in theirs or lesson and e.get("status") != "open":
             continue
         text = f"{e.get('title', '')}. {e.get('summary', '')}"
         if lesson:
@@ -343,18 +343,17 @@ def weights_at(ws, every, at) -> dict:
 
 def from_seed(seed, st) -> list:
     """Earlier tasks' anchors (DID / WHERE / VERIFY), else their Worth knowing note, as the seed found them."""
-    from .messages import FENCE, said
+    from .messages import FENCE, label, said
     out = []
     for n in (seed or {}).get("notes") or []:
         words = " | ".join(n.get("anchors") or []) or (f"Worth knowing: {n['note']}" if n.get("note") else "")
         if not words:
             continue
-        files = ", ".join(f"`{p}`" for p in n.get("files") or [])
-        title = clip(n.get("title") or "", 60)
+        files = ", ".join(f"`{label(p, code=True)}`" for p in n.get("files") or [])
         done = ((st or {}).get("items") or {}).get(n["task"], {}).get("done")
         out.append(candidate("anchor", n["task"], f"{n.get('title', '')} {' '.join(n.get('files') or [])} {words}",
                              done, "agent", names=list(n.get("files") or []) + names_in(words),
-                             line=f"- {n['task']} (earlier task: {said(title)}; changed {files}): "
+                             line=f"- {n['task']} (earlier task: {label(n.get('title'), 60)}; changed {files}): "
                                   f"<{FENCE}>{said(clip(words))}</{FENCE}>"))
     return out
 

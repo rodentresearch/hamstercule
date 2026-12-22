@@ -24,9 +24,10 @@ class BadInput(unittest.TestCase):
         self.addCleanup(self.t.close)
         self.token = self.t.tokens["alice"]
 
-    def call(self, method, path, body=None, token=True, raw=None):
+    def call(self, method, path, body=None, token=True, raw=None, extra=None):
         c = http.client.HTTPConnection("127.0.0.1", self.t.server.server_address[1], timeout=10)
         headers = {"Authorization": f"Bearer {self.token}"} if token else {}
+        headers.update(extra or {})
         data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
         c.request(method, path, body=data, headers=headers)
         r = c.getresponse()
@@ -86,6 +87,41 @@ class BadInput(unittest.TestCase):
             self.assertIn(":root[data-theme=dark]", html_page)
             self.assertIn("prefers-color-scheme:dark", html_page)
             self.assertIn(f"<script>{scripts[0]}</script>", html_page)
+
+    def test_the_page_an_invite_link_opens(self):
+        import base64
+        import hashlib
+        import re
+        from unittest import mock
+        from hamstercule import peers
+        kept = lambda: {p: p.read_bytes() for p in self.t.ws.p("local").rglob("*") if p.is_file()}
+        before = kept()
+        for path in ["/join", "/run/join"] * 25:
+            status, headers, body = self.call("GET", path, token=False)
+            self.assertEqual(status, 200, path)
+        self.assertEqual(kept(), before)
+        page, csp = body.decode(), headers["Content-Security-Policy"]
+        scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
+        self.assertEqual(len(scripts), 2)
+        for script in scripts:
+            digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode("ascii")
+            self.assertRegex(csp, rf"script-src [^;]*'sha256-{re.escape(digest)}'")
+        self.assertIn("form-action 'none'", csp)
+        plain = re.sub(r"<[^>]+>", "", re.sub(r"<(script|style)>.*?</\1>", "", page, flags=re.S))
+        self.assertRegex(plain, r"install\.sh \| HAM_INVITE=CODE sh -s -- join http://127\.0\.0\.1:\d+ --background\n")
+        self.assertIn("put it in place of CODE", plain)
+        self.assertNotIn("signed in as", plain)
+        for path in ("/join", "/run/join"):
+            self.assertEqual(self.call("GET", path, token=False, extra={"Tailscale-Funnel-Request": "?1"})[0], 403)
+        status, _, body = self.call("GET", "/join", token=False, extra={"Host": "x<script>alert(1)</script>"})
+        self.assertEqual(status, 400)
+        self.assertNotIn(b"<script", body)
+        self.assertEqual(self.call("GET", "/v1/library/join", token=False)[0], 401)
+        self.t.hub.trust_identity = True
+        with mock.patch.object(peers, "from_tailscale", return_value=True):
+            _, _, body = self.call("GET", "/join", token=False, extra={"Tailscale-User-Login": "<img src=x>@x.com"})
+        self.assertIn(b"signed in as <b>&lt;img src=x&gt;@x.com</b>", body)
+        self.assertNotIn(b"<img", body)
 
 
 class Evaluator(unittest.TestCase):

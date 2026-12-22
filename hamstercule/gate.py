@@ -14,11 +14,16 @@ import threading
 import time
 from pathlib import Path, PurePosixPath
 
-from .ws import WS
+from .ws import WS, HamError
 
 NUM = re.compile(r"[-+]?(?:\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?)")
 SAFE = re.compile(r"[A-Za-z0-9._/+-]+")
 KEEP = 1 << 20          # bytes of the evaluator's stdout (and of its stderr) kept: the score is at the end
+
+
+class NoVerdict(HamError):
+    """The evaluator did not get to run, or its output was lost. It says nothing about the candidate, so nothing is
+    written about it: it stays unscored, and is scored later."""
 
 
 def parse_score(stdout: str, cfg: dict):
@@ -117,7 +122,10 @@ def run_eval(ws, artifact, cmd=None) -> dict:
 
     The artifact's path replaces {artifact} in the command and is in the evaluator's environment as HAM_ARTIFACT;
     `artifact_path` decides which paths are allowed. With a [runner] wrap configured the evaluator runs inside it,
-    as the board's checks do; without one it runs as it is."""
+    as the board's checks do; without one it runs as it is. A NoVerdict from `ws.offload` goes to the caller: a
+    candidate sent elsewhere is never run here instead. `ws.offload` is asked too before a command that reads private
+    data runs here (`private=True`). A workspace without one, opened on the hub's machine by `ham score` or `ham
+    baseline`, uses the hub's when the checks are on GitHub."""
     cfg, mode = ws.cfg["eval"], ws.cfg["problem"]["mode"]
     template = cmd or cfg["cmd"]
     if not template:
@@ -130,12 +138,28 @@ def run_eval(ws, artifact, cmd=None) -> dict:
     res = {"cmd": cmd, "artifact": shown, "ok": False, "score": None}
     if "{artifact}" in template and not path.exists():
         return {**res, "error": "artifact path does not exist"}
-    away = getattr(ws, "offload", None)
-    if away and (template == cfg["cmd"] or template not in (cfg["heldout_cmd"], cfg["final_cmd"])):
-        got = away(cmd, shown)          # [eval] compute: on the hub's cluster (held-out data stays here)
+    from . import actions
+    on_github = (ws.team() or {}).get("check_on") == "github"
+    if hasattr(ws, "offload"):
+        away = ws.offload
+    elif on_github and ws.p("local").is_dir():      # the hub never publishes local/: a member's copy has none
+        from .hub import Hub
+        away = Hub(ws.root).offload_eval
+    else:
+        away = None
+    if away:
+        private = template != cfg["cmd"] and template in (cfg["heldout_cmd"], cfg["final_cmd"]) \
+            or on_github and actions.names_local(template)
+        # the hub's cluster, or GitHub Actions; a private command only asks whether it may run here
+        got = away(cmd, shown, private=True) if private else away(cmd, shown)
         if got is not None:
             res.update(seconds=got.get("seconds"), returncode=got.get("exit"), stdout_tail=got["tail"][-1500:],
-                       stderr_tail="", executor=got.get("executor"))
+                       stderr_tail=got.get("stderr", "")[-1500:], executor=got.get("executor"))
+            if got.get("timed_out"):        # by the executor: a candidate can hang
+                return {**res, "error": f"evaluator timed out after {got['timed_out']}s on "
+                                        f"{got.get('executor') or 'the cluster'}"}
+            if got.get("killed"):
+                return {**res, "error": f"the evaluator's shell was killed on {got.get('executor')}"}
             if got.get("exit") != 0:
                 return {**res, "error": f"evaluator exited {got.get('exit')} on {got.get('executor') or 'the cluster'} "
                                         f"(candidate invalid or evaluator failed)"}

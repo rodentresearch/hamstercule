@@ -17,16 +17,19 @@ import time
 import urllib.error
 import urllib.request
 
+from .messages import terminal
 from .ws import HamError
 
 WEBHOOK = re.compile(r"https://(?:(?:canary|ptb)\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+")
 PROGRESS_MAX = 1200
+EVENT_MAX = 2000            # a watched event's description, and the summary of routine ones
 # What a team following the run hears besides the agents' own progress: the event, its colour.
 WATCHED = {"leased": 0x95A5A6, "submitted": 0x3498DB, "task_completed": 0x2ECC71, "task_failed": 0xE74C3C,
            "task_sent_back": 0xE67E22, "task_asked": 0xF1C40F, "task_flagged": 0xF1C40F, "champion": 0x9B59B6, "round_closed": 0x1ABC9C,
            "halted": 0xE74C3C, "done": 0x2ECC71, "shared": 0x5865F2, "ledger_added": 0x16A085,
            "intaken": 0x2ECC71, "joined": 0x95A5A6, "loop_done": 0x2ECC71, "check_registered": 0x16A085,
-           "task_split": 0xE67E22, "unclaimed": 0xF1C40F}
+           "task_split": 0xE67E22, "unclaimed": 0xF1C40F,
+           "change_held": 0xF1C40F, "change_dropped": 0xE67E22}
 PROGRESS = 0x5865F2
 
 
@@ -108,10 +111,20 @@ def post(url, payload, opener=urllib.request.urlopen) -> tuple[int, float]:
         return 0, 5.0           # away, or an answer that is not HTTP: the same as no answer
 
 
+def plain(text) -> str:
+    """Text for an embed: control and hidden characters written out as for a terminal, and no masked link. `[a](b)`
+    would show `a` and open `b`; a space between the brackets keeps the address in sight, where a backslash could be
+    undone by one of the writer's own."""
+    return terminal(text).replace("](", "] (")
+
+
 def message(e, team, titles=None, run=None) -> dict | None:
-    """The Discord message for one event, or None for one nobody follows there. Every text that came from a
-    member is posted as it was written, with mentions switched off: nobody can ping a channel through a run."""
+    """The Discord message for one event, or None for one nobody follows there. Every text in it goes
+    through `plain` (see `fit`): hidden characters are written out and a link shows its address; bold and headings
+    stay. An event's line and the title under it are one line each; progress text keeps its newlines. Mentions are
+    switched off: nobody can ping a channel through a run."""
     k = e.get("event")
+    most = PROGRESS_MAX if k == "progress" else EVENT_MAX
     node = e.get("node") or e.get("by") or ""
     m = (team.get("members") or {}).get(node) or {}
     who = f"{node} ({m['owner']})" if m.get("owner") and m["owner"] != node else node
@@ -119,26 +132,27 @@ def message(e, team, titles=None, run=None) -> dict | None:
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(e.get("t") or time.time()))
     if k == "progress":
         title = f"{e.get('task')}" + (f" · {e['title']}" if e.get("title") else "")
-        embed = {"author": {"name": f"{who}" + (f" · {agent}" if agent else "")}, "title": title[:256],
-                 "description": str(e.get("text", ""))[:PROGRESS_MAX], "color": PROGRESS, "timestamp": stamp,
+        embed = {"author": {"name": f"{who}" + (f" · {agent}" if agent else "")}, "title": title,
+                 "description": str(e.get("text", "")), "color": PROGRESS, "timestamp": stamp,
                  "footer": {"text": (e.get("role") or "task") + (" · milestone" if e.get("milestone") else "")}}
     elif k in WATCHED:
         from .hub import log_line
         line = log_line(e)
         if not line:
             return None
+        line = " ".join(line.split())                                 # a reason cannot start a line of its own
         text = line.split(" ", 1)[1] if " " in line else line         # the log line without its clock
         task = str(e.get("task") or "")
         extra = titles.get(task.split(".")[0]) if task and titles is not None else None    # (Titles: looked up now)
-        embed = {"description": (text + (f"\n*{extra}*" if extra else ""))[:2000], "color": WATCHED[k],
-                 "timestamp": stamp}
+        extra = " ".join(str(extra or "").split())
+        embed = {"description": text + (f"\n*{extra}*" if extra else ""), "color": WATCHED[k], "timestamp": stamp}
         if node:
             embed["author"] = {"name": who + (f" · {agent}" if agent else "")}
     else:
         return None
     if run:                             # several runs can share one channel: each post says which it is from
         embed["footer"] = {"text": " · ".join(x for x in (run, (embed.get("footer") or {}).get("text")) if x)}
-    return {"username": f"Hamstercule · {run}"[:80] if run else "Hamstercule", "embeds": [fit(embed)],
+    return {"username": f"Hamstercule · {run}"[:80] if run else "Hamstercule", "embeds": [fit(embed, most)],
             "allowed_mentions": {"parse": []}}
 
 
@@ -146,20 +160,22 @@ def message(e, team, titles=None, run=None) -> dict | None:
 LIMITS = {"title": 256, "description": 4096, "footer": 2048, "author": 256, "field_name": 256, "field_value": 1024}
 
 
-def fit(embed) -> dict:
-    """An embed cut to Discord's limits, field by field. A member's name, a run's name or a task's title can be any
-    length; the post must still go."""
-    cut = lambda text, n: text if len(text) <= n else text[:n - 1] + "…"
+def fit(embed, most=LIMITS["description"]) -> dict:
+    """An embed with every text made `plain`, then cut to Discord's limits, field by field, and its description to
+    `most`. A member's name, a run's name or a task's title can be any length; the post must still go."""
+    def cut(text, n):
+        text = plain(text)
+        return text if len(text) <= n else text[:n - 1] + "…"
     out = dict(embed)
     for k in ("title", "description"):
         if out.get(k):
-            out[k] = cut(str(out[k]), LIMITS[k])
+            out[k] = cut(out[k], most if k == "description" else LIMITS[k])
     for k, inner in (("footer", "text"), ("author", "name")):
         if (out.get(k) or {}).get(inner):
-            out[k] = {**out[k], inner: cut(str(out[k][inner]), LIMITS[k])}
+            out[k] = {**out[k], inner: cut(out[k][inner], LIMITS[k])}
     if out.get("fields"):
-        out["fields"] = [{**f, "name": cut(str(f.get("name", "")), LIMITS["field_name"]),
-                          "value": cut(str(f.get("value", "")), LIMITS["field_value"])} for f in out["fields"][:25]]
+        out["fields"] = [{**f, "name": cut(f.get("name", ""), LIMITS["field_name"]),
+                          "value": cut(f.get("value", ""), LIMITS["field_value"])} for f in out["fields"][:25]]
     return out
 
 
@@ -193,8 +209,8 @@ def plan(events, team, titles, run, events_on=True) -> list:
                 "shared": "shared", "ledger_added": "ledger entries", "joined": "agents joined"}
         lines = [f"**{n} {said[k]}**: " + ", ".join(x for x in ids[k][:12] if x) + (" …" if len(ids[k]) > 12 else "")
                  for k, n in sorted(counts.items(), key=lambda kv: -kv[1])]
-        embeds.append(fit({"title": f"{len(routine)} things happened", "description": "\n".join(lines)[:2000],
-                           "color": WATCHED["task_completed"], "footer": {"text": run}}))
+        embeds.append(fit({"title": f"{len(routine)} things happened", "description": "\n".join(lines),
+                           "color": WATCHED["task_completed"], "footer": {"text": run}}, EVENT_MAX))
     name = f"Hamstercule · {run}"[:80] if run else "Hamstercule"
     batches, size = [], 0
     for embed in embeds:

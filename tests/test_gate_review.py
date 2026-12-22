@@ -5,6 +5,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -12,11 +13,11 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
 import fake_agent  # noqa: E402
-from hamstercule import board, engine, render  # noqa: E402
+from hamstercule import board, engine, gate, hub as hubmod, render  # noqa: E402
 from hamstercule.ws import Workspace, globbed  # noqa: E402
 from test_board import CALC, MUL, Hub  # noqa: E402
 from test_meet import Steps, kinds, said  # noqa: E402
-from test_rounds import SCORE_PY, make_repo, run  # noqa: E402
+from test_rounds import SCORE_PY, make_repo, run, work  # noqa: E402
 from test_team import Team  # noqa: E402
 
 SECRET = "4242.5"           # what the held-out evaluator prints: easy to look for where it must not be
@@ -228,6 +229,131 @@ class Guarded(Steps):
         a = self.submitted("mul", sub, base)
         self.assertNotIn("guarded", board.load(self.ws)["items"][a])
         self.assertNotIn("guarded", kinds(self.ws, a))
+
+
+class NoVerdict(unittest.TestCase):
+    """The machinery failed, not the candidate: nothing is written about it, and the board goes on."""
+    DOWN = {"ok": False, "exit": None, "tail": "not run on the cluster: down", "error": "not run on the cluster: down",
+            "log": ""}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def drafted(self, **cfg):
+        """A round whose three drafts are written and not scored yet."""
+        ws = make_repo(self.tmp.name, rounds=1, **cfg)
+        run(ws, until=lambda v: v["phase"] == "prove" and v["tasks"])
+        work(ws)
+        return ws
+
+    def test_only_the_candidate_without_a_verdict_stays_unscored_and_it_is_scored_later(self):
+        ws = self.drafted()
+        path = lambda n: ws.p("rounds", "R001", f"P{n}", "gate.json")
+        art = lambda n: ws.read_json(path(n).with_name("claim.json"))["candidate"]["artifact"]
+        first, crash = art(1), art(2)
+        local = {n: gate.run_eval(ws, art(n))["score"] for n in (1, 2, 3)}
+
+        def away(cmd, artifact, crashes=False):
+            if artifact == first:
+                raise gate.NoVerdict("down")
+            if crashes and artifact == crash:
+                raise ValueError("a real crash")
+            return {"exit": 0, "tail": "", "log": f"score {local[2 if artifact == crash else 3]}"}
+        ws.offload = lambda *a: away(*a, crashes=True)
+        with self.assertRaises(ValueError):                 # not hidden behind the NoVerdict before it
+            engine.step(ws)
+        self.assertEqual([path(n).exists() for n in (1, 2, 3)], [False, False, True])
+        ws.offload = away
+        with self.assertRaises(gate.NoVerdict):
+            engine.step(ws)
+        self.assertEqual([path(n).exists() for n in (1, 2, 3)], [False, True, True])
+        ws.offload = lambda *a: None                        # it works again
+        engine.step(ws)
+        self.assertEqual({n: ws.read_json(path(n))["score"] for n in (1, 2, 3)}, local)
+
+    def test_no_verdict_in_a_repeat_or_the_held_out_run_leaves_the_candidate_unscored(self):
+        ws = self.drafted(confirm=2)
+        gates = lambda: list(ws.p("rounds", "R001").glob("P*/gate.json"))
+        real, seen = gate.run_eval, set()
+
+        def repeat(ws, artifact, cmd=None):
+            if artifact in seen:
+                raise gate.NoVerdict("down")
+            seen.add(artifact)
+            return real(ws, artifact, cmd)
+        with mock.patch.object(gate, "run_eval", repeat), self.assertRaises(gate.NoVerdict):
+            engine.step(ws)
+        self.assertEqual(gates(), [])
+        ws.cfg["eval"]["heldout_cmd"] = "python3 score.py {artifact} # held out"
+
+        def heldout(ws, artifact, cmd=None):
+            if cmd and artifact not in ("base.json", ws.state()["champion"]["stored"]):
+                raise gate.NoVerdict("down")
+            return real(ws, artifact, cmd)
+        with mock.patch.object(gate, "run_eval", heldout), self.assertRaises(gate.NoVerdict):
+            engine.step(ws)
+        self.assertEqual(gates(), [])
+
+    def test_a_job_the_cluster_lost_is_no_verdict_and_one_it_timed_out_is_a_failed_score(self):
+        t = Team(self.tmp.name, names=())
+        self.addCleanup(t.close)
+        ws = t.hub.ws
+        with mock.patch.object(board, "offloaded", return_value=True), \
+                mock.patch.object(board, "run_remote", return_value=self.DOWN) as remote:
+            with self.assertRaisesRegex(gate.NoVerdict, "not run on the cluster: down"):
+                t.hub.offload_eval("true", "base.json")
+            with mock.patch.object(gate.subprocess, "Popen", side_effect=AssertionError("scored on the hub")), \
+                    mock.patch.object(hubmod, "git", return_value="score.py\0"), self.assertRaises(gate.NoVerdict):
+                gate.run_eval(ws, "base.json")
+            # what a hanging candidate printed does not make it the machinery's failure
+            for tail in ("", "went silent"):
+                remote.return_value = {**self.DOWN, "error": "", "tail": tail, "timed_out": 900, "executor": "pve1"}
+                res = gate.run_eval(ws, "base.json")
+                self.assertEqual((res["ok"], res["error"]), (False, "evaluator timed out after 900s on pve1"))
+
+    def test_the_board_goes_on_while_scoring_waits_longer_each_time_and_says_why_once(self):
+        t = Team(self.tmp.name, names=("alice",), rounds=1)
+        self.addCleanup(t.close)
+        hub, t0 = t.hub, t.clock
+        t.play(until=lambda v: v["phase"] == "prove")
+        hub.inline = False                                  # as served: work() is called by its own thread
+        for _ in range(10):
+            for task in t.nodes["alice"].next(1)["tasks"]:
+                fake_agent.act(task["prompt_file"][:-3] + ".json")
+                self.assertTrue(t.nodes["alice"].submit(task["id"])["ok"])
+            hub.cycle(now=t0)
+        self.assertTrue(t.ws.state()["gates_due"])
+        gates = lambda: list(t.ws.p("rounds", "R001").glob("P*/gate.json"))
+        with mock.patch.object(board, "offloaded", return_value=True), \
+                mock.patch.object(board, "run_remote", return_value=self.DOWN) as remote, \
+                mock.patch.object(board, "work", return_value=False) as landing:
+            def asked(at):
+                remote.reset_mock(), landing.reset_mock()
+                did = hub.work(t0 + at)
+                landing.assert_called_once()                # whatever became of the scoring
+                self.assertEqual(did, remote.called)
+                return remote.called
+            at = 0
+            for wait in (60, 120, 240, 480, 900, 900):
+                self.assertTrue(asked(at))
+                self.assertFalse(asked(at + 2))
+                self.assertFalse(asked(at + wait - 1))
+                at += wait
+            self.assertEqual(gates(), [])
+            (said,) = t.events("score_infra")
+            self.assertEqual((said["why"], said["wait"]), (self.DOWN["error"], 60))
+            self.assertIn("could not score: not run on the cluster: down", hubmod.log_line(said))
+            remote.return_value = {**self.DOWN, "error": "it ran past its time"}
+            self.assertTrue(asked(at))                      # another reason is said too
+            self.assertEqual(len(t.events("score_infra")), 2)
+            at += 900
+            with mock.patch.object(engine, "step", side_effect=ValueError("a real crash")), \
+                    self.assertRaises(ValueError):
+                hub.work(t0 + at)
+        hub.work(t0 + at)                                   # scoring works again
+        self.assertEqual(len(gates()), 3)
+        self.assertEqual((hub.score_at, hub.score_wait, hub.score_told), (0, 60, set()))
 
 
 if __name__ == "__main__":

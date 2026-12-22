@@ -18,7 +18,7 @@ sys.path.insert(0, str(HERE))
 import fake_agent  # noqa: E402
 import json  # noqa: E402
 from hamstercule import drive, messages, node as nodemod  # noqa: E402
-from hamstercule.ws import HamError, Workspace  # noqa: E402
+from hamstercule.ws import DEFAULTS, HamError, Workspace, load_config  # noqa: E402
 from test_board import MUL, BoardTeam, sh  # noqa: E402
 from test_census import write_log  # noqa: E402
 
@@ -299,6 +299,41 @@ class Unsent(unittest.TestCase):
         self.assertEqual(len(refs), nodemod.UNSENT_REFS)
         self.assertIn(self.ref, refs)
         self.assertEqual(len(list((self.n.dir / "unsent").iterdir())), nodemod.UNSENT_TREES)
+
+
+class Joined(unittest.TestCase):
+    """What `join` writes to node.json of the agent program."""
+
+    def harness_of(self, **given):
+        with tempfile.TemporaryDirectory() as d:
+            sh(d, "init", "-q")
+            with patch.object(nodemod.Node, "http", return_value={"ok": True}), \
+                    patch.object(nodemod.Node, "register", return_value={"ok": True}), \
+                    patch.object(drive, "installed_default", return_value=""):
+                node, _ = nodemod.join(d, "alice", hub="http://127.0.0.1:9", token="k", **given)
+            return json.loads((Path(d) / nodemod.DIR / "node.json").read_text())["harness"], node.harness.name
+
+    def test_a_command_of_ones_own_is_called_custom_unless_a_program_is_named(self):
+        self.assertEqual(self.harness_of(agent_cmd="mine {prompt}"), ("", "custom"))
+        self.assertEqual(self.harness_of(agent_cmd="mine {prompt}", harness="codex"), ("codex", "codex"))
+        self.assertEqual(self.harness_of(harness="codex"), ("codex", "codex"))
+        self.assertEqual(self.harness_of(), ("claude", "claude"))
+
+
+class Settings(unittest.TestCase):
+    def test_private_on_hub_and_parallel_are_known_and_of_one_kind(self):
+        self.assertIs(DEFAULTS["eval"]["private_on_hub"], False)
+        self.assertEqual(DEFAULTS["board"]["parallel"], 1)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "config.toml"
+            for text, why in (('[eval]\nprivate_on_hub = "true"\n', "eval.private_on_hub must be true or false, not text"),
+                              ('[board]\nparallel = "4"\n', "board.parallel must be a number, not text")):
+                path.write_text(text)
+                with self.assertRaisesRegex(HamError, why):
+                    load_config(path)
+            path.write_text("[eval]\nprivate_on_hub = true\n[board]\nparallel = 4\n")
+            cfg = load_config(path)
+            self.assertEqual((cfg["eval"]["private_on_hub"], cfg["board"]["parallel"]), (True, 4))
 
 
 if __name__ == "__main__":

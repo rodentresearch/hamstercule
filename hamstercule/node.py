@@ -26,7 +26,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 
-from . import board, drive, instructions, library, messages, render, selfupdate, stream
+from . import board, drive, egress, instructions, library, messages, render, selfupdate, stream
 from .gitio import IDENT, NET, git, git_rc, rev
 from .hub import PROTO
 from .ws import WS, HamError, Workspace, fingerprint, fresh, write_private
@@ -422,7 +422,8 @@ def retried(text, errors) -> str:
     if at >= 0 and at > text.rfind("</task-text>"):
         text = text[:at]
     return (text + RETRY + "A previous attempt left output that could not be accepted:\n\n"
-            + "\n".join(f"- {e}" for e in list(errors)[:12]) + "\n\nFix these; earlier files may still be there.\n")
+            + "\n".join(f"- {messages.label(e)}" for e in list(errors)[:12])
+            + "\n\nFix these; earlier files may still be there.\n")
 
 
 def left_out(*paths) -> list:
@@ -2114,6 +2115,11 @@ class Node:
             if t["id"] in self.sessions():          # not one whose lease went meanwhile
                 self.sessions(t["id"], state="ended", fresh=bool(getattr(ran, "loop", None)))
         print("  " + ran, flush=True)
+        shut = list(getattr(ran, "shut_out", ()))
+        if shut:
+            print(f"  {t['id']}: its closed network refused {', '.join(shut[:5])}"
+                  + (f" and {len(shut) - 5} more" if len(shut) > 5 else "")
+                  + " (`ham egress` shows them, and how to allow one)", flush=True)
         return ran
 
     def refocuser(self, t, ws):
@@ -2224,17 +2230,88 @@ class Node:
         (`sandbox` False), or when the clone joined (`"sandbox": false` in node.json, which no agent can write)."""
         return self.cfg.get("sandbox", True) is not False if sandbox is None else bool(sandbox)
 
-    def ready(self, sandbox=None, read=()):
+    def way_out(self, sandbox=None, mode=None, allow=None, h=None) -> dict | None:
+        """`box["egress"]` for this node's agents (see drive.WayOut), or None with the mode `off`: from the member's
+        own settings in node.json, `mode` and `allow` (`--egress`, `--allow`) over them, and from nothing a hub, a
+        run or a task says. A refusal, with what to do about it, where the mode cannot work: a member who asked for a
+        limit never gets agents without it. `h`: the agent program, when not this node's own."""
+        mode, words = egress_settings(self.cfg, mode, allow)
+        if mode == "off":
+            return None
+        h = h or self.harness
+        if not self.sandboxed(sandbox):
+            raise HamError(NEEDS_SANDBOX.format(mode=mode))
+        drive.need_sandbox()
+        proxy = next((v for n in egress.PROXIES for v in (n, n.lower()) if os.environ.get(v, "").strip()), None)
+        if proxy:
+            raise HamError(f"this node's environment sets {proxy}, and its agents' network is to go by the node's own "
+                           f"proxy (`--egress {mode}`), which cannot pass requests on to another one: start it "
+                           f"without {proxy}, or with `--egress off`")
+        if mode == "closed":
+            try:
+                drive.need_netns()
+            except HamError as e:
+                raise HamError(f"{e}. This node takes no tasks. `--egress log` works here: it lets everything through "
+                               "and only watches; `--egress off` leaves the network as it is") from None
+            if not h.hosts and not words:
+                program = f"the agent command `{h.exe}`" if h.custom else h.name
+                raise HamError(f"which hosts {program} needs is not known here, so with its network closed it could "
+                               "not reach its model: name them (`--allow HOST`, once for each), or run it with "
+                               "`--egress log` first, which refuses nothing")
+        rules, exact = egress.allowlist(self.own_hosts(h), words, os.environ)
+        hub = self.hub_pair()
+        for host, port in dict.fromkeys([hub, *exact]) if mode == "closed" else ():
+            if egress.loopback(host) and port < 1024:
+                raise HamError(f"{'the hub' if (host, port) == hub else 'a server'} at {egress.joined(host, port)} "
+                               "cannot be reached from a closed sandbox: a port below 1024 cannot be forwarded into it "
+                               "without privileges. Serve it on a port from 1024 up (`ham join` again with a hub's "
+                               "new address), or use `--egress log`")
+        return {"mode": mode, "allow": rules, "exact": [list(p) for p in dict.fromkeys([hub, *exact])],
+                "log": str(self.host / "egress.jsonl")}
+
+    def own_hosts(self, h) -> tuple:
+        """The hosts the agent program `h` needs, with its account's connectors when the member lets them in."""
+        return h.hosts + (h.connected if self.cfg.get("connectors") is True else ())
+
+    def hub_pair(self) -> tuple:
+        try:
+            return egress.url_pair(str(self.cfg.get("hub") or ""))
+        except ValueError as e:
+            raise HamError(f"node.json: this node's hub is {e}; run `ham join` again") from None
+
+    def list_from(self, h, words) -> list:
+        """The parts of the list `way_out` makes for the program `h`, each as (where it comes from, a dict with
+        `allow` and `exact`). It refuses nothing that only a sandbox's making would: it is for showing."""
+        parts = [(f"the program ({h.name})", egress.allowlist(self.own_hosts(h))), ("the hub", ([], [self.hub_pair()]))]
+        parts += [(f"the base URL {v} in this shell", egress.allowlist(env={v: os.environ.get(v, "")}))
+                  for v in egress.BASE_URLS]
+        parts += [(f"you (--allow {w})", egress.allowlist(words=[w])) for w in words]
+        return [(where, {"allow": allow, "exact": exact}) for where, (allow, exact) in parts if allow or exact]
+
+    def keep_egress(self, mode=None, allow=None):
+        """Write what `--egress` and `--allow` say to node.json, whose other settings stay as they are."""
+        with self.edit() as cfg:
+            who = json.loads((self.dir / "node.json").read_text())
+            new = egress_kept(*egress_settings(who, mode, allow))
+            who = {**{k: v for k, v in who.items() if k not in ("egress", "egress_allow")}, **new}
+            write_private(self.dir / "node.json", json.dumps(who, indent=1))
+            for k in ("egress", "egress_allow"):
+                cfg.pop(k, None)
+            cfg.update(new)
+
+    def ready(self, sandbox=None, read=(), mode=None, allow=None):
         """Get ready to run headless agents: the run's settings as the hub has them now, not as of this node's last
         new lease (an edit on the hub, such as [drive] flags, reaches a restarted node and the tasks it resumes),
         and a refusal now, not on every task, when its agent program cannot run here as it is.
         Each agent runs inside a bubblewrap sandbox (drive.sandbox) unless `sandboxed` says not, still with no
         permission prompts: it may write only its task's worktree and var/ (where its `ham` commands keep the
         node's outbox), and read the clone, Hamstercule's own code, the run's linked data and `read`. With no
-        sandbox to be had here, this refuses at once and says how to get one or to opt out: never runs without."""
+        sandbox to be had here, this refuses at once and says how to get one or to opt out: never runs without.
+        `mode` and `allow` are this process's `--egress` and `--allow` (see `way_out`)."""
         on = self.sandboxed(sandbox)
         if on:
             drive.need_sandbox()
+        way = self.way_out(sandbox, mode, allow)
         try:
             self.sync(wait=15)
             self.materialise(self.dir / "state", clean=True)
@@ -2257,7 +2334,8 @@ class Node:
             data = [Path(os.path.realpath(self.proj / x)) for x in links
                     if (self.proj / x).is_symlink() and (self.proj / x).exists()]
             read = [Path(os.path.expanduser(str(r))).resolve() for r in read or ()]
-            self.box = {"read": [self.proj, HERE, *read, *data], "write": [self.var], "host": self.host}
+            self.box = {"read": [self.proj, HERE, *read, *data], "write": [self.var], "host": self.host,
+                        **({"egress": way} if way else {})}
             self.check_commands()
         return self.box
 
@@ -2280,8 +2358,10 @@ class Node:
             with contextlib.suppress(OSError):
                 st = os.stat(path)
                 return [st.st_mtime, st.st_size]
+        way = (self.box or {}).get("egress")
+        net = [way["mode"], way["allow"], way["exact"], made(egress.__file__)] if way else []
         key = hashlib.sha256(json.dumps([h.name, os.path.realpath(exe), made(exe), base, args,
-                                         made(drive.__file__)]).encode()).hexdigest()[:20]
+                                         made(drive.__file__), *net]).encode()).hexdigest()[:20]
         path = self.host / "probe.json"
         try:
             kept = json.loads(read_plain(path) or "{}")
@@ -2297,8 +2377,10 @@ class Node:
             print(f"could not check that {h.name} runs commands in the sandbox: {why}; going on", flush=True)
             return
         if not ok:
+            shut = ("Its network is closed: a host it needs may be missing from the list (`--allow HOST`; `--egress "
+                    "log` refuses none). Or make" if way and way["mode"] == "closed" else "Make")
             raise HamError(f"{h.name} cannot run a shell command in this node's sandbox, so its agents could do no "
-                           f"task here: asked to run one, {why}. This node takes no tasks until it can. Make the "
+                           f"task here: asked to run one, {why}. This node takes no tasks until it can. {shut} the "
                            f"directories {h.name} writes in writable to it (see `Harness.state` and `scratch` in "
                            "hamstercule/drive.py), or run its agents with no sandbox on purpose (`--no-sandbox`)")
         kept = {k: v for k, v in kept.items() if isinstance(v, (int, float)) and now - v < self.PROBE_DAYS * 86400}
@@ -2582,7 +2664,7 @@ class Node:
                 if state in ("placed", "running"):
                     out(f"{jid}: {state} on {job.get('executor')}")
                 elif state == "queued" and job.get("requeued"):     # it found no disk space: it waits, not fails
-                    out(f"{jid}: {job.get('error')}; it waits for another executor or for space, sent once is enough")
+                    out(f"{jid}: {messages.label(job.get('error'))}; it waits for another executor or for space, sent once is enough")
             req = urllib.request.Request(self.cfg["hub"].rstrip("/") + f"/v1/compute/jobs/{jid}/log?since={seen}",
                                          headers={"Authorization": f"Bearer {self.cfg.get('token', '')}"})
             with contextlib.suppress(urllib.error.URLError, OSError):
@@ -2590,7 +2672,7 @@ class Node:
                     data = r.read()
                 if data:
                     seen += len(data)
-                    out(data.decode(errors="replace").rstrip("\n"))
+                    out(render.fenced("file", data.decode(errors="replace").rstrip("\n"), job=jid))
             if state not in compute.LIVE:
                 break
             if until is not None and until():
@@ -2609,7 +2691,7 @@ class Node:
             if not any(r == want or r.startswith(want.rstrip("/") + "/") for r in back):
                 out(f"{jid}: --output {want} did not come back: the job left no such file or folder in its files")
         if job.get("error"):
-            out(f"{jid}: {job['state']}: {job['error']}")
+            out(f"{jid}: {job['state']}: {messages.label(job['error'])}")
         return 124 if job.get("timed_out") else job.get("exit") if isinstance(job.get("exit"), int) else 1
 
     def fetch_job(self, tid, jid, dest=None, out=print) -> int:
@@ -2783,7 +2865,11 @@ def gone(pid, start) -> bool:
 
 def describe(e) -> str:
     """One event as one line for a person or a dispatching session. Words that came from another member are
-    marked as theirs."""
+    marked as theirs, and can neither start a line nor carry a live fence tag."""
+    return messages.label(_described(e))
+
+
+def _described(e) -> str:
     k, task, who = e.get("event"), e.get("task", ""), e.get("node") or e.get("by") or "the hub"
     if k == "message":
         text = " ".join(str(e.get("text", "")).split())
@@ -2870,22 +2956,75 @@ def login(hub, password, name, owner, roles=None, invite=None) -> dict:
         raise HamError(f"cannot reach the hub at {hub}: {getattr(e, 'reason', e)}")
 
 
+NEEDS_SANDBOX = ("`--egress {mode}` needs the sandbox, and this node's agents are to run without one (`--no-sandbox`, "
+                 "or `\"sandbox\": false` in node.json): leave that out (`ham join` again without it), or give `--egress "
+                 "off`")
+
+
+def egress_settings(who, mode=None, allow=None) -> tuple[str, list]:
+    """(mode, words) of the member's limit on the network: `mode` and `allow` where they are given, else what
+    node.json (`who`) holds. What is not understood there is an error: it must not pass for `off`."""
+    mode = who.get("egress", "off") if mode is None else mode
+    words = who.get("egress_allow", []) if allow is None else allow
+    if mode not in egress.MODES:
+        raise HamError(f"not a setting for the agents' network: {mode!r} (\"egress\" in node.json is \"log\" or "
+                       "\"closed\", or left out for off; `--egress` sets it)")
+    if not isinstance(words, (list, tuple)):
+        raise HamError(f"not a list of hosts: {words!r} (\"egress_allow\" in node.json; `--allow` sets it)")
+    egress.allowlist(words=words)           # refuses a word that is none, whatever the mode
+    return mode, list(words)
+
+
+def egress_kept(mode, words) -> dict:
+    """How node.json holds them: nothing for `off` and for an empty list."""
+    return {**({"egress": mode} if mode != "off" else {}), **({"egress_allow": words} if words else {})}
+
+
+def egress_again(path, mode, allow, out=print) -> dict:
+    """The settings for the node.json at `path`, which is about to be written anew: what is given now, and what it
+    held for what is not, said out loud, because a member's limit must not vanish quietly."""
+    try:
+        old = json.loads(path.read_text())
+        if not isinstance(old, dict):
+            raise ValueError("not an object")
+    except FileNotFoundError:
+        old = {}
+    except (OSError, ValueError) as e:
+        if mode is None or allow is None and mode != "off":
+            raise HamError(f"cannot read {path} ({e}), so what it said of the agents' network is not known: give "
+                           "`--egress off`, or `--egress` with the hosts to allow") from None
+        old = {}
+    new = egress_kept(*egress_settings(old, mode, allow))
+    kept = [f"egress {new['egress']}"] if mode is None and "egress" in new else []
+    if allow is None and "egress_allow" in new:
+        kept.append("allowed hosts " + ", ".join(new["egress_allow"]))
+    if kept:
+        out(f"kept from this clone's node.json: {'; '.join(kept)} (`--egress` and `--allow` change it)")
+    if allow and "egress" not in new:
+        out("note: --allow limits nothing while the mode is off: add `--egress closed` (or `log`)")
+    return new
+
+
 def join(proj, name, remote="origin", hub="", token="", push="", harness="", agent_cmd="", password="", owner="",
-         who=None, code=False, sandbox=True) -> tuple[Node, dict]:
+         who=None, code=False, sandbox=True, mode=None, allow=None) -> tuple[Node, dict]:
     """Make this clone a node of the run served at `hub`. Git is how the node's code reaches the hub and the
     hub's state reaches the node; everything else goes over HTTP. The run's setup command runs here
     (Node.register). With `sandbox` False (`--no-sandbox`), node.json says so, and this clone's headless agents
-    run with no sandbox until it joins again without it."""
+    run with no sandbox until it joins again without it. `mode` and `allow` (`--egress`, `--allow`) limit those
+    agents' network; left out (None), what this clone's node.json says of it stays."""
     proj = Path(proj).resolve()
     if rev(proj, "HEAD") is None and git(proj, "rev-parse", "--git-dir", check=False) == "":
         raise HamError(f"{proj} is not a git repository; clone the project first")
     if not hub:
         raise HamError("joining needs the hub's address: ham join --hub URL --password PASSWORD (the run's creator "
                        "has both)")
+    d = proj / DIR
+    limit = egress_again(d / "node.json", mode, allow)
+    if "egress" in limit and not sandbox:
+        raise HamError(NEEDS_SANDBOX.format(mode=limit["egress"]))
     if password:                    # log in: this agent's own identity, from the one project password
         who = login(hub, password, name, owner)
         name, token = who["agent"], who["key"]
-    d = proj / DIR
     d.mkdir(exist_ok=True)
     exclude_locally(proj, DIR)
     if code:                        # the hub serves the project: fetch from it and hand work in to it
@@ -2895,10 +3034,10 @@ def join(proj, name, remote="origin", hub="", token="", push="", harness="", age
     harness = harness or ("" if agent_cmd else drive.installed_default())
     drive.harness(harness or None, agent_cmd or None)      # fails here, with the reason, for one it does not know
     write_private(d / "node.json", json.dumps({"name": name, "remote": remote, "push": push, "hub": hub,   # its key
-                                               "token": token, "harness": harness or "claude",
+                                               "token": token, "harness": harness or ("" if agent_cmd else "claude"),
                                                **({"agent_cmd": agent_cmd} if agent_cmd else {}),
                                                **({"code": True} if code else {}),
-                                               **({} if sandbox else {"sandbox": False}),
+                                               **({} if sandbox else {"sandbox": False}), **limit,
                                                **({"uuid": who["uuid"], "owner": who["owner"]} if who else {})},
                                               indent=1))
     node = Node(proj)               # a clone that joined before keeps its sequence number and its leases
