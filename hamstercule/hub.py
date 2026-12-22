@@ -20,6 +20,7 @@ on the hub. In place of ham/state, one small ref there says that a run publishes
 from __future__ import annotations
 
 import fcntl
+import functools
 import hashlib
 import hmac
 import json
@@ -316,7 +317,9 @@ def log_line(e) -> str | None:
         "change_held": f"{task} waits for you: {e.get('poster') or who} is a newcomer (ham task show {task})",
         "change_released": f"{task} was released: {str(e.get('sub'))[:12]} goes to its check",
         "change_unheld": f"{task} no longer waits for you, after {e.get('seconds', 0)}s",
-        "change_dropped": f"{task} is open again: the change by {who}, who was removed from the run, is dropped",
+        "change_dropped": f"{task}: the change by {who} waited too long for you and is dropped (ham task show {task})"
+                          if e.get("why") == "expired" else
+                          f"{task} is open again: the change by {who}, who was removed from the run, is dropped",
         "intaken": f"{task}: {who} read the project and put {len(e.get('made', []))} task(s) on the board",
         "upstream_landed": f"{e.get('branch')} brought onto the integration branch ({str(e.get('commit'))[:8]})",
         "checkout_dirty": f"uncommitted changes in the hub's checkout ({', '.join(e.get('files', []))}) reach no agent: "
@@ -342,6 +345,11 @@ class Turn:
         self.board = board.load(hub.ws)
         self.rounds = hub.ws.state()
         self.rounds["tasks"] = self.tasks = self.board["tasks"]
+
+    @functools.cached_property
+    def people(self) -> dict:
+        """The run's people, read once for the whole pass."""
+        return self.hub.people()
 
     def state(self, rec) -> dict:
         return self.board if "item" in rec else self.rounds
@@ -875,16 +883,25 @@ class Hub:
         return not rec.get("code") and "item" in rec and rec.get("role") not in (
             "steward", "scout", "intake", "orchestrator", "brainstormer", "architect", "analyst")
 
-    def barred(self, team, node, rec, people=None) -> bool:
+    def barred(self, st, team, node, rec, people=None) -> bool:
         """Is this task not for this node because its person is a newcomer (standing.py)? They are given changes and
         questions only: the answers to the rest (triage, blueprint, steer, scout, intake, a round's drafts) are
-        obeyed, scored or run as commands on the hub."""
-        return not (rec.get("role") == "worker" and rec.get("item")) \
-            and standing.stage(self, node, team, people) != "trusted"
+        obeyed, scored or run as commands on the hub. Nor are they given a task whose last change by a newcomer waited
+        in vain, or any while they have `standing.MOST_WAITING` changes and tasks under way."""
+        if standing.stage(self, node, team, people) == "trusted":
+            return False
+        if not (rec.get("role") == "worker" and rec.get("item")):
+            return True
+        st = st if "items" in st else board.load(self.ws)       # a round's state has no items
+        return bool((st["items"].get(rec["item"]) or {}).get("not_newcomers")) \
+            or sum(standing.under_way(self, st, node, team, people)) >= standing.MOST_WAITING
 
-    def eligible(self, st, team, node, tid, rec, now, inline=False) -> bool:
+    def eligible(self, st, team, node, tid, rec, now, inline=False, people=None) -> bool:
         """May this node be given this task now? A member without a clone has no evaluator to qualify with: it
         asks `inline`, and is offered only text-only tasks."""
+        snap = self._snap                       # a waiting node's poll passes the shared snapshot's rounds: the board
+        if snap and snap[1].rounds is st:       # and the people of that same moment are at hand
+            st, people = snap[1].board, snap[1].people
         m = team["members"].get(node) or {}
         if m.get("release_until", 0) > now:
             return False
@@ -895,7 +912,7 @@ class Hub:
             return False                        # keeps giving it back (see `on_release`)
         if cap not in m.get("roles", []) or inline and not self.text_only(rec) or not (m.get("qualified") or inline):
             return False
-        if self.barred(team, node, rec):
+        if self.barred(st, team, node, rec, people):
             return False
         authors = self.judged(st, team, rec)
         if self.owner(team, node) not in authors:
@@ -920,7 +937,7 @@ class Hub:
             live = {n for n in live if now - (seen.get(n) or 0) <= window}
         people = self.people()
         return [n for n, x in team["members"].items() if self.owner(team, n) not in authors and n in live
-                and rec.get("cap") in x.get("roles", []) and not self.barred(team, n, rec, people)]
+                and rec.get("cap") in x.get("roles", []) and not self.barred(st, team, n, rec, people)]
 
     def clashes(self, turn, rec) -> bool:
         """Would this change touch what another change still in flight touches? Then it waits for that one to land,
@@ -1183,8 +1200,8 @@ class Hub:
         for _, tid in sorted((r.get("opened", 0), t) for t, r in turn.tasks.items() if r["state"] == "open"):
             if len(held) >= want or owned >= self.cfg("max_leases") or gate:
                 break
-            rec, st = turn.tasks[tid], turn.rounds
-            if turn.open(rec) and self.eligible(st, turn.team, node, tid, rec, now, inline) and not self.clashes(turn, rec):
+            rec, st = turn.tasks[tid], turn.board       # both states hold the one lease table
+            if turn.open(rec) and self.eligible(st, turn.team, node, tid, rec, now, inline, turn.people) and not self.clashes(turn, rec):
                 # Two drafts of a round, two drafts to verify: better done by two owners than
                 # by whoever asked first. So a task whose twin this owner already holds is left, for a moment,
                 # to another owner who is around and could take it. The same goes for a check of work that a
@@ -1200,7 +1217,7 @@ class Hub:
                     around = self.seen() if around is None else around
                     busy = {r["node"] for r in turn.tasks.values() if r["state"] == "leased"}
                     better.append(lambda n, busy=busy: n not in busy and not stale(n)
-                                  and self.eligible(st, turn.team, n, tid, rec, now))
+                                  and self.eligible(st, turn.team, n, tid, rec, now, people=turn.people))
                 if family(node) in wrote:
                     better.append(lambda n: family(n) and family(n) not in wrote)
                 # A task that needs a GPU goes first to a node that has one, a heavy CPU task to one with more cores:
@@ -1216,7 +1233,7 @@ class Hub:
                     around = self.seen() if around is None else around
                     idle = [n for n, x in members.items() if n != node and n not in busy
                             and x.get("qualified") and now - (around.get(n) or 0) <= 120
-                            and self.eligible(st, turn.team, n, tid, rec, now)
+                            and self.eligible(st, turn.team, n, tid, rec, now, people=turn.people)
                             and sum(self.owner(turn.team, r["node"]) == self.owner(turn.team, n)
                                     for r in turn.tasks.values() if r["state"] == "leased") < self.cfg("max_leases")]
                     # Count only alternatives every waiting node can take. Mixed capabilities must not leave
@@ -1226,7 +1243,7 @@ class Hub:
                         if rec.get("role") != "worker" or not idle or spare > len(idle):
                             break
                         if r.get("role") == "worker" and r["state"] == "open" and turn.open(r) and not self.clashes(turn, r) and all(
-                                self.eligible(st, turn.team, n, other, r, now) for n in idle):
+                                self.eligible(st, turn.team, n, other, r, now, people=turn.people) for n in idle):
                             spare += 1
                     if spare <= len(idle):
                         better.append(lambda n, idle=idle: n in idle)
@@ -1239,7 +1256,7 @@ class Hub:
                     if any(any(ok(n) for ok in wait) and rec.get("cap") in x.get("roles", [])
                            and x.get("qualified") and now - (around.get(n) or 0) <= 120
                            and self.owner(turn.team, n) not in self.judged(st, turn.team, rec)
-                           and not self.barred(turn.team, n, rec)
+                           and not self.barred(st, turn.team, n, rec, turn.people)
                            for n, x in members.items()):
                         continue
                 if group:
@@ -1260,10 +1277,23 @@ class Hub:
         elif not leases:
             reason = ("this node is not qualified: run `ham join` again" if not (member.get("qualified") or inline) else
                       f"the run is {status}" if status != "running" else
+                      self.waits_for_owner(turn, node) or
                       "no open task matches this node's roles right now")
         return {"ok": True, "leases": leases, "reason": reason, "status": status,
                 "qualified": bool(member.get("qualified")), **self.code_reply(),
                 "hub_paths": {"root": str(self.ws.root), "ham": str(render.HAM)}}   # what render.portable writes
+
+    def waits_for_owner(self, turn, node) -> str:
+        """What a newcomer with `standing.MOST_WAITING` changes and tasks under way is told, or ""."""
+        if standing.stage(self, node, turn.team, turn.people) == "trusted":
+            return ""
+        waits, held = standing.under_way(self, turn.board, node, turn.team, turn.people)
+        if waits + held < standing.MOST_WAITING:
+            return ""
+        return (f"{waits} of your changes wait for the run's owner; you are given more once they are looked at"
+                if waits >= standing.MOST_WAITING else
+                f"{waits} of your changes wait for the run's owner and your agents hold {held} task(s): a newcomer has at "
+                f"most {standing.MOST_WAITING} under way")
 
     def on_release(self, turn, node, body, now):
         """A node hands a task back, and the event log says so. With `why`, it says why, there and on a board
@@ -2301,11 +2331,17 @@ class Hub:
         """Keep submissions locally, but retire a board task's public branches once its landing is upstream.
         Submission commits include reports and are rewritten when they land, so ancestry of the submission
         itself cannot prove completion. Completed answers live on ham/state and need no code merge.
-        Open tasks, unknown tasks and rounds keep their branches, as do code tasks not yet upstream."""
+        Open tasks, unknown tasks and rounds keep their branches, as do code tasks not yet upstream.
+        A newcomer's change is kept back until the owner lets it through (standing.held_back). A hand-in writes its
+        ref before its event, both under the lock: they are read under one hold of it."""
+        listed = lambda under: {ref.removeprefix(under): sha for ref, sha in (line.split() for line in git(
+            self.root, "for-each-ref", "--format=%(refname) %(objectname)", under).splitlines())}
         upstream = rev(self.root, "refs/ham/upstream")
         with self.ws.lock():
-            items = board.load(self.ws)["items"]
-            retired = set()
+            st = board.load(self.ws)
+            items, retired = st["items"], set()
+            kept = listed("refs/ham/kept/")
+            back = standing.held_back(self, st, kept, self.events.read)
             for tid, item in items.items():
                 if item.get("state") != "completed":
                     continue
@@ -2314,12 +2350,10 @@ class Hub:
                         retired.add(tid)
                 elif (board.descriptor(self.ws, tid) or {}).get("kind") in board.KINDS.keys() - {"do"}:
                     retired.add(tid)
-        for source, prefix in (("refs/ham/kept/", "refs/ham/mirror-tasks/"),
-                               ("refs/heads/ham/try/", "refs/ham/mirror-tries/")):
+        for refs, prefix in (({k: v for k, v in kept.items() if k not in back}, "refs/ham/mirror-tasks/"),
+                             (listed("refs/heads/ham/try/"), "refs/ham/mirror-tries/")):
             wanted = {}
-            for line in git(self.root, "for-each-ref", "--format=%(refname) %(objectname)", source).splitlines():
-                ref, sha = line.split()
-                name = ref.removeprefix(source)
+            for name, sha in refs.items():
                 match = re.match(r"^(T[0-9]+)(?:[-.]|$)", name)
                 if not match or match[1] not in retired:
                     wanted[prefix + name] = sha
@@ -2506,7 +2540,8 @@ class Hub:
     def compute(self):
         if getattr(self, "_compute", None) is None:
             from . import compute
-            self._compute = compute.Broker(self.ws, clock=lambda: self.clock())
+            self._compute = compute.Broker(self.ws, clock=lambda: self.clock(),
+                                           refuse=lambda by: standing.no_compute(self, by))
         return self._compute
 
     def on_compute(self, node, api, raw) -> tuple:

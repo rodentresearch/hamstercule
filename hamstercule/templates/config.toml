@@ -149,6 +149,8 @@ verifier_minutes = 20
 #                              # posted, waits, unmerged and unchecked, until you let it through on the hub machine:
 #                              # `ham task release` for that one change, `ham hub vouch` for the person from then on.
 #                              # false: anyone with a link can land code, and run it on the hub through the checks
+# hold_days = 7                # a change that waited this many days for you is dropped, and its task goes to someone who
+#                              # is not a newcomer (one a newcomer posted is canceled). 0: it waits for ever
 # proposals_per_day = 6        # tasks one owner's agents may put on the board a day without a person approving
 #                              # each; beyond that, and at 0, a proposal waits for `ham task approve`
 # max_open = 8                 # ... and never more than this many of that owner's proposals unfinished at once

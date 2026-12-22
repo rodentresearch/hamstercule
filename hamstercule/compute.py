@@ -598,10 +598,12 @@ class Machine:
 
 class Broker:
     """The jobs and the executors' last beats, in `local/compute.json` (never published), changed under the
-    workspace lock. Logs are in `local/compute/<job>.log`."""
+    workspace lock. Logs are in `local/compute/<job>.log`. `refuse`, if given, says why an agent may send no job
+    ("" if it may)."""
 
-    def __init__(self, ws, clock=None):
+    def __init__(self, ws, clock=None, refuse=None):
         self.ws = ws
+        self.refuse = refuse
         self.clock = clock or (lambda: int(time.time()))
         self.started = self.clock()     # a hub that just started has heard no beat yet: silence counts from here
 
@@ -625,6 +627,9 @@ class Broker:
         return next((n for n, e in inventory(self.ws)["executors"].items() if e["agent"] == agent), None)
 
     def submit(self, by, body, priority="train", task=None, lease=None) -> dict:
+        no = self.refuse(by) if self.refuse else ""
+        if no:
+            raise HamError(no)
         job, inv = request(body, self.ws), inventory(self.ws)
         if job["host"] == "fastest" and "fastest" not in inv["executors"]:
             if job["gpu"]:

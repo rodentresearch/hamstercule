@@ -759,6 +759,8 @@ def reopen(ws, st, item_id, by="human"):
               "step_error", "rebase", "held"):
         item.pop(k, None)
     d = descriptor(ws, item_id)
+    if by == "human":
+        item.pop("not_newcomers", None)
     if by == "human" and d:
         item["approved"] = digest(d)
     item.update(state="open", why=item.get("why", []))
@@ -1210,6 +1212,7 @@ def split(ws, st, target, parts, by, why, now):
     """Put the tasks a last decision split a stuck task into on the board, and let them stand in for it: the last
     one waits for the others and replaces the task, so whatever waited for the task waits for all of them."""
     d, made = descriptor(ws, target) or {}, []
+    asked = newcomers.poster(st["items"][target], d)        # the parts are the hub's, what they ask for is not
     for i, x in enumerate(parts):
         last = i == len(parts) - 1
         try:
@@ -1217,6 +1220,8 @@ def split(ws, st, target, parts, by, why, now):
                              made if last else (), "hub", True, now,
                              x.get("scope") if isinstance(x.get("scope"), list) else d.get("scope") or (),
                              x.get("difficulty"), x.get("behaviours") or (), compute=d.get("compute")))
+            if asked not in (None, "human", "hub"):
+                st["items"][made[-1]]["asked_by_node"] = asked
         except HamError as e:
             messages.append(ws, target, "hub", "refused", f"part {i + 1} of the split: {e}", now)
     if not made:
@@ -1740,6 +1745,7 @@ def advance(ws, st, item_id, now, retries):
                 item.pop("seeded", None)
             item.pop("outcome", None)                               # what an earlier attempt came to
             item.pop("released", None)      # the owner let an earlier hand-in through, on the base it had: not this one
+            item.pop("held", None)          # and this one's wait begins now, also when it is the same commit again
             item.update(sub=rec["sub"], base=rec["base"], by=rec["node"], why=[],
                         state="checking")
             if d["kind"] == "do":
@@ -3012,9 +3018,10 @@ def batch(hub, jobs, state=None) -> dict | None:
 def cleared(hub, st, now, skip=()) -> tuple[list, bool]:
     """What waits to be merged, checked or landed and may be: ([(id, a copy of its item)], did this change the
     board). Every such change is asked about (standing.verdict). One that waits for the run's owner is marked `held`
-    and left out, said once to its author and to the maintainers; one whose maker was removed is dropped, and
-    somebody else does the task. The caller holds the lock and saves `st`."""
+    and left out, said once to its author and to the maintainers, and dropped after `board.hold_days`; one whose maker
+    was removed is dropped, and somebody else does the task. The caller holds the lock and saves `st`."""
     ws, out, moved = hub.ws, [], False
+    most = float(ws.cfg["board"].get("hold_days", 7)) * 86400
     for i, x in sorted(st["items"].items()):
         if x["state"] not in newcomers.WAITING or i in skip:
             continue
@@ -3027,14 +3034,15 @@ def cleared(hub, st, now, skip=()) -> tuple[list, bool]:
             if (was or {}).get("sub") != sub:
                 x["held"], moved = {"sub": sub, "since": now}, True
                 tell_held(hub, i, x, d, now)
+            elif 0 < most <= now - was["since"]:
+                expire(hub, st, i, x, d, now)
+                moved = True
             continue
         if was:
             x.pop("held")
             moved = True
         if said == "gone":
-            for k in ("sub", "base", "cand"):
-                x.pop(k, None)
-            x.update(state="open", why=[])
+            drop(x)
             moved = True
             ws.event("change_dropped", task=i, by=x.get("by"), why="removed")
             continue
@@ -3042,6 +3050,34 @@ def cleared(hub, st, now, skip=()) -> tuple[list, bool]:
             ws.event("change_unheld", task=i, by=x.get("by"), sub=sub, seconds=max(0, now - was.get("since", now)))
         out.append((i, dict(x)))
     return out, moved
+
+
+def drop(item):
+    """Forget the change handed in for an item: its task is to be done again."""
+    for k in ("sub", "base", "cand", "held"):
+        item.pop(k, None)
+    item.update(state="open", why=[])
+
+
+def expire(hub, st, item_id, item, d, now):
+    """The owner did not look at a change in `board.hold_days`: it is dropped. Someone who is not a newcomer does the
+    task, unless a newcomer posted it: whoever made that one again, it would only wait again, so it is canceled."""
+    ws, sub, by = hub.ws, item.get("sub"), item.get("by")
+    refs = git_rc(hub.root, "for-each-ref", "--points-at", str(sub), "--format=%(refname)", "refs/ham/kept/")[1].split()
+    kept = next((r for r in refs if re.match(rf"refs/ham/kept/{item_id}(?:[-.]|$)", r)), None)
+    drop(item)
+    ws.event("change_dropped", task=item_id, by=by, sub=sub, why="expired")
+    if newcomers.stage(hub, newcomers.poster(item, d)) == "trusted":
+        item["not_newcomers"] = True
+        then = "The task is open again, for agents of people who are not newcomers."
+    else:
+        cancel(ws, st, item_id, "hub")
+        then = ("A newcomer posted the task, so a change made for it again would only wait again: it is canceled. The "
+                f"run's owner can `ham task reopen {item_id}` on the hub machine.")
+    messages.append(ws, item_id, "hub", "expired",
+                    f"The change by {by} waited {ws.cfg['board'].get('hold_days', 7):g} days for the run's owner and was "
+                    "not looked at in time, so it is dropped, unmerged and unchecked. The hub still has it, at "
+                    f"{kept or 'commit ' + str(sub)}. {then}", now)
 
 
 def tell_held(hub, item_id, item, d, now):
