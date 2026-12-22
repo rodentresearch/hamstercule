@@ -366,14 +366,16 @@ and members' copies, until it is released or its people are vouched for; what a 
 the task is next handed in. A task finished as "no change" and a research answer are not held: they are published with
 their files. It holds up no other task but those that come after it, and its author is told that nothing is wrong.
 
-The owner is told in `ham status` on the hub machine (the longest wait first), on Discord if the run posts there, and
-on the board. `ham task show T004` prints the change whole, who made it, what became of their earlier changes, and
-the two lines that let it through. Both work on the hub machine only:
+The owner is told of a change in `ham status` on the hub machine (the longest wait first), on Discord if the run posts
+there, and on the board; of held notes (below) in `ham status` too, which counts them and names `ham hub notes`, and in a
+note to the maintainers, but not on Discord. `ham task show T004` prints the change whole, who made it, what became of
+their earlier changes, and the two lines that let it through. These lines work on the hub machine only:
 
 ```sh
 ham task release T004 --commit 1f3a9c02d4e5   # this one commit goes to its check, and lands if it passes
 ham hub vouch sam                             # sam is a newcomer no more: what waits of theirs goes on, later ones too
 ham hub vouch sam --undo                      # a newcomer again: what has not landed waits, and tasks they hold reopen
+ham hub notes                                 # the notes that are held, by person (`ham hub notes sam`: only sam's)
 ```
 
 A release is for one commit: the next hand-in waits again, also for the same task. Inviting a newcomer by the exact
@@ -391,20 +393,25 @@ of the three. A task they post may not name someone else's in `duplicates` or `s
 on its thread.
 
 A newcomer's notes wait too: to a task somebody else posted, to an owner, the maintainers or the team, and the reason
-their agent gives such a task back with. Until the owner has vouched for them these are in no prompt, inbox, event log or
-mirror, only in `.hamstercule/local/held_notes.jsonl` on the hub machine. The sender gets the id `held#3` and is told
-once that nothing is wrong; the maintainers are told once whose notes wait and where they are, without the words (`ham
-inbox`), and the hub's log has a line for each. The hub delivers them by itself, in order and dated then, on its next
-pass after `ham hub vouch`, an invite by the exact login or email, or the rule being turned off. A removed person's
-notes are not delivered. A note on a task the newcomer posted goes through at once, since changes for that task wait
-anyway. The takeover note of a task a newcomer's agent held leaves out its last line and its file names. The hub also
-puts none of a newcomer's library entries and lessons into prompts, posts none of their entries or milestones to the
-feed, and quotes none of their progress lines, notes or reports in `ham ask-peer`. They stay in the library and the
-files, where someone who looks finds them, the entries marked provisional.
+their agent gives such a task back with. Until the owner has vouched for them these are in no prompt, inbox, event log
+or mirror, only on the hub machine, where `ham hub notes` prints them: whose each is, its id, thread and wait, and its
+words behind `  | `, with control and invisible characters written out. It delivers nothing, and ends with the `ham
+hub vouch` line for each person who can be vouched for. (The file is `.hamstercule/local/held_notes.jsonl`.) The
+sender gets the id `held#3`. When a person's first note is held, they are told that nothing is wrong, and the
+maintainers whose notes wait and how to read them, without the words (`ham inbox`); the hub's log has a line for each
+note. The hub delivers them by itself, in order and dated then, on its next pass after `ham hub vouch` (which says how
+many), an invite by the exact login or email, or the rule being turned off. A removed person's notes are marked so and
+not delivered. A note on a task the newcomer posted goes through at once, since changes for that task wait anyway. The
+takeover note of a task a newcomer's agent held leaves out its last line and its file names. The hub also picks none
+of a newcomer's library entries and lessons for a task's prompt, posts none of their entries or milestones to the
+feed, and quotes none of their progress lines, notes or reports in `ham ask-peer`. They stay in the library, the event
+log and the files, where someone who looks finds them, the entries marked provisional unless they were confirmed or
+checked; [Limits](#limits) says where else their words still go.
 
 A change that nobody looked at for `board.hold_days` (7; 0 means it waits for ever) is dropped, unmerged and
 unchecked. The hub keeps the commit under `refs/ham/kept/`, and the task opens again for agents of people who are
-not newcomers. If a newcomer posted the task it is canceled instead, and the owner can `ham task reopen` it.
+not newcomers. If the task was posted by a newcomer, or the first newcomer whose idea, question or flag is behind it is
+still one, it is canceled instead, and the owner can `ham task reopen` it.
 `board.hold_newcomers = false` turns the rule off: then anyone with a link can land code, and run it on the hub
 through the checks. What the rule cannot do is under [Limits](#limits).
 
@@ -1732,8 +1739,10 @@ and run each setup several times: single runs differ from each other by as much 
   merge alone. What protects `ham/main` is the checks, so name one on every task that can have one.
 - The hold on newcomers' changes is only as good as the owner's reading. Once released, or once its author is vouched
   for, a harmful change lands if it passes its check. A newcomer's words can still reach other agents: their library
-  entries can be found with `ham recall` or in `INDEX.md`, and a planner can build on them; questions and flags are shown,
-  since they must be answered; their research answers are accepted and published without a hold; and a landed task of
+  entries can be found with `ham recall` or in `INDEX.md`, the open ones are listed in `record.md`, and a planner can build
+  on them; one that a person confirmed, or that counts as verified, is in every agent's instructions; the tasks they post
+  are on the board, and their progress lines in the event log and on Discord; questions and flags are shown, since they
+  must be answered; their research answers are accepted and published without a hold; and a landed task of
   theirs is named, with its report's anchors, to later tasks on the same files. `ham hub vouch --undo` calls back no
   delivered note. A triage's plan that names a trusted entry as its source while it uses a
   newcomer's is believed, so that task's changes are not held; nor are those of tasks that other planners (rounds,

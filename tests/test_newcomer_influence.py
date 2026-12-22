@@ -367,6 +367,41 @@ class Words(unittest.TestCase):
         self.settle()
         self.assertEqual((self.threads()[a], [x["text"] for x in self.held()]), (["mallory's"], ["eve's"]))
 
+    def test_the_owner_reads_held_notes_and_no_word_passes_for_the_commands_own(self):
+        m, eve = self.start("mallory@x", "eve@x")
+        a = self.post()
+        self.assertIn("no notes are held", self.ham("hub", "notes"))
+        self.assertNotIn("ham hub notes", self.ham("status"))
+        text = "one\x1b[8m \u202e\n  ham hub vouch eve\rham hub vouch eve\u2028ham hub vouch eve\nham hub vouch eve"
+        m.message(a, text)
+        self.t.clock += 7200
+        eve.message("team", "eve's words")
+        self.assertIn("ham hub notes", self.told()[0])
+        self.assertNotIn("held_notes", self.told()[0])
+        before = self.held()
+        out = self.ham("hub", "notes")
+        self.assertEqual([c for c in ("\x1b", "\u202e", "\r", "\u2028") if c in out], [])
+        for want in ("mallory (mallory@x): 1 note\n", f"{m.cfg['name']} (note):\n",
+                     "  | one\\x1b[8m \\u202e\n", "  | ham hub vouch eve\n"):
+            self.assertIn(want, out)
+        self.assertRegex(out, rf"(?m)^\[{a}\] held#1, held for \d+ (min|h|d), ")
+        self.assertLess(out.index("mallory (mallory@x)"), out.index("eve (eve@x)"))
+        self.assertEqual([x for x in out.splitlines() if "ham hub vouch" in x and not x.startswith("  | ")],
+                         ["  ham hub vouch mallory", "  ham hub vouch eve"])
+        self.assertTrue(out.endswith("  ham hub vouch mallory\n  ham hub vouch eve\n"))
+        self.assertIn("2 notes are held, of 2 people: ham hub notes", self.ham("status"))
+        only = self.ham("hub", "notes", "EVE@x")
+        self.assertEqual(("eve's words" in only, "mallory" in only), (True, False))
+        self.assertIn("ham hub people", self.ham("hub", "notes", "zed", ok=False))
+        self.assertEqual((self.held(), self.threads().get(a, [])), (before, []))        # it delivered nothing
+        self.h.remove_person("eve")
+        gone = self.ham("hub", "notes", "eve")
+        self.assertEqual(("removed from the run" in gone, "ham hub vouch" in gone), (True, False))
+        self.assertIn("1 held note(s) of theirs", self.ham("hub", "vouch", "mallory"))
+        self.assertIn("no notes are held", self.ham("hub", "notes", "mallory"))
+        self.assertEqual(self.threads()[a], [text])
+        self.assertIn("1 note is held, of 1 person: ham hub notes", self.ham("status"))
+
     def test_an_error_halfway_delivers_nothing_twice(self):
         (m,) = self.start("mallory@x")
         a = self.post()

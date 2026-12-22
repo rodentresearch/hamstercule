@@ -719,9 +719,23 @@ def cmd_status(args):
               + (f", owner {m['owner']}" if m.get("owner", name) != name else "")
               + ("" if m.get("qualified") else " (not qualified yet)") + _code_mark(codes.get(name)))
     if team and not n:
-        waits = _waits_line(h)
-        if waits:
-            print(waits)
+        for line in (_waits_line(h), _held_line(h)):
+            if line:
+                print(line)
+
+
+def _held_line(h) -> str:
+    """How many newcomers' notes are held (standing.hold), and of how many people, or ""."""
+    held = standing.held_notes(h)
+    n = sum(len(notes) for *_, notes in held)
+    return "" if not n else (f"{n} note{' is' if n == 1 else 's are'} held, of {len(held)} "
+                             f"{'person' if len(held) == 1 else 'people'}: ham hub notes")
+
+
+def _ago(s) -> str:
+    """How long something has waited, from seconds."""
+    s = int(max(0, s))
+    return f"{s // 60} min" if s < 3600 else f"{s // 3600} h" if s < 172800 else f"{s // 86400} d"
 
 
 def _waits_line(h) -> str:
@@ -736,9 +750,8 @@ def _waits_line(h) -> str:
     if not waits:
         return ""
     waits.sort()
-    ago = lambda s: f"{s // 60} min" if s < 3600 else f"{s // 3600} h" if s < 172800 else f"{s // 86400} d"
     return (("1 change waits" if len(waits) == 1 else f"{len(waits)} changes wait") + " for you: "
-            + ", ".join(f"{i} ({who}, {ago(int(max(0, now - since)))})" for since, i, who in waits)
+            + ", ".join(f"{i} ({who}, {_ago(now - since)})" for since, i, who in waits)
             + f". ham task show {waits[0][1]}")
 
 
@@ -983,6 +996,8 @@ def cmd_hub(args):
         return _people(h, args)
     elif args.action == "vouch":
         return _vouch(h, args)
+    elif args.action == "notes":
+        return _notes_held(h, args)
     elif args.action == "remove":
         if not args.name:
             raise HamError("usage: ham hub remove <person> (an id, email or Tailscale login from `ham hub people`)")
@@ -1214,6 +1229,7 @@ def _vouch(h, args):
     if not args.name:
         raise HamError("usage: ham hub vouch <person> [--undo]   (an id, email or Tailscale login from `ham hub people`)")
     before = set(standing.waiting(h, board.load(h.ws)))
+    notes = {who: len(x) for who, _, x in standing.held_notes(h)}   # before: the hub's pass delivers them, maybe at once
     pid, freed = standing.vouch(h, args.name, args.undo)
     after = set(standing.waiting(h, board.load(h.ws)))
     moved = sorted(after - before if args.undo else before - after)
@@ -1223,10 +1239,48 @@ def _vouch(h, args):
               + (f"open again at once: {', '.join(freed)}" if freed else "they held no task"))
     else:
         print(f"vouched for {pid}: {n} that waited now go to the check, and their later ones are not held. "
+              f"{notes.get(pid, 0)} held note(s) of theirs are delivered on the hub's next pass. "
               f"To take it back: ham hub vouch {pid} --undo")
     if not standing.on(h):
         print("([board] hold_newcomers is false, so nothing is held on this run now)")
     h.handle([])
+    return 0
+
+
+def _notes_held(h, args):
+    """`ham hub notes [WHO]`: the notes of newcomers that wait for the owner (standing.hold), by person. It delivers
+    and changes nothing. Their words go through `standing.visible`, and each line of them is behind a prefix."""
+    pid = None
+    if args.name is not None:
+        pid, _ = h.person(args.name)
+        if pid is None:
+            raise HamError(f"nobody called {args.name!r} in this run: `ham hub people` lists them")
+    held, now, vouch = standing.held_notes(h, pid), h.clock(), []
+    if not held:
+        print("no notes are held" + (f" of {pid}" if pid else ""))
+        return 0
+    esc = lambda x: standing.visible(x, "")
+    for who, p, notes in held:
+        if not who:
+            head = "agents with no person on the list"
+        else:
+            head = esc(f"{who} ({p.get('login') or p.get('name') or 'no login'})")
+        if p.get("removed"):
+            head += ", removed from the run: these are not delivered"
+        elif standing.person_stage(p) == "newcomer" and p:
+            vouch.append(who)
+        elif who:
+            head += ", no newcomer: these are delivered on the hub's next pass"
+        print(f"{head}: {len(notes)} note{'' if len(notes) == 1 else 's'}")
+        for x in notes:
+            print(messages.lines({**{k: esc(x[k]) for k in ("thread", "from", "kind")},
+                                  "text": standing.visible(x["text"])}, f"{x['id']}, held for {_ago(now - x['t'])},"))
+        print()
+    if vouch and not standing.on(h):
+        print("([board] hold_newcomers is false, so all but a removed person's are delivered on the hub's next pass)")
+    if vouch:
+        print("To have a person's notes delivered, and all their changes let through to the check:")
+        print("\n".join(f"  ham hub vouch {who}" for who in vouch))
     return 0
 
 
@@ -3252,11 +3306,11 @@ def main(argv=None) -> int:
         ).add_argument("--json", action="store_true")
 
     p = add("hub", cmd_hub, "host shared runs: setup | new REPO | invite EMAIL | link --people N | link off L1 | links | "
-            "people | vouch PERSON [--undo] | remove PERSON | runs | init | password | mirror REPO|code-only|everything|off | revoke AGENT | key | serve | cycle | discord URL | require-code [SHA|hub|off] | "
+            "people | vouch PERSON [--undo] | notes [PERSON] | remove PERSON | runs | init | password | mirror REPO|code-only|everything|off | revoke AGENT | key | serve | cycle | discord URL | require-code [SHA|hub|off] | "
             "app OWNER | checks [github|hub]")
     p.add_argument("action", choices=("init", "password", "key", "revoke", "cycle", "serve", "discord", "new", "runs",
                                       "index", "invite", "people", "remove", "setup", "mirror", "require-code",
-                                      "app", "checks", "link", "links", "vouch"))
+                                      "app", "checks", "link", "links", "vouch", "notes"))
     p.add_argument("name", nargs="?")
     p.add_argument("ref", nargs="?", help="link off: the link to turn off (L1)")
     p.add_argument("--people", type=int, metavar="N", help="link: how many people it lets in (1 to 100)")

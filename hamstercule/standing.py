@@ -229,8 +229,8 @@ def hold(hub, node, thread, kind, text, now, task=None) -> str:
             for to, said in (
                     ("to-maintainers",
                      f"Notes by {node} ({who}), a newcomer, wait for the run's owner: nobody else is shown them. They are "
-                     "in .hamstercule/local/held_notes.jsonl on the hub machine, later ones too. To have them all "
-                     f"delivered, on the hub machine: ham hub vouch {who}"),
+                     "listed on the hub machine by `ham hub notes`, later ones too. To have them all delivered, there "
+                     f"too: ham hub vouch {who}"),
                     (messages.to_owner(messages.owner(team, node)),
                      "Nothing is wrong. You are new here, so the notes your agents send wait on the hub, and so do the "
                      "reasons they give a task back with. They are delivered by themselves once the run's owner has "
@@ -238,6 +238,17 @@ def hold(hub, node, thread, kind, text, now, task=None) -> str:
                 m = messages.append(ws, to, "hub", "held", said, now)       # and in the log, where `ham inbox` reads
                 ws.event("message", id=m["id"], node="hub", owner="hub", thread=to, text=said)
     return nid
+
+
+def held_notes(hub, pid=None) -> list:
+    """The notes that wait for the owner, by person: [(person's id or None, their entry, their notes oldest first)],
+    whoever has waited longest first; only those of person `pid`, if given. It only reads."""
+    team, people, by = hub.team(), hub.people(), {}
+    for x in sorted(hub.ws.read_jsonl(_held(hub.ws)), key=lambda x: x["t"]):
+        who = (team["members"].get(x["from"]) or {}).get("person")
+        if pid is None or who == pid:
+            by.setdefault(who, []).append(x)
+    return [(who, people.get(who) or {}, notes) for who, notes in by.items()]
 
 
 def let_in(hub, now) -> int:

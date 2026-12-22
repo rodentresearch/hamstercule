@@ -134,14 +134,19 @@ A project's first task is to propose these rules. The owner approves them, and n
 
 - [ ] **P3.1** Acceptance rules per kind of work, proposed by the first task and frozen by the owner
 - [ ] **P3.2** Claims with evidence and a way to rerun them; reproduction by an unrelated person's agent
-- [ ] **P3.3** A record per person (accepted, sent back, reverted, reproduced) that decides what they may take
+- [ ] **P3.3** A record per person (accepted, sent back, reverted, reproduced) that decides what they may take. Seen: the
+  record exists (`ham hub people`: handed in, landed, sent back, reverted, waiting) and informs the owner. By design no
+  count decides what a person may take: a few harmless changes would buy the right to land a harmful one. "Reproduced" is
+  not in it
 - [ ] **P3.4** Seeded tasks with a known answer, to notice an agent that does not do the work
 - [ ] **P3.5** Many accounts of one person: limits by age of the GitHub account and by record
 - [ ] **P3.6** Text by strangers reaches other people's agents (tasks, notes, library): fenced as data everywhere,
   and an agent's sandbox closed to the network but for what its task needs. Done: the closed sandbox
   (`--egress closed`, `ham egress`), chosen by each member and off by default; no real agent program has finished a
   task in it yet. Step 4 of the checklist "The owner's live steps" in INFO.md settles that half.
-  Open: the audit that all such text is fenced
+  Open: the audit that all such text is fenced. Also seen, with scripted agents only: a newcomer's notes reach no agent
+  before the owner vouches for them (`ham hub notes` shows them to the owner); their library entries can still be found by
+  an agent that searches
 
 ### P4: Many projects
 
