@@ -90,13 +90,16 @@ def _time(text) -> float | None:
 
 
 def said(log) -> str:
-    """The check's own part of a job's log: without GitHub's times, and without what follows the check."""
+    """The check's own part of a job's log: without GitHub's times, what GitHub did to set the machine up, and what
+    follows the check. GitHub opens the step by listing its environment, up to an `##[endgroup]`."""
     lines = [re.sub(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ?", "", ln) for ln in log.splitlines()]
     end = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].startswith("##[error]Process completed with")),
                None)
     if end is None:
         end = next((i for i in range(len(lines) - 1, -1, -1) if lines[i] == "Post job cleanup."), len(lines))
-    return "\n".join(lines[:end])
+    env = next((i for i, ln in enumerate(lines) if re.fullmatch(r"\s+HAM_SECONDS: \d+", ln)), None)
+    start = next((i + 1 for i in range(env, end) if lines[i] == "##[endgroup]"), 0) if env is not None else 0
+    return "\n".join(lines[start:end])
 
 
 def outcome(repo, run_id, timeout) -> dict:

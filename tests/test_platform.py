@@ -159,7 +159,10 @@ class GitHub:
             sh(tree, "checkout", "-q", inputs["commit"])
             p = subprocess.run(["timeout", inputs["seconds"], "sh", "-c", inputs["command"]], cwd=tree,
                                capture_output=True, text=True)
-            said = (p.stdout + p.stderr).splitlines()
+            said = ["##[group]Run actions/checkout@v7", "[command]/usr/bin/git version", "##[endgroup]",
+                    '##[group]Run timeout --kill-after=10 "$HAM_SECONDS" sh -c "$HAM_COMMAND"', "env:",
+                    f"  HAM_COMMAND: {inputs['command']}", f"  HAM_SECONDS: {inputs['seconds']}", "##[endgroup]",
+                    *(p.stdout + p.stderr).splitlines()]
             steps.append((actions.STEP, "failure" if p.returncode else "success"))
             result = "failure" if p.returncode else "success"
             if p.returncode:
@@ -416,8 +419,8 @@ class Checks(Platform):
     def test_a_failure_carries_its_exit_code_and_its_last_words(self):
         self.app()
         t = self.team()
-        got = self.result(t, "echo the sum is wrong; exit 3")
-        self.assertEqual((got["ok"], got["exit"], got["tail"]), (False, 3, "the sum is wrong"))
+        got = self.result(t, "echo '##[endgroup]'; echo the sum is wrong; exit 3")      # none of GitHub's own lines
+        self.assertEqual((got["ok"], got["exit"], got["tail"]), (False, 3, "##[endgroup]\nthe sum is wrong"))
         self.assertEqual(board.infra(got), "")
         got = self.result(t, "sleep 5", timeout=1)
         self.assertEqual((got["ok"], got["exit"], got["timed_out"]), (False, None, 1))
