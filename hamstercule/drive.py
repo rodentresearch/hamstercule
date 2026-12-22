@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import stream
+from . import egress, stream
 from .ws import HamError
 
 
@@ -439,6 +439,26 @@ def need_sandbox() -> Probe:
     return probe
 
 
+_netns: list = []
+
+
+def need_netns():
+    """An empty network namespace, which a sandbox with a closed network is made of, or a refusal with bubblewrap's
+    reason: an agent whose network is meant to be closed never runs with an open one. Tried once per process, apart
+    from LEVELS: a machine that can make no such namespace can still make the ordinary sandbox."""
+    need_sandbox()
+    if not _netns:
+        try:
+            p = subprocess.run([*confine(), "--unshare-net", "true"], capture_output=True, text=True, timeout=20)
+            why = "" if p.returncode == 0 else (p.stderr.strip().splitlines() or [f"exit {p.returncode}"])[-1][:300]
+        except (OSError, subprocess.TimeoutExpired) as e:
+            why = str(e)
+        _netns[:] = [why]
+    if _netns[0]:
+        raise HamError("this agent's network is to be closed (egress mode `closed`), and bubblewrap cannot make a "
+                       f"network namespace here: {_netns[0]}. It is not run with an open network instead")
+
+
 def guard_self():
     """Keep this process out of reach of a sandbox that has no /proc of its own: there, a program in it could
     read files through /proc/<this process>/root as this process sees them, outside the sandbox. A process that
@@ -513,16 +533,18 @@ def scripts_in(state, skip=(), depth=4, budget=5000, most=300) -> list:
 
 
 def sandbox(cwd, read=(), write=(), pins=(), config=None, h: Harness | None = None, cache=None, gpu=False,
-            scratch=None) -> list:
+            scratch=None, closed=False) -> list:
     """The command prefix that runs an agent inside bubblewrap (see `confine`: the system read-only, /tmp, /run and
-    the home directories empty, no other process in sight), the network as it is. Readable besides: `read`.
+    the home directories empty, no other process in sight). The network is the machine's own, unless `closed`: then
+    it is an empty one, with a loopback of its own and nothing else (see `WayOut`). Readable besides: `read`.
     Writable: `cwd` (the task's worktree) and `write`. `pins` stay read-only inside what is writable. The agent
     program's own directories are writable, because it keeps its login and its transcripts there, except for
     the parts a later session would load or run (and any script in them), which are made empty first where they
     are missing; a file it rewrites as it runs is a private copy at `config`, and a directory where it writes the
     helpers it runs (`Harness.scratch`) a private copy in the directory `scratch`.
     What this does not keep in: whatever the agent can read (the clone, the node's token, its own login) can
-    leave over the network, and it can still write transcripts and new files into its program's directory."""
+    leave over the network, when `closed` only to the hosts its proxy lets it reach; and it can still write
+    transcripts and new files into its program's directory."""
     probe = need_sandbox()
     if probe.drop:
         guard_self()
@@ -530,7 +552,7 @@ def sandbox(cwd, read=(), write=(), pins=(), config=None, h: Harness | None = No
     home = Path.home()
     ro = lambda path: ["--ro-bind", str(path), str(path)] if Path(path).exists() else []
     rw = lambda path: ["--bind", str(path), str(path)] if Path(path).exists() else []
-    out = confine(home, gpu=gpu)
+    out = [*confine(home, gpu=gpu), *(["--unshare-net"] if closed else [])]
     if cache:                           # caches first: the toolchains under ~/.cache are mounted inside them
         for spec in CACHES:
             mine = Path(cache) / Path(spec).name.lstrip(".")
@@ -580,6 +602,61 @@ def sandbox(cwd, read=(), write=(), pins=(), config=None, h: Harness | None = No
     for path in pins:
         out += ro(path)
     return [*out, "--chdir", str(cwd)]
+
+
+def egress_mode(box) -> str | None:
+    """What `box["egress"]` says of the agent's network: None (absent: as it is), "log" or "closed". A refusal for
+    anything else, which must not pass for an open network, and for `closed` where this machine cannot close it."""
+    way = (box or {}).get("egress")
+    if way is None:
+        return None
+    mode = way.get("mode") if isinstance(way, dict) else None
+    if mode not in ("log", "closed"):
+        raise HamError(f"not a setting for an agent's network: {way!r} (its mode is `log` or `closed`)")
+    if mode == "closed":
+        need_netns()
+    return mode
+
+
+class WayOut:
+    """What one run of one agent needs for `box["egress"]` = {"mode": "log" or "closed", "allow": [rule, ...], "exact":
+    [[host, port], ...]}: a proxy of its own in this process (egress.Proxy), its socket in a private directory, and
+    `words`, the relay that goes between the sandbox's command prefix and the agent's command. The sandbox gets
+    `read`, `pins` (the socket's directory, read-only, mounted last: the agent can connect and cannot put another
+    socket there) and `closed`. With no `box["egress"]` all of it is empty, and nothing is opened. Whoever makes one
+    closes it, however the run ends."""
+
+    def __init__(self, box):
+        mode = egress_mode(box)
+        self.closed, self.read, self.pins, self.words = mode == "closed", [], [], []
+        self.directory = self.proxy = None
+        if not mode:
+            return
+        way = box["egress"]
+        self.directory = tempfile.TemporaryDirectory(prefix="ham-egress-", ignore_cleanup_errors=True)
+        try:
+            path = Path(self.directory.name) / "socket"
+            self.proxy = egress.Proxy(path, way.get("allow"), way.get("exact"), log_only=not self.closed)
+        except BaseException:
+            self.directory.cleanup()
+            raise
+        # A server on this machine's localhost keeps its address inside: clients never send that to a proxy. Not in
+        # `log` mode, where the port is there already.
+        ports = {}
+        for host, port in sorted(self.proxy.exact) if self.closed else ():
+            if egress.loopback(host):
+                ports.setdefault(port, egress.joined(host, port))       # one port, one listener
+        script = Path(egress.__file__).resolve()
+        self.read = [script.parent, *installed(sys.executable)]
+        self.pins = [self.directory.name]
+        self.words = [sys.executable, "-I", str(script), "relay", str(path),
+                      *(w for port, to in ports.items() for w in ("--forward", f"{port}={to}")), "--mode", mode, "--"]
+
+    def close(self):
+        if self.proxy:
+            self.proxy.close()
+        if self.directory:
+            self.directory.cleanup()
 
 
 def private_copy(src, dest):
@@ -702,6 +779,7 @@ def agent_env(h: Harness, root, sandboxed=False) -> dict:
     program itself needs (`passes`, the variables its directories are named by), and what $HAM_AGENT_ENV names
     (`NAME` or `PREFIX_*`, separated by spaces or commas) for a program or a tool not known here."""
     env = dict(os.environ)
+    env.pop("HAM_EGRESS", None)         # what the relay tells an agent of its own network, not of the node's
     if sandboxed:
         extra = [w for w in re.split(r"[\s,]+", os.environ.get("HAM_AGENT_ENV", "")) if w]
         names = ENV_NAMES | set(h.passes) | {a[1:] for spec in h.state + h.read for a in spec.split("|")
@@ -869,15 +947,19 @@ def refuse_root(h: Harness, args):
                        "run `ham` as an ordinary user (on a server, make one: `useradd -m ham`)")
 
 
-def boxed(ws, h: Harness, base, box, copy=None, cache=None, task=None, write=(), scratch=None) -> list:
+def boxed(ws, h: Harness, base, box, copy=None, cache=None, task=None, write=(), scratch=None,
+          way: WayOut | None = None) -> list:
     """The bubblewrap command that one agent runs inside (see `sandbox`): its worktree and the node's `box`, the
     programs it starts (its own, `ham`, and the tools and MCP servers it may call) readable, and what tells git
     where the worktree's repository and hooks are pinned read-only, since the node runs git there afterwards,
-    outside the sandbox. `write` are more places it may write (a worker's copy socket)."""
+    outside the sandbox. `write` are more places it may write (a worker's copy socket); `way`, its way out to the
+    network when that is watched or closed: the relay it starts with ends the prefix."""
+    way = way or WayOut(None)
     seen = [p for exe in (base[0], "rsrc", "yt-dlp", "deno", "ham", *mcp_commands(h)) for p in installed(exe)]
     pins = [g for g in [ws.root / ".git", *ws.p("trees").glob("*/.git")] if g.exists()]
-    return sandbox(ws.root, [*box.get("read", []), *seen], [*box.get("write", []), *write], pins, copy, h, cache,
-                   gpu=(task or {}).get("compute") == "gpu", scratch=scratch)
+    return [*sandbox(ws.root, [*box.get("read", []), *seen, *way.read], [*box.get("write", []), *write],
+                     [*pins, *way.pins], copy, h, cache, gpu=(task or {}).get("compute") == "gpu", scratch=scratch,
+                     closed=way.closed), *way.words]
 
 
 PROBE = ("This is a check that you can run shell commands here, not a task: nothing else is wanted. Run this one "
@@ -892,12 +974,13 @@ def probe_commands(h: Harness, base, args, box=None, where=None, timeout=PROBE_T
     when the file says that word; (False, why) when it does not, with the end of what the program said; (None,
     why) when it cannot be told (its account is out of usage). Antigravity in a sandbox it could not write its
     helper in ran no command at all, and wrote answers that said so (T163)."""
+    egress_mode(box)                    # a refusal, before anything is made
     word = uuid.uuid4().hex
     base, args = connectors_off(h, base, args, where or tempfile.gettempdir())
     d = Path(tempfile.mkdtemp(prefix="ham-probe-", dir=where))
     target = d / "probe.txt"
     cmd = command(h, base, args, PROBE.format(cmd=f"printf %s {word} > {shlex.quote(str(target))}"))
-    copy = scratch = None
+    copy = scratch = way = None
     timed, out, err, rc = False, b"", b"", None
     try:
         if box is not None:
@@ -907,8 +990,13 @@ def probe_commands(h: Harness, base, args, box=None, where=None, timeout=PROBE_T
             if keep and h.scratch:
                 scratch = Path(keep) / f"{h.name}.probe.{word}.scratch"
             seen = [p for exe in (base[0], *mcp_commands(h)) for p in installed(exe)]
-            cmd = [*sandbox(d, [*box.get("read", []), *seen], list(box.get("write", [])), (), copy, h,
-                            task_cache(keep, "probe") if keep else None, scratch=scratch), *cmd]
+            try:
+                way = WayOut(box)
+            except OSError as e:
+                return False, f"could not open its way out to the network: {e}"
+            cmd = [*sandbox(d, [*box.get("read", []), *seen, *way.read], list(box.get("write", [])), way.pins, copy, h,
+                            task_cache(keep, "probe") if keep else None, scratch=scratch, closed=way.closed),
+                   *way.words, *cmd]
         env = agent_env(h, d, box is not None)
         env.pop("HAM_COPY_SOCKET", None)
         try:
@@ -920,6 +1008,8 @@ def probe_commands(h: Harness, base, args, box=None, where=None, timeout=PROBE_T
             out, err = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             timed = True
+            if box is not None:
+                end_tree(p.pid)
             with contextlib.suppress(OSError):
                 os.killpg(p.pid, signal.SIGKILL)
             out, err = p.communicate()
@@ -932,6 +1022,8 @@ def probe_commands(h: Harness, base, args, box=None, where=None, timeout=PROBE_T
         except OSError:
             got = ""
     finally:
+        if way:
+            way.close()
         if copy:
             copy.unlink(missing_ok=True)
         if scratch:
@@ -1318,6 +1410,10 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     directory of the node's that no agent can write, for the caches and config copies it mounts. With no sandbox
     to be had here, the task is refused (`need_sandbox`), never run outside one. Copies a worker starts (`ham copy`)
     run in the same sandbox.
+    The agent has this machine's network as it is, unless `box["egress"]` says otherwise (`WayOut`). With the mode
+    "closed" its sandbox has none: it reaches the hosts listed there and nothing else, through a proxy in this
+    process that lives as long as the run, and where that cannot be made the task is refused before anything starts.
+    With "log" the network stays open, and the agent is only told to use such a proxy, which notes the hosts.
     A program that streams what it does (`[drive] stream`, on as shipped) is read while it works. `activity` (a
     stream.Activity) collects a summary of its calls for the hub. A run whose last `loop_window` tool calls hold
     one call with one result `loop_repeats` times is ended as stuck. `started` is told the process (`pid`,
@@ -1328,6 +1424,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     apart from the urgent notes and their STEER_MAX; a program that reads nothing while it works gets none.
     `watch` (a CheckWatch) is fed the stream of any program that streams, and told when the run ends; its stop
     notes go in as the refocus notes do, to a program that reads messages while it works, and to no other."""
+    egress_mode(box)                    # a refusal, before anything is made
     h = h or HARNESSES["claude"]
     cfg = ws.cfg["drive"]
     streaming = bool(h.stream) and not h.custom and cfg.get("stream", True) is not False
@@ -1362,7 +1459,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     t0, limited, denied, feed, login = time.time(), None, [], None, None
     grace = float(cfg.get("result_grace", 300) or 0)
     quiet, idle, rest = None, None, b""     # since when it has shown no progress after its result; how long it did
-    pool = None
+    pool = way = None
     env = agent_env(h, ws.root, box is not None)
     env.pop("HAM_COPY_SOCKET", None)
     reader = stream.Stream(h.stream, activity, int(cfg.get("loop_repeats", 3) or 0),
@@ -1372,7 +1469,8 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
             pool = WorkerCopies(ws, task, h, logs, t0 + limit, box)
             env["HAM_COPY_SOCKET"] = pool.path
         if box is not None:
-            cmd = [*boxed(ws, h, base, box, copy, cache, task, [pool.directory.name] if pool else [], scratch),
+            way = WayOut(box)
+            cmd = [*boxed(ws, h, base, box, copy, cache, task, [pool.directory.name] if pool else [], scratch, way),
                    *cmd]
         keep_handed(log, ws.root, prompt)
         # The agent's report goes to files, not pipes: a process it leaves running (`server &`) would hold a pipe
@@ -1446,6 +1544,8 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
                     else:
                         (stop.wait if stop is not None else time.sleep)(0.5)
             finally:          # however the watching ends, the agent and whatever it left running end too
+                if box is not None:
+                    end_tree(p.pid)
                 with contextlib.suppress(OSError):
                     os.killpg(p.pid, signal.SIGKILL)
                 p.wait()
@@ -1480,6 +1580,8 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     except OSError as e:
         note = f"could not start: {e}"
     finally:
+        if way is not None:
+            way.close()
         if pool is not None:
             pool.close()
         if feed:
@@ -1703,6 +1805,36 @@ def left_running(group) -> list:
                 cmds.append(" ".join(words))
     cmds = [c for c in dict.fromkeys(cmds) if not any(c != o and c in o for o in cmds)]
     return [c if len(c) <= 100 else c[:99] + "…" for c in cmds]
+
+
+def end_tree(top):
+    """Kill the process `top` (a sandbox's bwrap, not reaped yet) and everything under it. Ending its group is not
+    enough where a sandbox has no process numbers of its own: the agent is in another session, and what should end it
+    with bwrap (--die-with-parent, a signal the kernel sends) is lost when AppArmor changes its profile as it starts,
+    as Ubuntu's does, or when the agent turns it off. All are stopped first, so that none can start another, or
+    leave the tree, between the look and the kill."""
+    found = set()
+    for _ in range(50):
+        under = {}
+        with contextlib.suppress(OSError):
+            for d in Path("/proc").iterdir():
+                if d.name.isdigit():
+                    with contextlib.suppress(OSError, ValueError, IndexError):
+                        under.setdefault(int((d / "stat").read_bytes().rsplit(b")", 1)[1].split()[1]), []).append(
+                            int(d.name))
+        tree = [top]
+        for pid in tree:
+            tree += under.get(pid, [])
+        new = [pid for pid in tree if pid not in found]
+        if not new:
+            break
+        for pid in new:
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGSTOP)
+        found.update(new)
+    for pid in found:
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
 
 
 def ended(p) -> bool:
