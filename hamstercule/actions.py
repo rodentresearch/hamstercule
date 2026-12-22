@@ -5,8 +5,8 @@ to a ref that is no branch, a workflow is started on it, and its outcome is the 
 owner puts on the project's default branch (templates/ham-check.yml). Three things keep the agents' code from
 anything worth having:
 
-- the change is pushed to refs/ham/check/<commit>: GitHub starts the project's other workflows, which may hold
-  secrets, only for branches and tags;
+- the change is pushed to refs/ham/check/<commit>: GitHub describes pushes that start the project's other workflows,
+  which may hold secrets, for branches and tags only, and the trial looks whether that is so;
 - the workflow holds no secret and a token that only reads (one that names a secret is refused here);
 - it runs on ham/checks, a branch that holds the workflow file and nothing else. On the default branch, a run could
   leave something in the cache that the project's real workflows later restore.
@@ -17,7 +17,10 @@ on the hub instead.
 The candidates of score rounds go the same way (`score`): the project and the one artifact as a commit, the frozen
 evaluator as the command. Its result is the evaluator's own exit code and output, or gate.NoVerdict. An evaluator
 that reads the owner's private data cannot go (`unmovable`), and before any candidate the champion is scored there,
-to see that GitHub gives the score this run has on record (`champion_differs`)."""
+to see that GitHub gives the score this run has on record (`champion_differs`).
+
+`ham hub checks github` (`turn_on`) first makes a trial of all this on the project's own GitHub (`trial`) and writes
+what it measured to .hamstercule/github_trial.md."""
 from __future__ import annotations
 
 import base64
@@ -35,6 +38,7 @@ import time
 import types
 import urllib.parse
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -53,6 +57,23 @@ LONGEST = 19800                 # seconds an evaluator may take there: GitHub en
 ANSWERS = 20                    # answers of `champion_differs` kept
 LOG_WAIT = 30.0                 # seconds a log GitHub does not give is asked for again, when it holds a score
 CLOSING = "##[error]Process completed with exit code"      # GitHub's last line on a step whose command failed
+TRIAL_RUNS, TRIAL_SLEEP = 4, 20                 # side by side; seconds each lasts, more than machines differ in starting
+TRIAL_LOG = 300.0               # the trial asks for a log longer than LOG_WAIT, to learn how long it takes
+# Guesses, as GitHub gives no figure: seconds the control's run may take to be listed, and seconds the ref's may take
+# after it. The trial's report gives the time measured.
+SEEN, GRACE = 120.0, 30.0
+PROBE, PROBE_PATH = "ham/probe", githubapp.WORKFLOWS + "ham-probe.yml"
+PROBE_TEXT = """# Runs on every push that holds this file. `ham hub checks github` uses it to see which pushes start a workflow.
+# Keep it on the branch ham/probe: never merge it.
+name: Hamstercule probe
+on: push
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo started
+"""
 _PUSH = threading.Lock()        # one push at a time: every run pushes BRANCH, and side by side they refuse each other
 WHEN = {"GIT_AUTHOR_NAME": "ham", "GIT_AUTHOR_EMAIL": "ham@localhost", "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z",
         "GIT_COMMITTER_NAME": "ham", "GIT_COMMITTER_EMAIL": "ham@localhost",
@@ -87,20 +108,20 @@ def unfit(text) -> str:
     return ""
 
 
-def new_file_url(repo, branch) -> str:
+def new_file_url(repo, branch, path=PATH, text=None) -> str:
     """GitHub's page for a new file, filled in: the person reads it and presses Commit."""
-    q = urllib.parse.urlencode({"filename": PATH, "value": template()})
+    q = urllib.parse.urlencode({"filename": path, "value": template() if text is None else text})
     return f"{githubapp.WEB}/{repo}/new/{urllib.parse.quote(branch)}?{q}"
 
 
-def alone(root, data) -> str:
-    """A commit with no parent that holds the workflow file and nothing else."""
+def alone(root, data, path=PATH, message="The workflow that runs checks") -> str:
+    """A commit with no parent that holds one workflow file and nothing else."""
     with githubapp.scratch_index() as env:
-        src = Path(env["GIT_INDEX_FILE"]).with_name(FILE)
+        src = Path(env["GIT_INDEX_FILE"]).with_name("workflow")
         src.write_bytes(data)
         blob = git(root, "hash-object", "-w", "--no-filters", str(src))
-        git(root, "update-index", "--add", "--cacheinfo", f"100644,{blob},{PATH}", env=env)
-        return git(root, "commit-tree", git(root, "write-tree", env=env), "-m", "The workflow that runs checks", env=WHEN)
+        git(root, "update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env)
+        return git(root, "commit-tree", git(root, "write-tree", env=env), "-m", message, env=WHEN)
 
 
 def _time(text) -> float | None:
@@ -142,9 +163,10 @@ def closed(log) -> int | None:
     return int(codes[-1]) if codes else None
 
 
-def job_log(repo, job, again=False, stop=None) -> tuple[str, bool]:
-    """(a job's log, True), or (why there is none, False); with `again`, once it was asked for during LOG_WAIT."""
-    until = time.time() + (LOG_WAIT if again else 0)
+def job_log(repo, job, again=False, stop=None, log_wait=None) -> tuple[str, bool]:
+    """(a job's log, True), or (why there is none, False); with `again`, once it was asked for during `log_wait`
+    seconds (LOG_WAIT when None)."""
+    until = time.time() + ((LOG_WAIT if log_wait is None else log_wait) if again else 0)
     lost = (HamError, http.client.HTTPException) if again else HamError         # the second: cut off on its way
     while True:
         try:
@@ -155,9 +177,12 @@ def job_log(repo, job, again=False, stop=None) -> tuple[str, bool]:
                 return f"(its log could not be read: {e})", False
 
 
-def outcome(repo, run_id, timeout, full=False, stop=None) -> dict:
+def outcome(repo, run_id, timeout, full=False, stop=None, log_wait=None) -> dict:
     """What a finished run came to, as a check's result. With `full` also what a score is read from: `log` (all the
-    check said), `log_read`, `closed` (see there) and `failed`, the first step that failed."""
+    check said), `log_read`, `closed` (see there) and `failed`, the first step that failed; and for the trial
+    `log_after`, the seconds from here, where the run was just seen to have ended, to having its log (None without
+    one), and `began` and `ended`, the job's times by GitHub's clock. `log_wait`: see job_log."""
+    t0 = time.time()
     jobs = githubapp.call(repo, "GET", f"/actions/runs/{run_id}/jobs")["jobs"]
     job = next((j for j in jobs if any(s.get("name") == STEP for s in j.get("steps") or [])), jobs[0] if jobs else None)
     if not job:
@@ -166,11 +191,12 @@ def outcome(repo, run_id, timeout, full=False, stop=None) -> dict:
     began, ended, made = _time(job.get("started_at")), _time(job.get("completed_at")), _time(job.get("created_at"))
     out = {**({"seconds": round(ended - began, 1)} if began and ended else {}),
            **({"queued": round(max(0.0, began - made), 1)} if began and made else {}), "url": job.get("html_url")}
-    log, read = job_log(repo, job, full, stop)
+    log, read = job_log(repo, job, full, stop, log_wait)
     failed = [n for n, c in steps.items() if c == "failure"]
     if full:
         out.update(log=said(log), log_read=read, closed=closed(log) if read else None,
-                   failed=failed[0] if failed else None)
+                   failed=failed[0] if failed else None, log_after=round(time.time() - t0, 2) if read else None,
+                   began=began, ended=ended)
     if job.get("conclusion") == "success" and steps.get(STEP) == "success":
         return {**out, "ok": True, "exit": 0, "tail": said(log)[-3000:]}
     if not failed or failed[0] in SETUP:        # canceled, no machine, or the change could not be fetched
@@ -189,8 +215,8 @@ def refused(why) -> dict:
     return {"ok": False, "exit": None, "tail": text, "error": text}
 
 
-def run(hub, name, commit, cmd, timeout, full=False) -> dict:
-    """Run one check on `commit` in GitHub Actions and wait for it. `full`: see outcome."""
+def run(hub, name, commit, cmd, timeout, full=False, log_wait=None) -> dict:
+    """Run one check on `commit` in GitHub Actions and wait for it. `full` and `log_wait`: see outcome."""
     team, stop, t0 = hub.team() or {}, getattr(hub, "stop", None), time.time()
     ref, run_id, finished = f"refs/ham/check/{commit}", None, False
     try:
@@ -216,7 +242,7 @@ def run(hub, name, commit, cmd, timeout, full=False) -> dict:
                 return {"ok": None, "interrupted": True, "seconds": round(time.time() - t0, 1)}
             if not finished:
                 raise HamError(f"no result after {round(time.time() - t0)}s ({githubapp.WEB}/{repo}/actions/runs/{run_id})")
-            return {"seconds": round(time.time() - t0, 1), **outcome(repo, run_id, timeout, full, stop)}
+            return {"seconds": round(time.time() - t0, 1), **outcome(repo, run_id, timeout, full, stop, log_wait)}
         finally:
             if run_id and not finished:
                 quietly(lambda: githubapp.call(repo, "POST", f"/actions/runs/{run_id}/cancel"))
@@ -229,7 +255,7 @@ def quietly(do):
     """Tidying up: a leftover ref or run does no harm."""
     try:
         do()
-    except HamError:
+    except (HamError, http.client.HTTPException, OSError):
         pass
 
 
@@ -305,7 +331,8 @@ def _frozen_in_git(ws, frozen):
         if rel.startswith(WS + "/"):        # it would be missing there, and the candidate would be blamed for it
             raise gate.NoVerdict(f"{rel} is protected but in {WS}/, which is not sent to GitHub: keep it elsewhere")
         if rel not in tree:
-            raise gate.NoVerdict(f"{rel} is protected but not in git")
+            raise gate.NoVerdict(f"{rel} is protected but not in git, so GitHub would not have it: commit it, or, if it must "
+                                 "stay private, run `ham hub checks hub`")
         if not tree[rel][0].startswith("100"):
             raise gate.NoVerdict(f"{rel} is protected but not a regular file in git")
         want[rel] = tree[rel][1], fp.get("sha")
@@ -327,7 +354,8 @@ def scoring_commit(ws, artifact, nonce, parent) -> str:
               if f and not f.startswith(WS + "/") and f != artifact and not f.startswith(artifact + "/")]
     if edited:
         raise gate.NoVerdict("tracked files differ from the last commit: " + ", ".join(edited[:10])
-                             + (f" and {len(edited) - 10} more" if len(edited) > 10 else ""))
+                             + (f" and {len(edited) - 10} more" if len(edited) > 10 else "")
+                             + ". GitHub scores the last commit: commit these changes or undo them")
     _frozen_in_git(ws, frozen)
     files = _artifact_files(ws, artifact)
     held = next((p for p in frozen if _overlap(artifact, p)), None) or \
@@ -520,9 +548,232 @@ def champion_differs(hub) -> str:
     return known[key]["why"]
 
 
-def turn_on(hub, out=print) -> int:
-    """`ham hub checks github`: see that everything is there, try it once on ham/main, and only then switch."""
+# --------------------------------------------------------------------------- the trial
+
+REPORT = "github_trial.md"
+TITLES = {"run": "A check runs", "score": "A noisy score comes back whole", "together": f"{TRIAL_RUNS} runs at once",
+          "log": "How soon a log can be read", "push": "Workflows started by a push to refs/ham/check/"}
+# What a careless evaluator might print, long and with lines like GitHub's own, then its score and a number on stderr
+NOISE = ("seq 1 40000; echo '##[error]Process completed with exit code 9.'; echo '::error::not an error'; "
+         "echo '##[endgroup]'; echo 'Post job cleanup.'; echo score 32.5; echo 99 >&2")
+NOISE_OUT = "".join(f"{i}\n" for i in range(1, 40001)) + ("##[error]Process completed with exit code 9.\n::error::not an "
+                                                         "error\n##[endgroup]\nPost job cleanup.\nscore 32.5\n")
+NOISE_ERR = "99\n"
+
+
+def _part(state, text, **more) -> dict:
+    return {"state": state, "text": text, **more}
+
+
+def _brief(text, most=400) -> str:
+    """A reason on one line; of a long one, how it starts and how it ends."""
+    text = " ".join(str(text).split())
+    return text if len(text) <= most else f"{text[:most // 2]} ... {text[-most // 2:]}"
+
+
+def side_by_side(got) -> int:
+    """The most runs that were at work at one moment, by GitHub's clock."""
+    spans = [(g["began"], g["ended"]) for g in got if g.get("began") and g.get("ended")]
+    return max((sum(b <= at < e for b, e in spans) for at, _ in spans), default=0)
+
+
+def pushed_runs(repo, sha) -> list:
+    """The runs GitHub lists for a commit. A dispatched run is listed under BRANCH's commit, so these are a push's."""
+    got = githubapp.call(repo, "GET", f"/actions/runs?head_sha={sha}&per_page=100")
+    return [r for r in got["workflow_runs"] if r.get("head_sha") == sha]
+
+
+def _started(runs) -> dict:
+    return _part("started", f"such a push started {runs[0].get('path')} ({runs[0].get('html_url')})")
+
+
+def probe(hub, repo) -> tuple[bytes | None, str]:
+    """The workflow that every push starts, as GitHub has it on PROBE, or (None, why there is none to use). A person
+    puts it there, once: the App may not add a workflow. The branch for it is made here."""
+    try:
+        got = githubapp.call(repo, "GET", f"/contents/{PROBE_PATH}?ref={urllib.parse.quote(PROBE, safe='')}")
+    except githubapp.GitHubError as e:
+        if e.status != 404:
+            raise
+        rc, there, err = git_rc(hub.root, "ls-remote", f"{githubapp.WEB}/{repo}.git", f"refs/heads/{PROBE}",
+                                env=githubapp.auth_env(repo), timeout=NET)
+        if rc:
+            raise HamError(f"could not look for the branch {PROBE}: {err[-300:]}")
+        if not there:
+            data = workflow(repo)
+            if data is None:
+                raise HamError(f"{PATH} is not on the default branch")
+            push(hub.root, repo, f"{alone(hub.root, data)}:refs/heads/{PROBE}")
+        return None, (f"no run was listed for the trial's {TRIAL_RUNS} commits, but that shows nothing without a workflow "
+                      f"that every push starts. To add one, once, on the branch {PROBE}: open this, press Commit, and "
+                      f"run `ham hub checks github` again: {new_file_url(repo, PROBE, PROBE_PATH, PROBE_TEXT)}")
+    data = base64.b64decode(got["content"])
+    if data.decode(errors="replace").split() != PROBE_TEXT.split():
+        return None, (f"{PROBE_PATH} on the branch {PROBE} is not the file this trial gives, so it was not used: delete "
+                      "that branch and run `ham hub checks github` again")
+    return data, ""
+
+
+def pushes(hub, repo, shas) -> dict:
+    """Does a push to refs/ham/check/ start a workflow? `started` whenever a run is listed for a commit pushed there.
+    `none` only beside a control: the same file in another commit, pushed to a branch AFTER the ref, whose run was
+    listed, while none was for the ref's commit, then or GRACE seconds on. Anything else is `not known`."""
+    for sha in shas:
+        runs = pushed_runs(repo, sha)
+        if runs:
+            return _started(runs)
+    data, why = probe(hub, repo)
+    if data is None:
+        return _part("not known", why)
+    root, stop, nonce = hub.root, getattr(hub, "stop", None), secrets.token_hex(8)
+    ours, control = (alone(root, data, PROBE_PATH, f"A trial: {what} ({nonce})") for what in ("the ref", "a branch"))
+    ref, branch = f"refs/ham/check/{ours}", f"refs/heads/{PROBE}-{nonce}"
+    try:
+        push(root, repo, f"{ours}:{ref}")
+        push(root, repo, f"{control}:{branch}")
+        t0, took = time.time(), None
+        while True:
+            now = time.time() - t0              # before the looks: the last one at the ref is GRACE after the control's
+            runs = pushed_runs(repo, ours)
+            if runs:
+                return _started(runs)
+            if took is not None and now >= took + GRACE:
+                return _part("none", f"such a push starts no workflow: the run of the same file pushed to a branch was "
+                                     f"listed after {took:.1f} s, and none for the ref's commit {now - took:.0f} s later")
+            if took is None:
+                if pushed_runs(repo, control):
+                    took = time.time() - t0
+                elif now >= SEEN:
+                    return _part("not known", f"the run that a push to a branch starts was not listed within {SEEN:g} s, "
+                                              "so that none is listed for the ref shows nothing")
+            if stop.wait(POLL) if stop is not None else time.sleep(POLL):
+                return _part("not known", "stopped before there was an answer")
+    finally:
+        for made in (ref, branch):
+            quietly(lambda: push(root, repo, f":{made}"))
+
+
+def _score_part(got, nonce) -> dict:
+    if got.get("error") or got.get("ok") is None:
+        return _part("not known", f"its run gave no answer: {_brief(got.get('error') or 'stopped')}")
+    if got.get("failed") not in (None, STEP):
+        return _part("not known", f"it did not get to run: the step {got['failed']!r} failed ({got.get('url')})")
+    if not got.get("log_read"):
+        return _part("failed", f"its log could not be read within {TRIAL_LOG:g} s ({got.get('url')})")
+    frame = unframed(got["log"], nonce)
+    if frame is None:
+        return _part("failed", f"it is not all there in the log, which has {len(got['log'])} characters ({got.get('url')})")
+    code, out, err = frame
+    if frame != (0, NOISE_OUT, NOISE_ERR):
+        return _part("failed", f"what came back is not what was printed: exit {code}, {len(out)} characters on stdout for "
+                               f"{len(NOISE_OUT)}, {len(err)} on stderr for {len(NOISE_ERR)} ({got.get('url')})")
+    return _part("works", f"exit 0, and all {len(out)} characters on stdout and {len(err)} on stderr came back as printed")
+
+
+def _together_part(got, passed, wall) -> dict:
+    most = side_by_side(got)
+    untimed = sum(not (g.get("began") and g.get("ended")) for g in passed)
+    state = "failed" if len(passed) < len(got) else "not known" if untimed else "works" if most == len(got) else "failed"
+    waits = ", ".join(str(g.get("queued", "?")) for g in got)
+    errors = dict.fromkeys(_brief(g["error"], 200) for g in got if g.get("error"))
+    return _part(state, f"{len(passed)} of {len(got)} passed, {most} at one moment, {wall:.0f} s in all; they waited "
+                        f"{waits} s for a machine" + (f"; GitHub gave no times for {untimed}" if untimed else "")
+                        + "".join(f"; {e}" for e in errors))
+
+
+def _log_part(got) -> dict:
+    """`longest`: the longest wait seen, in words."""
+    waits = [g["log_after"] for g in got if g.get("log_read")]
+    unread = sum(g.get("log_read") is False for g in got)
+    how = f"asked every {POLL:g} s; a score waits {LOG_WAIT:g} s"
+    never = f"{unread} not within {TRIAL_LOG:g} s"
+    if not waits:
+        return _part("not known", f"no log was read: {never if unread else 'no run got that far'} ({how})",
+                     longest=f"over {TRIAL_LOG:g} s")
+    return _part("works" if not unread and max(waits) <= LOG_WAIT else "failed",
+                 f"read {', '.join(f'{w:.1f}' for w in waits)} s after the run was seen to end"
+                 + (f", {never}" if unread else "") + f" ({how})",
+                 longest=f"over {TRIAL_LOG:g} s" if unread else f"{max(waits):.1f} s")
+
+
+def trial(hub, repo) -> dict:
+    """Try all that checks and scores need of GitHub, on ham/main: TRIAL_RUNS runs at once, one with a noisy score, and
+    then what a push starts. {part of TITLES: {"state", "text" (with the numbers measured), ...}}, where a part that
+    fails keeps no other from being told."""
     from . import board
+    root, stop, nonce = hub.root, getattr(hub, "stop", None), secrets.token_hex(8)
+    main = git(root, "rev-parse", board.MAIN)
+    # `run` deletes its commit's ref when it ends, so no two may share one: ham/main's files, and a message of its own
+    shas = [git(root, "commit-tree", main + "^{tree}", "-p", main, "-m", f"A trial, run {n + 1} ({nonce})", env=WHEN)
+            for n in range(TRIAL_RUNS)]
+    cmds = [framed_cmd(f"{NOISE}; sleep {TRIAL_SLEEP}", "", nonce)] + [f"sleep {TRIAL_SLEEP}"] * (TRIAL_RUNS - 1)
+
+    def one(sha, cmd) -> dict:
+        try:
+            return run(hub, "trial", sha, cmd, TRIAL_SLEEP + 60, full=True, log_wait=TRIAL_LOG)
+        except Exception as e:                  # whatever it is, it is this run's failure and not the trial's
+            return refused(f"{type(e).__name__}: {e}")
+    t0 = time.time()
+    with ThreadPoolExecutor(TRIAL_RUNS) as pool:
+        try:
+            got = list(pool.map(one, shas, cmds))
+        except BaseException:                   # Ctrl-C: each run cancels itself and tidies up, and the pool waits for it
+            if stop is not None:
+                stop.set()
+            raise
+    wall, passed = time.time() - t0, [g for g in got if g.get("ok")]
+    if passed:
+        ran = _part("works", f"{len(passed)} of {len(got)} runs passed ({passed[0].get('url')})", url=passed[0].get("url"))
+    else:                                       # the last one's words, not the first's: those are the noise
+        why = next((g["error"] for g in got if g.get("error")), None) or got[-1].get("tail") or "stopped"
+        ran = _part("failed", f"none of {len(got)} runs passed: {_brief(why)}")
+    parts = {"run": ran, "score": _score_part(got[0], nonce), "together": _together_part(got, passed, wall),
+             "log": _log_part(got)}
+    try:
+        parts["push"] = pushes(hub, repo, shas)
+    except Exception as e:                      # refused, or GitHub is away: the other parts stand
+        parts["push"] = _part("not known", f"it could not be found out: {_brief(str(e) or type(e).__name__)}")
+    return parts
+
+
+def report(repo, parts) -> str:
+    """The trial as a page. It names the address that was asked, so that a stand-in's cannot pass for GitHub's."""
+    rows = []
+    for part, p in parts.items():
+        text = " ".join(p["text"].split()).replace("|", "\\|")
+        rows.append(f"| {TITLES[part]} | {p['state']} | {text} |\n")
+    return (f"# Trial of checks on GitHub\n\n{time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}, repository {repo}, asked "
+            f"at {githubapp.API}\n\n| What | Result | Measured |\n|---|---|---|\n{''.join(rows)}")
+
+
+def decide(parts, rounds) -> tuple[str, list]:
+    """(why checks may not go to GitHub after this trial, or '', and what the owner should know if they do)."""
+    state = {part: p["state"] for part, p in parts.items()}
+    if state["run"] != "works":
+        return "no run passed", []
+    if state["push"] == "started":
+        return ("a push to refs/ham/check/ starts workflows, so code that nobody checked could meet the project's "
+                "secrets"), []
+    if state["score"] == "failed" and rounds:
+        return "a score does not come back whole, and this run has rounds to score", []
+    notes = []
+    if state["score"] == "failed":
+        notes.append("a score does not come back whole: this run has no rounds, so its checks can go there, but rounds "
+                     "could not be scored there")
+    if state["together"] == "failed":
+        notes.append("the runs did not all pass side by side: keep `parallel` at 1 under [board]")
+    if state["log"] != "works":
+        notes.append(f"the longest wait for a log was {parts['log']['longest']}, and a score waits {LOG_WAIT:g} s (LOG_WAIT in "
+                     "hamstercule/actions.py): one whose log comes later is not read, and is tried again")
+    unknown = [TITLES[part] for part, st in state.items() if st == "not known"]
+    if unknown:
+        notes.append(f"still not known: {'; '.join(unknown)}")
+    return "", notes
+
+
+def turn_on(hub, out=print) -> int:
+    """`ham hub checks github`: see that everything is there, make the trial and write its report, and only then
+    switch, if nothing it found speaks against it (`decide`)."""
     team = hub.team() or {}
     repo = githubapp.remote_repo(hub.root, team.get("mirror") or "origin")
     if not (team.get("github_app") and repo):
@@ -544,11 +795,23 @@ def turn_on(hub, out=print) -> int:
             out(f"One thing first: the workflow that runs the checks. Open this, read it, and press Commit "
                 f"(on {where}):\n\n  {new_file_url(repo, where)}\n\nThen run this again.")
         return 1
-    out("trying it: one run on ham/main that does nothing (a minute or so) ...")
-    got = run(hub, "trial", git(hub.root, "rev-parse", board.MAIN), "true", 60)
-    if not got.get("ok"):
-        out(f"that did not work, so checks stay where they are: {got.get('tail') or 'stopped'}")
+    out(f"trying it: {TRIAL_RUNS} short runs on ham/main at once, and 1 more if {PROBE} holds the probe (a few minutes) ...")
+    parts = trial(hub, repo)
+    for part, p in parts.items():
+        out(f"  {TITLES[part]}: {p['state']}. {p['text']}")
+    ws.write_text(ws.p(REPORT), report(repo, parts))
+    out(f"written to {WS}/{REPORT}")
+
+    def stay(why) -> int:
+        if (hub.team() or {}).get("check_on") == "github":
+            out(f"checks were on GitHub already and are not switched off: {why}. To run them on this machine again: "
+                "`ham hub checks hub`")
+        else:
+            out(f"checks stay where they are: {why}")
         return 1
+    why, notes = decide(parts, rounds)
+    if why:
+        return stay(why)
     if rounds:
         if ws.state().get("champion"):
             out("comparing the champion's score there with the recorded one ...")
@@ -557,12 +820,13 @@ def turn_on(hub, out=print) -> int:
         except gate.NoVerdict as e:
             why = str(e)
         if why:
-            out(f"checks stay where they are: {why}")
-            return 1
+            return stay(why)
     switch(hub, "github")
+    for note in notes:
+        out(note)
     if rounds and ws.cfg["eval"].get("private_on_hub") is True:
         out("private_on_hub is true: held-out and final commands go on reading members' files on this machine")
-    out(f"checks now run in {repo}'s GitHub Actions, never on this machine: {got.get('url')}")
+    out(f"checks now run in {repo}'s GitHub Actions, never on this machine: {parts['run']['url']}")
     return 0
 
 

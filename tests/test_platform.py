@@ -16,6 +16,7 @@ import time
 import unittest
 import unittest.mock
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -48,12 +49,23 @@ class GitHub:
     def __init__(self, tmp, pem):
         self.tmp, self.bare, self.pem = Path(tmp), Path(tmp) / "github.git", pem
         sh(self.tmp, "init", "-q", "--bare", str(self.bare))
+        hook = self.bare / "hooks" / "post-receive"         # every push is on record, also of a ref deleted later
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(f"#!/bin/sh\ncat >> '{self.tmp}/pushed'\n")
+        hook.chmod(0o755)
         self.on = True                      # is the App installed on the repository?
         self.calls, self.runs, self.pulls, self.minted, self.leaked = [], {}, [], 0, []
         self.fail = None                    # a step that fails before the check
         self.conclude = None                # what a run ends as instead of running
         self.hang = False
         self.unreadable = False             # a finished job's log is not given
+        self.fires = False                  # does a ref that is no branch or tag start workflows?
+        self.shown = 0                      # looks at a commit before the runs its push started are listed; None: never
+        self.late = 0                       # times each log is refused before it is given
+        self.refuse = 0                     # this many dispatches are refused
+        self.serial = False                 # one machine only: no two runs at one moment
+        self.garble = lambda log: log       # what becomes of a log
+        self.looks, self.asked = {}, {}     # looks at each commit; times each log was asked for
         self.numbers = threading.Lock()     # dispatches come side by side
         self.life = 3600
         hub = self
@@ -123,8 +135,15 @@ class GitHub:
         path = path.removeprefix(f"/repos/{REPO}")
         if path == "":
             return h.say(200, {"default_branch": "main"})
-        if path == f"/contents/{actions.PATH}":
-            got = subprocess.run(["git", "show", f"main:{actions.PATH}"], cwd=self.bare, capture_output=True)
+        query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(h.path).query))
+        if path == "/actions/runs":
+            sha = query["head_sha"]
+            self.looks[sha] = self.looks.get(sha, 0) + 1
+            return h.say(200, {"workflow_runs": self.push_runs(sha) if self.shown is not None and
+                               self.looks[sha] > self.shown else []})
+        if path in (f"/contents/{actions.PATH}", f"/contents/{actions.PROBE_PATH}"):
+            got = subprocess.run(["git", "show", f"{query.get('ref', 'main')}:{path.removeprefix('/contents/')}"],
+                                 cwd=self.bare, capture_output=True)
             return h.say(200, {"content": base64.encodebytes(got.stdout).decode()}) if got.returncode == 0 \
                 else h.say(404, {"message": "Not Found"})
         if path == "/pulls":
@@ -134,6 +153,9 @@ class GitHub:
             return h.say(200, self.pulls)
         if path.endswith("/dispatches"):
             with self.numbers:
+                if self.refuse:
+                    self.refuse -= 1
+                    return h.say(403, {"message": "secondary rate limit"})
                 n = len(self.runs) + 1
                 self.runs[n] = {}
             self.runs[n] = self.work(n, body)
@@ -148,6 +170,10 @@ class GitHub:
         m = re.fullmatch(r"/actions/jobs/(\d+)/logs", path)
         if m and self.unreadable:
             return h.say(503, {"message": "Service Unavailable"})
+        if m:
+            self.asked[m[1]] = self.asked.get(m[1], 0) + 1
+            if self.asked[m[1]] <= self.late:
+                return h.say(404, {"message": "Not Found"})
         if m:
             return h.say(302, None, Location=f"{self.url}/blob/{m[1]}")
         h.say(404, {"message": f"nothing at {path}"})
@@ -176,12 +202,26 @@ class GitHub:
                 code = p.returncode if p.returncode > 0 else 128 - p.returncode
                 said.append(f"##[error]Process completed with exit code {code}.")
         said.append("Post job cleanup.")
+        began, ended = (f"2026-12-22T10:{n:02}:04Z", f"2026-12-22T10:{n:02}:11Z") if self.serial else \
+            ("2026-12-22T10:00:04Z", "2026-12-22T10:00:11Z")
         return {"inputs": inputs, "ref": body["ref"], "refs": self.refs(),
-                "log": "\n".join(f"2026-12-22T10:00:00.1234567Z {ln}" for ln in said),
+                "log": self.garble("\n".join(f"2026-12-22T10:00:00.1234567Z {ln}" for ln in said)),
                 "job": {"id": n, "conclusion": result, "html_url": f"https://github.com/acme/app/actions/runs/{n}",
-                        "created_at": "2026-12-22T10:00:00Z", "started_at": "2026-12-22T10:00:04Z",
-                        "completed_at": "2026-12-22T10:00:11Z",
+                        "created_at": "2026-12-22T10:00:00Z", "started_at": began, "completed_at": ended,
                         "steps": [{"name": k, "conclusion": c} for k, c in steps]}}
+
+    def push_runs(self, sha) -> list:
+        """The runs that pushes of this commit started: GitHub takes the workflows from the pushed commit."""
+        record, out = self.tmp / "pushed", []
+        for ln in record.read_text().splitlines() if record.exists() else []:
+            _, new, ref = ln.split()
+            if new != sha or not (ref.startswith(("refs/heads/", "refs/tags/")) or self.fires):
+                continue
+            for name in sh(self.bare, "ls-tree", "-r", "--name-only", sha, githubapp.WORKFLOWS).split():
+                if re.search(r"^on: push$", sh(self.bare, "show", f"{sha}:{name}"), re.M):
+                    out.append({"head_sha": sha, "event": "push", "path": name,
+                                "html_url": f"https://github.com/{REPO}/actions/runs/99"})
+        return out
 
     def refs(self) -> list:
         return sh(self.bare, "for-each-ref", "--format=%(refname)").split()
@@ -206,7 +246,7 @@ class Platform(unittest.TestCase):
         self.addCleanup(self.gh.close)
         for p in (unittest.mock.patch.dict(os.environ, {"HAM_CONFIG_DIR": str(self.tmp / "config")}),
                   unittest.mock.patch.object(githubapp, "API", self.gh.url),
-                  unittest.mock.patch.object(actions, "POLL", 0.02)):
+                  unittest.mock.patch.multiple(actions, POLL=0.02, TRIAL_SLEEP=0, TRIAL_LOG=5.0, SEEN=5.0, GRACE=0.2)):
             p.start()
             self.addCleanup(p.stop)
         githubapp._TOKENS.clear()
@@ -505,6 +545,165 @@ class Checks(Platform):
                          actions.NOT_RUN)
 
 
+class Trial(Platform):
+    """`ham hub checks github`: the trial, its report, and what it decides."""
+    GOOD = dict(run="works", score="works", together="works", log="works", push="not known")
+
+    def setUp(self):
+        super().setUp()
+        self.app()
+        self.t = self.team()
+
+    def probe(self, text=None):
+        """What the hub and then a person do, once."""
+        root = self.t.hub.root
+        sh(root, "push", "-q", str(self.gh.bare), f"{actions.alone(root, b'x')}:refs/heads/{actions.PROBE}")
+        self.commit({actions.PROBE_PATH: text or actions.PROBE_TEXT}, actions.PROBE)
+
+    def tidy(self, dispatches=4):
+        self.assertEqual(len([c for c in self.gh.calls if c[1].endswith("/dispatches")]), dispatches)
+        self.assertEqual([r for r in self.gh.refs() if "/ham/check/" in r or f"{actions.PROBE}-" in r], [])
+
+    def go(self, **want) -> dict:
+        self.gh.calls.clear()
+        parts = actions.trial(self.t.hub, REPO)
+        self.assertEqual({k: p["state"] for k, p in parts.items()}, {**self.GOOD, **want}, parts)
+        self.tidy()
+        return {k: p["text"] for k, p in parts.items()}
+
+    def turn(self, code, on, *words, **want) -> str:
+        """`ham hub checks github` ends with `code`; it said `words`, and the report holds the five results."""
+        self.gh.calls.clear()
+        self.t.ws.p(actions.REPORT).unlink(missing_ok=True)
+        lines = []
+        self.assertEqual(actions.turn_on(self.t.hub, lines.append), code, lines)
+        said, page = "\n".join(lines), self.t.ws.p(actions.REPORT).read_text()
+        self.assertEqual(self.t.hub.team().get("check_on"), "github" if on else None)
+        for word in words:
+            self.assertIn(word, said)
+        self.assertIn("4 short runs", lines[0])
+        for k, state in {**self.GOOD, **want}.items():
+            self.assertIn(f"  {actions.TITLES[k]}: {state}. ", said)
+            self.assertIn(f"| {actions.TITLES[k]} | {state} | ", page)
+        self.assertIn(REPO, page)
+        self.assertIn(self.gh.url, page)                            # a stand-in's report cannot pass for GitHub's
+        self.assertIn(time.strftime("%Y-", time.gmtime()), page)
+        self.tidy()
+        return said
+
+    def test_all_good_with_the_probe_though_runs_are_listed_late(self):
+        self.probe()
+        self.gh.shown = 3
+        text = self.go(push="none")
+        self.assertIn("all 229003 characters on stdout and 3 on stderr", text["score"])
+        self.assertIn("4 of 4 passed, 4 at one moment", text["together"])
+        self.assertRegex(text["push"], r"starts no workflow: .* listed after \d+\.\d s")
+        self.assertIn(f"refs/heads/{actions.PROBE}", self.gh.refs())
+        pushed = [ln.split()[2] for ln in (self.gh.tmp / "pushed").read_text().splitlines()
+                  if set(ln.split()[1]) != {"0"}]                   # the ref goes first, so its run has the longer time
+        self.assertRegex(" ".join(pushed[-2:]), rf"^refs/ham/check/\w+ refs/heads/{actions.PROBE}-\w+$")
+
+    def test_the_first_time_the_probes_branch_is_made_and_the_second_gives_an_answer(self):
+        said = self.turn(0, True, "still not known: Workflows started by a push")
+        self.assertEqual(sh(self.gh.bare, "ls-tree", "-r", "--name-only", actions.PROBE), actions.PATH)
+        url = urllib.parse.urlsplit(re.search(r"https://\S+/new/\S+", said)[0])
+        self.assertEqual(url.path, f"/{REPO}/new/{actions.PROBE}")
+        form = dict(urllib.parse.parse_qsl(url.query))
+        self.assertEqual(form, {"filename": actions.PROBE_PATH, "value": actions.PROBE_TEXT})
+        self.assertIn(url.query, self.t.ws.p(actions.REPORT).read_text())
+        made = sh(self.gh.bare, "rev-parse", actions.PROBE)
+        self.go()                                                   # not pressed yet: asked for again, nothing made
+        self.assertEqual(sh(self.gh.bare, "rev-parse", actions.PROBE), made)
+        self.commit({form["filename"]: form["value"].replace("\n", "\r\n")}, actions.PROBE)      # as a browser sends it
+        self.assertNotIn("not known", self.turn(0, True, push="none"))
+
+    def test_a_push_that_starts_a_workflow_keeps_checks_off_github(self):
+        self.probe()
+        self.gh.fires, self.gh.shown = True, 3
+        self.turn(1, False, "checks stay where they are: a push to refs/ham/check/ starts workflows", "ham-probe.yml",
+                  push="started")
+
+    def test_the_projects_own_workflow_starts(self):
+        self.commit({".github/workflows/ci.yml": "on: push\n"})
+        root = self.t.hub.root
+        sh(root, "fetch", "-q", str(self.gh.bare), "main")
+        sh(root, "update-ref", "refs/heads/ham/main", "FETCH_HEAD")
+        self.gh.fires = True
+        self.assertIn(".github/workflows/ci.yml", self.go(push="started")["push"])
+        self.assertNotIn(f"refs/heads/{actions.PROBE}", self.gh.refs())
+
+    def test_silence_without_the_controls_run_is_not_an_answer(self):
+        self.probe()
+        self.gh.shown = None
+        with unittest.mock.patch.object(actions, "SEEN", 0.3):
+            self.assertIn("not listed within 0.3 s", self.go()["push"])
+
+    def test_a_probe_that_is_another_file_is_not_pushed(self):
+        self.probe(actions.PROBE_TEXT.replace("echo started", "echo other"))
+        self.assertIn("is not the file this trial gives", self.go()["push"])
+
+    def test_a_refused_push_of_the_probe_is_not_known_and_leaves_nothing(self):
+        self.probe()
+
+        def push(root, repo, *specs, real=actions.push):
+            if any(f":refs/heads/{actions.PROBE}-" in x and not x.startswith(":") for x in specs):
+                raise HamError("could not push: refused")
+            return real(root, repo, *specs)
+        with unittest.mock.patch.object(actions, "push", push):
+            self.assertIn("could not push: refused", self.go()["push"])
+
+    def test_a_log_that_is_late(self):
+        self.gh.late = 3
+        self.go()
+        self.gh.asked.clear()
+        with unittest.mock.patch.object(actions, "LOG_WAIT", 0.01):
+            said = self.turn(0, True, "a score waits 0.01 s (LOG_WAIT", log="failed")
+        self.assertRegex(said, r"read \d+\.\d, \d+\.\d, \d+\.\d, \d+\.\d s after the run was seen to end \(asked every 0.02 s")
+        self.assertRegex(said, r"the longest wait for a log was \d+\.\d s")
+
+    def test_a_log_that_never_comes(self):
+        self.gh.unreadable = True
+        with unittest.mock.patch.object(actions, "TRIAL_LOG", 0.2):
+            self.turn(0, True, "this run has no rounds", "the longest wait for a log was over 0.2 s", "a score waits 30 s",
+                      "still not known: How soon a log", score="failed", log="not known")
+
+    def test_a_log_that_is_cut(self):
+        self.gh.garble = lambda log: re.sub(r"\n[^\n]*ham-end \w+ 0(?=\n)", "", log)
+        self.turn(0, True, "this run has no rounds", "not all there in the log", score="failed")
+
+    def test_one_dispatch_is_refused(self):
+        self.gh.refuse = 1
+        self.gh.calls.clear()
+        parts = actions.trial(self.t.hub, REPO)                     # any of the four, the noisy one too
+        self.assertEqual((parts["run"]["state"], parts["together"]["state"]), ("works", "failed"))
+        self.assertIn("3 of 4 passed", parts["together"]["text"])
+        self.assertIn("secondary rate limit", parts["together"]["text"])
+        self.tidy()
+
+    def test_an_unexpected_error_is_one_runs_failure(self):
+        def outcome(repo, run_id, *a, real=actions.outcome):
+            if run_id == 2:
+                raise RuntimeError("odd")
+            return real(repo, run_id, *a)
+        self.gh.calls.clear()
+        with unittest.mock.patch.object(actions, "outcome", outcome):
+            parts = actions.trial(self.t.hub, REPO)
+        self.assertEqual((parts["run"]["state"], parts["together"]["state"]), ("works", "failed"))
+        self.assertIn("RuntimeError: odd", parts["together"]["text"])
+        self.tidy()
+
+    def test_one_machine_at_a_time_is_not_four_at_once(self):
+        self.gh.serial = True
+        self.turn(0, True, "4 of 4 passed, 1 at one moment", "keep `parallel` at 1", together="failed")
+
+    def test_nothing_runs(self):
+        self.gh.conclude = "cancelled"
+        want = dict(run="failed", score="not known", together="failed")
+        self.turn(1, False, "checks stay where they are: no run passed", "ended as 'cancelled'", **want)
+        self.on_github(self.t)
+        self.turn(1, True, "on GitHub already and are not switched off: no run passed", "`ham hub checks hub`", **want)
+
+
 def binpack(tmp):
     """examples/binpack as a set-up project next to its remote (test_team.project)."""
     root, remote = tmp / "hub", tmp / "remote.git"
@@ -643,12 +842,14 @@ class Scores(Platform):
         before, cfg = self.gh.refs(), self.ws.cfg["eval"]
         (self.root / "README.md").write_text("edited\n")
         self.refused("differ from the last commit: README.md")
+        self.refused("README.md. GitHub scores the last commit: commit these changes or undo them")
         sh(self.root, "checkout", "-q", "README.md")
         (self.root / ".git" / "info" / "exclude").write_text("data/secret.json\n")
         (self.root / "data" / "secret.json").write_text("1")
         cfg["protected"].append("data/secret.json")
         self.ws.freeze()
         self.refused("data/secret.json is protected but not in git")
+        self.refused("so GitHub would not have it: commit it, or, if it must stay private, run `ham hub checks hub`")
         cfg["protected"].pop()
         frozen = self.ws.freeze()
         self.ws.write_json(self.ws.p("frozen.json"), {**frozen, "data/items.json": {"sha": "0" * 64}})      # as with git-lfs
@@ -787,7 +988,7 @@ class Scores(Platform):
         for _ in range(2):
             self.refused("No module named 'bins'")
         names = lambda: [r["inputs"]["name"] for r in self.gh.runs.values()]
-        self.assertEqual(names(), ["trial", "score"])                       # the bad answer is kept
+        self.assertEqual(names(), ["trial"] * 4 + ["score"])                       # the bad answer is kept
         sh(self.root, "add", "-f", "tools/bins.py")
         sh(self.root, "commit", "-qm", "the file it needs")
         self.gh.unreadable = True
@@ -804,6 +1005,19 @@ class Scores(Platform):
         cfg["min_delta"] = 29.0
         self.assertEqual(self.scored()["score"], 3.0)
         self.assertEqual(len(names()), n + 7)
+
+    def test_a_run_with_rounds_moves_only_when_a_score_comes_back(self):
+        t = self.pack()
+        actions.switch(t.hub, "hub")
+        said = []
+        self.gh.garble = lambda log: re.sub(r"\n[^\n]*ham-end \w+ 0(?=\n)", "", log)
+        self.assertEqual(actions.turn_on(t.hub, said.append), 1)
+        self.assertIn("checks stay where they are: a score does not come back whole", said[-1])
+        self.assertIn("| A noisy score comes back whole | failed |", self.ws.p(actions.REPORT).read_text())
+        self.assertNotIn("check_on", t.hub.team())
+        self.gh.garble = lambda log: log
+        self.assertEqual(actions.turn_on(t.hub, said.append), 0)
+        self.assertEqual(t.hub.team()["check_on"], "github")
 
     def test_ham_score_on_the_hubs_machine_goes_there_and_a_members_copy_scores_itself(self):
         t = self.pack()
