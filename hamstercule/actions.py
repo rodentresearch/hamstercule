@@ -97,7 +97,7 @@ def workflow(repo) -> bytes | None:
 
 def unfit(text) -> str:
     """Why this workflow may not run agents' code, or ''."""
-    if re.search(r"\$\{\{[^}]*\bsecrets\b", text) or re.search(r"^\s*secrets\s*:", text, re.M):
+    if re.search(r"\$\{\{.*?\bsecrets\b", text, re.I | re.S) or re.search(r"^\s*secrets\s*:", text, re.I | re.M):
         return "it uses a secret, which the agents' code it runs could read"
     if re.search(r":\s*[\"']?write(-all)?\b", text):
         return "it asks for a permission to write"
@@ -145,11 +145,12 @@ def said(log) -> str:
     """The check's own part of a job's log: without GitHub's times, what GitHub did to set the machine up, and what
     follows the check. GitHub opens the step by listing its environment, up to an `##[endgroup]`."""
     lines = plain(log)
-    end = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].startswith("##[error]Process completed with")),
+    env = listed(lines)
+    floor = env if env is not None else 0
+    end = next((i for i in range(len(lines) - 1, floor - 1, -1) if lines[i].startswith("##[error]Process completed with")),
                None)
     if end is None:
-        end = next((i for i in range(len(lines) - 1, -1, -1) if lines[i] == "Post job cleanup."), len(lines))
-    env = listed(lines)
+        end = next((i for i in range(len(lines) - 1, floor - 1, -1) if lines[i] == "Post job cleanup."), len(lines))
     start = next((i + 1 for i in range(env, end) if lines[i] == "##[endgroup]"), 0) if env is not None else 0
     return "\n".join(lines[start:end])
 
@@ -202,9 +203,11 @@ def outcome(repo, run_id, timeout, full=False, stop=None, log_wait=None) -> dict
     if not failed or failed[0] in SETUP:        # canceled, no machine, or the change could not be fetched
         why = f"the step {failed[0]!r} failed" if failed else f"the run ended as {job.get('conclusion')!r}"
         return {**out, **refused(f"{why} ({job.get('html_url')})")}
-    codes = re.findall(r"##\[error\]Process completed with exit code (\d+)", log)
-    code = int(codes[-1]) if codes else 1
-    if failed[0] == STEP and code in (124, 137):
+    code = closed(log)
+    if code is None:
+        codes = re.findall(r"##\[error\]Process completed with exit code (-?\d+)", log)
+        code = int(codes[-1]) if codes else 1
+    if failed[0] == STEP and (code == 124 or code == 137 and (out.get("seconds") is None or out["seconds"] >= timeout)):
         return {**out, "ok": False, "exit": None, "timed_out": timeout, "tail": said(log)[-3000:]}
     return {**out, "ok": False, "exit": code,
             "tail": ("" if failed[0] == STEP else f"the step {failed[0]!r}, before the check, failed:\n") + said(log)[-3000:]}
@@ -534,8 +537,9 @@ def champion_differs(hub) -> str:
     except (HamError, http.client.HTTPException, OSError) as e:
         raise gate.NoVerdict(f"{NOT_RUN}: {e or type(e).__name__}")
     frozen = {rel: fp.get("sha") for rel, fp in ws.read_json(ws.p("frozen.json"), {}).items() if rel != f"{WS}/config.toml"}
-    key = hashlib.sha256(json.dumps([ws.cfg["eval"], frozen, rev(hub.root, "HEAD"), hashlib.sha256(flow).hexdigest()],
-                                    sort_keys=True, default=str).encode()).hexdigest()
+    champ_id = {k: champ.get(k) for k in ("source", "score", "artifact", "stored", "commit")}
+    key = hashlib.sha256(json.dumps([ws.cfg["eval"], frozen, rev(hub.root, "HEAD"), hashlib.sha256(flow).hexdigest(),
+                                     champ_id], sort_keys=True, default=str).encode()).hexdigest()
     path = ws.p("local", "score_github.json")
     known = ws.read_json(path, {})
     if key not in known:

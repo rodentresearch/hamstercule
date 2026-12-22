@@ -15,7 +15,6 @@ import fcntl
 import html
 import json
 import os
-import pwd
 import re
 import shlex
 import shutil
@@ -28,9 +27,11 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import githubapp
+from . import githubapp, service as servicemod
 from .service import HAM                    # this checkout's `ham`: the services run it, wherever it is kept
 from .ws import WS, HamError
+
+_user = servicemod.user
 
 
 ROOT = Path(os.environ.get("HAM_HUB_ROOT") or "~/ham-hub").expanduser()
@@ -75,11 +76,16 @@ def runs(root=ROOT) -> list:
             cluster = json.loads((d / WS / "local" / "compute.json").read_text()).get("executors", {})
         except (OSError, ValueError, AttributeError):
             cluster = {}
+        leased = {r.get("item") for r in (board.get("tasks") or {}).values()
+                  if isinstance(r, dict) and r.get("state") == "leased" and r.get("item")}
+        working = sum(1 for i, x in items.items() if x.get("state") in ("checking", "integrating")
+                      or (x.get("state") == "open" and i in leased))
+        open_ = sum(1 for i, x in items.items() if x.get("state") == "open" and i not in leased)
         out.append({"name": d.name, "dir": str(d), "url": team.get("url"), "port": port,
                     "loop": f"{loop.get('n', 1)}: {loop.get('phase', 'brainstorm')}" if loop else "", "executors": sum(1 for x in cluster.values() if isinstance(x, dict)
                                                                        and now - (x.get("t") or 0) <= 60),
                     "status": st.get("status"), "members": len(live & set(team.get("members", {}))),
-                    "open": count("open"), "working": count("checking", "review", "integrating"),
+                    "open": open_, "working": working,
                     "done": count("completed"), "pr": team.get("pr_url"), "mirror": team.get("mirror"),
                     "upstream": team.get("upstream")})
     return out
@@ -230,8 +236,11 @@ def _check_serve_path(path, port, https=SERVE_PORT, status=None):
 
 def serve_path(path, port, https=SERVE_PORT) -> str:
     """Publish http://127.0.0.1:<port> at <path> of this machine's tailnet HTTPS address. Returns the error, if any."""
-    p = subprocess.run(["tailscale", "serve", "--bg", f"--https={https}", f"--set-path={path}",
-                        f"http://127.0.0.1:{port}"], capture_output=True, text=True, timeout=60)
+    try:
+        p = subprocess.run(["tailscale", "serve", "--bg", f"--https={https}", f"--set-path={path}",
+                            f"http://127.0.0.1:{port}"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return str(e)[-400:]
     return "" if p.returncode == 0 else (p.stderr or p.stdout).strip()[-400:]
 
 
@@ -248,7 +257,10 @@ def install_service(unit, instance=None, settings=()) -> str:
         (dest / f"{name}.d" / "hamstercule.conf").write_text(
             "# written by `ham hub new`: where this run is kept\n[Service]\n" + "".join(f"{ln}\n" for ln in settings))
     for cmd in (["daemon-reload"], ["enable", "--now", name]):
-        p = subprocess.run(["systemctl", "--user", *cmd], capture_output=True, text=True, timeout=60)
+        try:
+            p = subprocess.run(["systemctl", "--user", *cmd], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return str(e)[-300:]
         if p.returncode:
             return (p.stderr or p.stdout).strip()[-300:]
     return ""
@@ -362,8 +374,8 @@ def new(repo, name=None, root=ROOT, branch=None, discord=None, service=True, pub
     name = re.sub(r"[^A-Za-z0-9_-]+", "-", name or Path(repo.rstrip("/")).name.removesuffix(".git")).strip("-")
     if not name:
         raise HamError("give the run a --run-name")
-    if name.lower() == "index":         # index.env is the index's own settings
-        raise HamError("a run cannot be called index: that name is the index's. Give it another --run-name")
+    if name.lower() in ("index", "v1", "mcp", "git"):   # reserved by the index and the hub's API routing
+        raise HamError(f"a run cannot be called {name}: that name is reserved. Give it another --run-name")
     dest = root / name
     if dest.exists():
         raise HamError(f"{dest} exists already: a run of that name is here (`ham hub runs`), or pick another "
@@ -422,7 +434,7 @@ def new(repo, name=None, root=ROOT, branch=None, discord=None, service=True, pub
         _check_serve_path(f"/{name}", port, https)
         err = serve_path(f"/{name}", port, https)
         if err:
-            problems.append(f"tailscale serve refused: {err} (once: `sudo tailscale set --operator={_user()}`)")
+            problems.append(f"tailscale serve refused: {err} (once: `sudo tailscale set --operator={servicemod.user()}`)")
     return {"name": name, "dir": str(dest), "port": port, "url": url, "problems": problems,
             "pr": "opens once the first change lands" if h.team().get("upstream") else None}
 
@@ -465,7 +477,7 @@ def index_html(items, host=None) -> str:
 
 
 def logins(run_dir) -> set:
-    """The Tailscale logins a run lets in: people invited or joined, less those removed."""
+    """The Tailscale logins a run lets in (lowercased): people invited or joined, less those removed."""
     d = Path(run_dir) / WS
     try:
         people = json.loads((d / "local" / "people.json").read_text())
@@ -476,9 +488,10 @@ def logins(run_dir) -> set:
     except (OSError, ValueError, AttributeError):
         members = {}
     people = people if isinstance(people, dict) else {}
-    gone = {p.get("login") for p in people.values() if isinstance(p, dict) and p.get("removed")}
-    held = {p.get("login") for p in people.values() if isinstance(p, dict) and not p.get("removed")}
-    held |= {m.get("login") for m in members.values() if isinstance(m, dict)}
+    low = lambda v: v.strip().lower() if isinstance(v, str) and v.strip() else None
+    gone = {low(p.get("login")) for p in people.values() if isinstance(p, dict) and p.get("removed")}
+    held = {low(p.get("login")) for p in people.values() if isinstance(p, dict) and not p.get("removed")}
+    held |= {low(m.get("login")) for m in members.values() if isinstance(m, dict)}
     return held - gone - {None, ""}
 
 
@@ -494,9 +507,11 @@ def visible(items, login, owner) -> list:
     """The runs one caller of the index may see: every run, for the machine's owner; for anyone else, the runs
     that let them in and those whose status page is public. Someone shared onto the machine for one run does not
     learn of the others."""
-    if login and login == owner:
+    who = login.strip().lower() if isinstance(login, str) else ""
+    own = owner.strip().lower() if isinstance(owner, str) else ""
+    if who and who == own:
         return items
-    return [r for r in items if public_status(r["dir"]) or (login and login in logins(r["dir"]))]
+    return [r for r in items if public_status(r["dir"]) or (who and who in logins(r["dir"]))]
 
 
 def index_mark(root=ROOT) -> Path:
@@ -511,7 +526,7 @@ def serve_index(root=ROOT, host="127.0.0.1", port=INDEX_PORT, every=30):
     fails runs the old commit from a copy of its own (selfupdate.run_copy). The index keeps nothing in memory."""
     from . import selfupdate, tailscale
     from .httpd import SECURITY_HEADERS, Server
-    name, owner = tailnet_name(), tailscale.self_login()
+    info = {"name": tailnet_name(), "owner": tailscale.self_login()}
 
     class Index(BaseHTTPRequestHandler):
         timeout = 30
@@ -529,15 +544,19 @@ def serve_index(root=ROOT, host="127.0.0.1", port=INDEX_PORT, every=30):
                 ctype = "application/json"
             elif path in ("", "/runs.json"):
                 from . import peers
+                if not info["owner"]:               # tailscaled may have come up after ham-index started
+                    info["owner"] = tailscale.self_login()
+                if not info["name"]:
+                    info["name"] = tailnet_name()
                 login = self.headers.get("Tailscale-User-Login", "").strip()
                 if login and not peers.from_tailscale(self.client_address, self.server.server_address):
                     login = ""          # a program on this machine, not Tailscale, sent it
-                items = visible(runs(root), login, owner)
+                items = visible(runs(root), login, info["owner"])
                 if path:            # no local port or folder: they are this machine's business
                     data, ctype = json.dumps([{k: v for k, v in r.items() if k not in ("dir", "port")}
                                               for r in items]).encode(), "application/json"
                 else:
-                    data, ctype = index_html(items, name).encode(), "text/html; charset=utf-8"
+                    data, ctype = index_html(items, info["name"]).encode(), "text/html; charset=utf-8"
                 code = 200
             else:
                 data, code = b"not found", 404
@@ -579,11 +598,6 @@ def _run(cmd, timeout=30) -> tuple:
         return 127, str(e)
 
 
-def _user() -> str:
-    """Who runs this, from the system: $USER is whatever the environment says, and goes into sudo commands."""
-    return pwd.getpwuid(os.getuid()).pw_name
-
-
 def shown(how) -> str:
     """A step's command as a person would type it."""
     return how[2] if how[:2] == ["sh", "-c"] else shlex.join(how)
@@ -593,7 +607,7 @@ def setup_steps() -> list:
     """What a machine needs to host runs, each as (what, done, how to do it: a command, as a list of its words, or a
     sentence)."""
     from . import tailscale
-    user = _user()
+    user = servicemod.user()
     have_ts = bool(shutil.which("tailscale"))
     st = tailscale.status() if have_ts else {}
     running = st.get("BackendState") == "Running"
@@ -627,6 +641,7 @@ SHARED_RULE = """  To let the people you invite reach the hubs and nothing else 
 def use_token(api_key) -> str:
     """Check a Tailscale access token and keep it. Returns '' or why it will not do."""
     from . import tailscale
+    api_key = str(api_key or "").strip()
     try:
         info = tailscale.key_info(api_key)
     except HamError as e:
@@ -685,7 +700,7 @@ def setup(ask, out=print, api_key=None, yes=False) -> int:
             missing += code != 0
         else:
             missing += 1
-    host = next(iter(tailscale.status().get("Self", {}).get("TailscaleIPs") or []), "<this machine's Tailscale IP>")
+    host = next(iter((tailscale.status().get("Self") or {}).get("TailscaleIPs") or []), "<this machine's Tailscale IP>")
     out("\n" + SHARED_RULE.format(console=tailscale.CONSOLE, host=host, port=SERVE_PORT))
     out("\n" + ("This machine is ready to host runs: `ham hub new <owner/repo>`, then `ham hub invite <email>`."
                 if not missing else f"{missing} thing(s) still to do: run `ham hub setup` again once they are."))

@@ -301,7 +301,7 @@ def _path_hits(text, files, base):
     """Every file a path in the text resolves to, once per mention, in order of appearance."""
     out = []
     for m in MENTION_PATH.finditer(text):
-        p = m.group(0).lstrip("./")
+        p = re.sub(r"^(?:\./)+", "", m.group(0)).lstrip("/")
         out += [p] if p in files else [f for f in files if f.endswith("/" + p)] or base.get(Path(p).name, [])
     return out
 
@@ -721,12 +721,13 @@ def changed(repo, sha, parent=None):
     return [p for p in out.splitlines() if p and not p.startswith(SKIP)]
 
 
-_CHANGED: dict = {}         # landed sha -> changed paths: a commit never changes
+_CHANGED_PATHS: dict = {}   # (repo, landed sha) -> changed paths: a commit never changes
 
 
 def _changed_cached(repo, sha, cdir):
-    if sha in _CHANGED:
-        return _CHANGED[sha]
+    key = (str(repo), sha)
+    if key in _CHANGED_PATHS:
+        return _CHANGED_PATHS[key]
     f = cdir / f"diff-{sha}.json"
     try:
         res = json.loads(f.read_text())
@@ -741,7 +742,7 @@ def _changed_cached(repo, sha, cdir):
             os.replace(tmp, f)
         except OSError:
             pass
-    _CHANGED[sha] = res
+    _CHANGED_PATHS[key] = res
     return res
 
 
@@ -998,7 +999,7 @@ def _sel_bm25(ctx):
     return list(ctx["seed"]["order"])
 
 
-_CHANGED: dict = {}     # (repo, sha) -> _changed_syms of that commit
+_CHANGED: dict = {}         # (repo, sha) -> _changed_syms of that commit
 
 
 def _changed_syms(repo, parent, sha, files) -> list:

@@ -356,8 +356,9 @@ people the owner invited by name, those who joined with the run's password, agen
 key`), and people who came by a link made before this rule. What waits is every change a newcomer's agents make, and
 anyone's change for a task with a newcomer's words behind it, since harm can be asked for in words and written by a
 trusted agent. Their words are behind a task when they posted it, when a triage made it from an idea, problem or finding
-they shared, and when their agent asked a question about it or flagged its check (the words are shown, since they must
-be answered). If the triage's plan named no source, every newcomer's idea, problem or finding that was open then counts,
+they shared, when their agent asked a question about it or flagged its check (the words are shown, since they must
+be answered), and when it builds on what they answered: it comes after (`--after T034`), or names in its text, a task
+that they ended with an answer or as "no change", or one that itself came after such an answer. If the triage's plan named no source, every newcomer's idea, problem or finding that was open then counts,
 also one the plan closed; the hub notes the entries on the task. For what the other planners make, only what they name
 by its id counts: the authors of each library entry (`K012`), and who asked for each task (`T034`), named in the plan.
 That is a round's `plan.json` for its `build` tasks, `intake.json` for an intake's, `decision.json` for the parts of an
@@ -368,8 +369,8 @@ as the task would. With several newcomers behind a task, its change waits until 
 or releases it. A change that waits is not merged, not checked (a check runs the change's code), not landed and not put
 on the mirror. The report, files and lessons handed in with it stay on the hub machine too, off `ham/state` and so out
 of the mirror and members' copies, until it is released or its people are vouched for; what a dropped change left is
-removed when the task is next handed in. A task finished as "no change" and a research answer are not held: they are
-published with their files. It holds up no other task but those that come after it, and its author is told that nothing
+removed when the task is next handed in. A task finished as "no change" and a research answer are not held, only
+the changes that build on them: they are published with their files. It holds up no other task but those that come after it, and its author is told that nothing
 is wrong.
 
 The owner is told of a change in `ham status` on the hub machine (the longest wait first), on Discord if the run posts
@@ -398,8 +399,21 @@ things under way, counting changes that wait and tasks held, all their agents to
 unfinished posted tasks, also all agents together: the next is refused, with the reason and the ids of the three. A task
 they post may not name someone else's in `duplicates` or `supersedes`, which would put their words on its thread.
 
-A newcomer's notes wait too: to a task somebody else posted, to an owner, the maintainers or the team, and the reason
-their agent gives such a task back with. Until the owner has vouched for them these are in no prompt, inbox, event log
+A task a newcomer posts, a change or a question, waits as `proposed`: it is given to nobody's agent, theirs neither,
+since it would be done unattended on its member's machine, where the agent can read that member's login. The owner is
+told in `ham status`, on Discord and in a note to the maintainers, and lets it on on the hub machine:
+
+```sh
+ham task show T031            # what it asks for
+ham task approve T031         # this task, as it reads now; a change made for it still waits for `ham task release`
+ham hub vouch sam             # or all of sam's, now and later
+```
+
+A task posted before the rule was turned on, or before `ham hub vouch sam --undo`, waits too, unless a person approved it
+or an agent is at work on it.
+
+A newcomer's notes wait too: to a task, to an owner, the maintainers or the team, and the reason
+their agent gives a task back with. Until the owner has vouched for them these are in no prompt, inbox, event log
 or mirror, only on the hub machine, where `ham hub notes` prints them: whose each is, its id, thread and wait, and its
 words behind `  | `, with control and invisible characters written out. It delivers nothing, and ends with the `ham
 hub vouch` line for each person who can be vouched for. (The file is `.hamstercule/local/held_notes.jsonl`.) The
@@ -407,7 +421,8 @@ sender gets the id `held#3`. When a person's first note is held, they are told t
 maintainers whose notes wait and how to read them, without the words (`ham inbox`); the hub's log has a line for each
 note. The hub delivers them by itself, in order and dated then, on its next pass after `ham hub vouch` (which says how
 many), an invite by the exact login or email, or the rule being turned off. A removed person's notes are marked so and
-not delivered. A note on a task the newcomer posted goes through at once, since changes for that task wait anyway. The
+not delivered. A note on a task the newcomer posted themselves waits as any other: the owner approves the task as it
+reads, and a later note would change what is asked for. The
 takeover note of a task a newcomer's agent held leaves out its last line and its file names. The hub also posts none of
 their milestones to the feed, and quotes none of their progress lines, notes or reports in `ham ask-peer`. Those stay in
 the event log and the files, where someone who looks finds them; [Limits](#limits) says where else their words still go.
@@ -427,8 +442,9 @@ ham library confirm K012      # this one; as any confirmed entry, it then also g
 ```
 
 On its next pass the hub puts what was let in into the index and announces it. An invite by the exact login or email, or
-the rule being turned off, lets them in as well. `ham hub vouch sam --undo` withholds them again, all but the confirmed
-ones, and so does `ham library confirm K012 --undo` for one; the published git history keeps what was once out.
+the rule being turned off, lets them in as well. An entry of theirs may replace (`supersedes`) only their own, and
+a lesson of theirs amends nobody else's: what was replaced leaves the index, while theirs would not be in it yet. `ham
+hub vouch sam --undo` withholds them again, all but the confirmed ones, and so does `ham library confirm K012 --undo` for one; the published git history keeps what was once out.
 
 Two things that no hold on a change covers wait as well. The check commands an R&D loop's blueprint proposes, which the
 hub runs, are not tried while a newcomer is behind any of the track's builds, also not once the owner released one of
@@ -1770,7 +1786,9 @@ and run each setup several times: single runs differ from each other by as much 
 - The hold on newcomers' changes is only as good as the owner's reading. Once released, or once its author is vouched
   for, a harmful change lands if it passes its check. A newcomer's words can still reach other agents: their library
   entries are in neither the planner's digest nor `INDEX.md`, but `ham recall` by an ordinary worker still finds them; one
-  that a person confirmed is in every agent's instructions; the tasks they post are on the board, and their progress
+  that a person confirmed is in every agent's instructions; an idea of theirs is read by the agent that does a triage, and
+  what it makes of it is given out with no approval, though the change waits; the tasks they post are listed on the board
+  before they are approved; their progress
   lines in the event log and on Discord; questions and flags are shown, since they must be answered; their research
   answers are accepted and published without a hold; and a landed task of theirs is named, with its report's anchors, to
   later tasks on the same files. `ham hub vouch --undo` calls back no delivered note, and no entry that somebody already

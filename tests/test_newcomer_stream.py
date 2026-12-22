@@ -173,7 +173,7 @@ class Entries(unittest.TestCase):
 
     def test_a_trusted_agents_answer_to_a_newcomers_question(self):
         m = self.begin()
-        q = m.post(f"{SECRET} which line does calc.py lack?", body="x", kind="research")["id"]
+        q = test_standing.approved(self, m.post(f"{SECRET} which line does calc.py lack?", body="x", kind="research")["id"])
         self.does(q)
         k = self.item(q)["finding"]
         self.kept(k, "alice", m)
@@ -189,7 +189,7 @@ class Entries(unittest.TestCase):
 
     def test_a_pitfall_with_the_title_of_a_newcomers_task(self):
         m = self.begin()
-        i = m.post(f"{SECRET} tidy calc", body="x", check="tests")["id"]
+        i = test_standing.approved(self, m.post(f"{SECRET} tidy calc", body="x", check="tests")["id"])
         self.hand_in(self.alice, {i: {"write": {"BROKEN": "x\n"}}})
         self.ham("task", "release", i, "--commit", self.item(i)["sub"])
         (e,) = library.entries(self.t.ws)

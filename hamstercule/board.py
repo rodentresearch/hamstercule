@@ -34,8 +34,8 @@ from pathlib import Path
 from . import context, feed, gate, library, messages, render, seed
 from . import standing as newcomers      # `standing` is a function here
 from .engine import HEADING, Task, next_id, sections
-from .gitio import IDENT, blob_sizes, git, git_rc, rev, strip_workspace
-from .ws import WS, HamError, globbed, norm_pattern
+from .gitio import IDENT, git, git_rc, rev, strip_workspace
+from .ws import DEFAULTS, WS, HamError, globbed, norm_pattern
 
 MAIN = "refs/heads/ham/main"
 KINDS = {"do": "build", "research": "research", "triage": "plan", "scout": "research", "intake": "plan",
@@ -86,21 +86,13 @@ def save(ws, st):
     ws.write_json(ws.p("board", "state.json"), st)
 
 
-_SEEN: dict = {}
+_CACHE_LOCK = threading.Lock()
 
 
 def descriptor(ws, item_id):
-    """A task's descriptor. Read once per change of the file: every view and every step asks for all of them."""
-    path = ws.p("board", f"{item_id}.json")
-    try:
-        s = path.stat()
-        mark = (s.st_mtime_ns, s.st_size, s.st_ino)     # a rewrite within one clock tick still changes size or inode
-    except OSError:
-        return None
-    hit = _SEEN.get(str(path))
-    if hit is None or hit[0] != mark:
-        hit = _SEEN[str(path)] = (mark, ws.read_json(path))
-    return dict(hit[1]) if hit[1] else None
+    """A task's descriptor, served through Workspace.read_json's thread-safe stat cache."""
+    d = ws.read_json(ws.p("board", f"{item_id}.json"))
+    return d if isinstance(d, dict) and d else None
 
 
 def digest(d) -> str:
@@ -230,12 +222,15 @@ def wide(ws, p) -> bool:
     if (ws.root / p).is_dir():
         return True
     key, now = (str(ws.root), p), time.time()
-    hit = _FOLDER.get(key)
+    with _CACHE_LOCK:
+        hit = _FOLDER.get(key)
     if hit is None or hit[0] < now:
         rc, out, _ = git_rc(ws.root, "cat-file", "-t", f"{MAIN}:{p}", timeout=30)
-        hit = _FOLDER[key] = (now + 60, rc == 0 and out.strip() == "tree")
-        if len(_FOLDER) > 4096:
-            _FOLDER.pop(next(iter(_FOLDER)))
+        hit = (now + 60, rc == 0 and out.strip() == "tree")
+        with _CACHE_LOCK:
+            _FOLDER[key] = hit
+            if len(_FOLDER) > 4096:
+                _FOLDER.pop(next(iter(_FOLDER)))
     return hit[1]
 
 
@@ -257,11 +252,14 @@ def blocking(ws, st, item_id, beats=None) -> tuple[list, int | None]:
         if not (item.get("base") and item.get("sub")):
             return scope, None
         key = (item["base"], item["sub"])
-        if key not in _SUBMITTED:
-            _SUBMITTED[key] = changed(ws.root, *key)
-            if len(_SUBMITTED) > 4096:
-                _SUBMITTED.pop(next(iter(_SUBMITTED)))
-        files = _SUBMITTED[key]
+        with _CACHE_LOCK:
+            files = _SUBMITTED.get(key)
+        if files is None:
+            files = changed(ws.root, *key)
+            with _CACHE_LOCK:
+                _SUBMITTED[key] = files
+                if len(_SUBMITTED) > 4096:
+                    _SUBMITTED.pop(next(iter(_SUBMITTED)))
         return [p for p in scope if not wide(ws, p)] + [f for f in files if f not in scope], len(files)
     many = [p for p in scope if wide(ws, p)]
     if not many:
@@ -290,7 +288,7 @@ def blocking_text(ws, st, item_id, beats=None) -> str:
 
 def changed(root, a, b) -> list:
     """The repository files that differ between two commits, the workspace left out. A rename is both names."""
-    out = git(root, "diff", "-z", "--name-only", "--no-renames", a, b, check=False).split("\0")
+    out = git(root, "diff", "-z", "--name-only", "--no-renames", a, b, check=False, raw=True).split("\0")
     return sorted(p for p in out if p and p != WS and not p.startswith(WS + "/"))
 
 
@@ -607,13 +605,18 @@ def reverted(ws) -> set:
     tip = rev(ws.root, MAIN)
     if not tip:
         return set()
-    if tip not in _REVERTS:
+    with _CACHE_LOCK:
+        hit = _REVERTS.get(tip)
+    if hit is None:
         out = git(ws.root, "log", "--format=%B", "--grep=This reverts commit", tip, check=False)
-        _REVERTS.clear()
         # On a line of its own, as `git revert` writes it: a task's title is in the first line of the commit the hub
         # writes for it, so a title that says "This reverts commit …" reverts nothing.
-        _REVERTS[tip] = set(re.findall(r"^This reverts commit ([0-9a-f]{7,40})\b", out, re.M))
-    return _REVERTS[tip]
+        hit = set(re.findall(r"^This reverts commit ([0-9a-f]{7,40})\b", out, re.M))
+        with _CACHE_LOCK:
+            _REVERTS[tip] = hit
+            if len(_REVERTS) > 64:
+                _REVERTS.pop(next(iter(_REVERTS)))
+    return set(hit)
 
 
 def acceptance(ws, st, owner_of) -> dict:
@@ -657,6 +660,9 @@ def approve(ws, st, item_id, by="human") -> str:
     if item["state"] != "proposed":
         raise HamError(f"{item_id} is {item['state']}, not proposed")
     item.update(state="open", approved=digest(d), why=[])
+    item.pop("held_task", None)
+    if by == "human":
+        item["let_on"] = True           # a newcomer's too, from now on (standing.hold_tasks)
     ws.event("task_approved", task=item_id, by=by, digest=item["approved"])
     old = d.get("supersedes")
     if old in st["items"] and not st["items"][old].get("superseded_by"):     # what it was proposed to replace
@@ -756,11 +762,12 @@ def reopen(ws, st, item_id, by="human"):
     for part in ("do", "review"):
         st["tasks"].pop(f"{item_id}.{part}", None)
     for k in ("superseded_by", "split", "bounces", "conflicts", "cand", "main_at", "check", "flagged", "blocked_on",
-              "step_error", "rebase", "held"):
+              "step_error", "rebase", "held", "held_task"):
         item.pop(k, None)
     d = descriptor(ws, item_id)
     if by == "human":
         item.pop("not_newcomers", None)
+        item["let_on"] = True
     if by == "human" and d:
         item["approved"] = digest(d)
     item.update(state="open", why=item.get("why", []))
@@ -1159,7 +1166,11 @@ def check_steer(ws, st, t) -> list:
     allowed = LAST_ACTIONS if me.get("last") else STEER_ACTIONS
     if out.get("action") not in allowed:
         errs.append(f"action: one of {', '.join(allowed)}")
+    target = me.get("target")
+    td = descriptor(ws, target) or {}
     if out.get("action") == "split":
+        if td.get("kind") in HOUSEKEEPING:
+            errs.append(f"action: {target} is a {td.get('kind')} task and cannot be split: answer or cancel it")
         parts = out.get("tasks")
         if not isinstance(parts, list) or not 1 <= len(parts) <= MAX_SPLIT:
             errs.append(f"tasks: 1 to {MAX_SPLIT} tasks that together do what the task asked (one: the task, "
@@ -1172,19 +1183,24 @@ def check_steer(ws, st, t) -> list:
                 errs += shape(x, f"tasks[{i}].")
                 if not str(x.get("title") or "").strip():
                     errs.append(f"tasks[{i}].title: required")
-                if x.get("kind", "do") not in POSTABLE:
+                kind = x.get("kind", "do")
+                if kind not in POSTABLE:
                     errs.append(f"tasks[{i}].kind: one of {', '.join(POSTABLE)}")
-                if x.get("check") and x["check"] not in ws.cfg["board"]["checks"]:
-                    errs.append(f"tasks[{i}].check: one of {', '.join(ws.cfg['board']['checks']) or 'none'}")
+                chk = x.get("check")
+                if chk is not None and chk != "":
+                    if not isinstance(chk, str) or chk not in ws.cfg["board"]["checks"]:
+                        errs.append(f"tasks[{i}].check: one of {', '.join(ws.cfg['board']['checks']) or 'none'}")
+                    elif kind == "research":
+                        errs.append(f"tasks[{i}].check: a research task runs no check; leave check out")
     text = out.get("text")
     if not isinstance(text, str) or len(" ".join(text.split())) < 40:
         errs.append("text: the decision, as text: for `answer`, what the agent is to do and why, in enough detail to "
                     "act on without asking again; for `cancel`, why the task should not be done")
     elif len(text) > MAX_TEXT:
         errs.append(f"text: at most {MAX_TEXT} characters; put long material in the repository and name it")
-    target = (descriptor(ws, (getattr(t, "ctx", None) or {}).get("item")) or {}).get("target")
-    if out.get("action") == "cancel" and (descriptor(ws, target) or {}).get("posted_by") == "human":
-        errs.append("action: a task a person posted is never canceled by an agent: answer it")
+    if out.get("action") == "cancel" and td.get("posted_by") == "human":
+        errs.append("action: a task a person posted is never canceled by an agent: "
+                    + ("split it" if me.get("last") else "answer or split it"))
     return errs
 
 
@@ -1224,7 +1240,8 @@ def split(ws, st, target, parts, by, why, now):
             made.append(post(ws, st, x["title"], x.get("body", ""), x.get("kind", "do"), x.get("check"),
                              made if last else (), "hub", True, now,
                              x.get("scope") if isinstance(x.get("scope"), list) else d.get("scope") or (),
-                             x.get("difficulty"), x.get("behaviours") or (), compute=d.get("compute")))
+                             x.get("difficulty"), x.get("behaviours") or (),
+                             compute=x.get("compute") or d.get("compute")))
             if asked not in (None, "human", "hub"):
                 st["items"][made[-1]]["asked_by_node"] = asked
         except HamError as e:
@@ -1604,7 +1621,8 @@ def step(ws, st, now):
     retries = int(ws.cfg["board"]["retries"])
     held_research(ws, st, now)
     if not ws.cfg["board"]["approval"]:     # nothing waits to be approved: what was proposed is let in
-        for item_id in sorted(i for i, x in st["items"].items() if x["state"] == "proposed"):
+        # (but for a newcomer's task, which waits for the owner: standing.hold_tasks)
+        for item_id in sorted(i for i, x in st["items"].items() if x["state"] == "proposed" and not x.get("held_task")):
             if descriptor(ws, item_id) is not None:
                 approve(ws, st, item_id, by="hub")
                 st["items"][item_id]["auto"] = True
@@ -1813,7 +1831,7 @@ def touches(ws, st, item_id, item, d, now):
 # existed on its base, or skips one, makes a check easier to pass, and the agent that wrote the change may be the one
 # whose check it is: it is marked `weakened`, and with `board.weakened = "refuse"` sent back unless its report says
 # why under `## Tests changed`.
-TESTS = ["tests/**", "**/test_*.py", "**/*_test.py", "**/*.test.*", "**/*.spec.*"]
+TESTS = DEFAULTS["board"]["tests"]
 TESTS_CHANGED = "Tests changed"     # the report's heading under which an agent lists each test it removed and why
 _ASSERT = re.compile(r"\bassert\w*\b|\bself\.fail\w*\s*\(|\bexpect\s*\(|\.should\b|\bt\.(?:Error|Fatal)f?\s*\(")
 _TEST = re.compile(r"^\s*(?:async\s+)?def\s+test\w*\s*\(|^\s*func\s+Test\w*\s*\(|\b(?:it|test)\s*\(\s*['\"`]"
@@ -1852,18 +1870,22 @@ def weakened_tests(ws, base, sub) -> list:
         i += 3 if status.startswith("R") else 2
         if old == WS or old.startswith(WS + "/") or not within(pats, [old]):
             continue
-        args = [f"{base}:{old}", f"{sub}:{new}"] if status.startswith("R") else [base, sub, "--", old]
-        diff = git(ws.root, "diff", "-U0", "--no-color", "--no-ext-diff", *args, check=False)
-        removed, added, body = [], [], False
-        for ln in diff.splitlines():
-            if ln.startswith("@@"):
-                body = True
-            elif ln.startswith("diff --git"):
-                body = False
-            elif body and ln.startswith("-"):
-                removed.append(ln[1:])
-            elif body and ln.startswith("+"):
-                added.append(ln[1:])
+        if status.startswith("R") and not within(pats, [new]):
+            removed = git(ws.root, "show", f"{base}:{old}", check=False, raw=True).splitlines()
+            added = []
+        else:
+            args = [f"{base}:{old}", f"{sub}:{new}"] if status.startswith("R") else [base, sub, "--", old]
+            diff = git(ws.root, "diff", "-U0", "--no-color", "--no-ext-diff", *args, check=False)
+            removed, added, body = [], [], False
+            for ln in diff.splitlines():
+                if ln.startswith("@@"):
+                    body = True
+                elif ln.startswith("diff --git"):
+                    body = False
+                elif body and ln.startswith("-"):
+                    removed.append(ln[1:])
+                elif body and ln.startswith("+"):
+                    added.append(ln[1:])
         c = test_counts(removed, added)
         if any(c.values()):
             found.append({"file": old, **c})
@@ -2089,8 +2111,7 @@ def prompt(ws, st, t, errors) -> str:
          "item_id": item_id, "title": render.defuse(d["title"], "task-text"), "body": task_text(d),
          "posted_by": d["posted_by"], "protected": ", ".join(ws.cfg["eval"]["protected"]) or "(none listed)",
          "thread": thread.rstrip() + "\n\n" if thread else "", "outputs": "\n".join(f"- `{p}`" for p in t.outputs.values()),
-         "report": report, "files": ws.p("board", item_id, "files"), "rework": "", "check_line": "", "subject": "",
-         "scratch": ""}
+         "report": report, "files": ws.p("board", item_id, "files"), "rework": "", "check_line": ""}
     for k, p in t.outputs.items():
         v[f"out_{k}"] = p
     v["triage_max"] = ws.cfg["board"]["triage_max"]
@@ -2742,7 +2763,8 @@ def judge(hub, item_id, item, also=()) -> dict:
                 check = {**check, role: check_gist(more)} if check else more
             if more.get("interrupted"):
                 check = {**(check or more), "interrupted": True}    # judged again later, every check with it
-                break
+                git(root, "update-ref", tryref, cand)
+                return {"state": item["state"], "check": check}
         git(root, "update-ref", tryref, cand)
     if item["state"] == "checking":     # it merged, and passed its check if it has one: it lands
         return {"state": "integrating", "cand": cand, "main_at": main, "check": check}
@@ -2777,7 +2799,7 @@ def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
         return True                                     # it changed meanwhile: the next pass looks again
     if not same(item, snap):                            # canceled, say, while it landed: ham/main has it all the same
         messages.append(ws, item_id, "hub", "landed",
-                        f"it had already landed on ham/main as {str(landed)[:12]} when it became {item['state']}", now)
+                        f"it had already landed on ham/main as {str(res['landed'])[:12]} when it became {item['state']}", now)
     if (res.get("check") or {}).get("cmd"):             # a fresh run, not the gist carried in the state
         ws.write_json(ws.p("board", item_id, f"check.{item['attempt']}.json"), res["check"])
         if res["check"].get("ok") is not None:
@@ -2859,7 +2881,7 @@ def seed_scored(hub, ws, item_id, seeded, commit):
     if not seeded:
         return
     try:
-        out = git(hub.root, "diff", "-z", "--name-status", "--no-renames", f"{commit}^1", commit, check=False)
+        out = git(hub.root, "diff", "-z", "--name-status", "--no-renames", f"{commit}^1", commit, check=False, raw=True)
         bits = [x for x in out.split("\0") if x]
         changed_ = [p for s, p in zip(bits[::2], bits[1::2])
                     if s != "A" and not p.startswith((WS + "/", "compute-out/"))]
@@ -3010,6 +3032,8 @@ def batch(hub, jobs, state=None) -> dict | None:
         got.update(zip(todo, [run(m) for m in todo] if k == 1 else at_once([lambda m=m: run(m) for m in todo])))
         if any(passed(m) or failed(m) for m in todo):
             continue                        # each answer leaves fewer in doubt: this ends
+        if any(r.get("interrupted") for m in todo for r in got[m].values()):
+            return {chain[0][0]: {"state": "checking", "check": {"interrupted": True}}}
         lost = next((r for m in todo for r in got[m].values() if r.get("infra")), None)
         if not lost:
             return out or None              # nothing ran: one at a time
@@ -3067,9 +3091,10 @@ def cleared(hub, st, now, skip=()) -> tuple[list, bool]:
             x.pop("held")
             moved = True
         if said == "gone":
+            by = x.get("by")
             drop(x)
             moved = True
-            ws.event("change_dropped", task=i, by=x.get("by"), why="removed")
+            ws.event("change_dropped", task=i, by=by, why="removed")
             continue
         if was and was.get("sub") == sub:
             ws.event("change_unheld", task=i, by=x.get("by"), sub=sub, seconds=max(0, now - was.get("since", now)))
@@ -3079,7 +3104,8 @@ def cleared(hub, st, now, skip=()) -> tuple[list, bool]:
 
 def drop(item):
     """Forget the change handed in for an item: its task is to be done again."""
-    for k in ("sub", "base", "cand", "held"):
+    for k in ("sub", "base", "cand", "held", "hot", "guarded", "outside", "weakened", "weakened_ok", "main_at",
+              "check", "by"):
         item.pop(k, None)
     item.update(state="open", why=[])
 
@@ -3092,7 +3118,7 @@ def expire(hub, st, item_id, item, d, now):
     kept = next((r for r in refs if re.match(rf"refs/ham/kept/{item_id}(?:[-.]|$)", r)), None)
     drop(item)
     ws.event("change_dropped", task=item_id, by=by, sub=sub, why="expired")
-    if newcomers.stage(hub, newcomers.poster(item, d)) == "trusted":
+    if all(newcomers.stage(hub, n) == "trusted" for n in newcomers.askers(item, d)):
         item["not_newcomers"] = True
         then = "The task is open again, for agents of people who are not newcomers."
     else:
@@ -3137,6 +3163,8 @@ def work(hub, now) -> bool:
     with _RESULTS_LOCK:
         _FAILED.clear()                     # and a check that failed before is run again
     for _ in range(64):
+        if getattr(hub, "stop", None) and hub.stop.is_set():
+            break
         with ws.lock():
             st = load(ws)
             waiting, moved = ([], False) if st.get("blocked") else cleared(hub, st, now, held)
@@ -3172,13 +3200,18 @@ def work(hub, now) -> bool:
             snaps = dict(queue)
         with ws.lock():
             st = load(ws)
+            interrupted = False
             for item_id, res in results.items():
                 if res.get("infra"):
                     held.add(item_id)
+                if (res.get("check") or {}).get("interrupted"):
+                    interrupted = True
                 if not record(hub, ws, st, item_id, st["items"].get(item_id), snaps[item_id], res, now):
                     save(ws, st)
                     return True
             save(ws, st)
+        if interrupted:
+            break
         changed = True
     return replay(hub, now) or changed
 
@@ -3194,7 +3227,9 @@ def conflicts(root, a, b) -> list:
     different commits of ham/main also differ by what landed between those, and a clash with that is not a
     clash between the two. Two changes that share no file are never merged at all."""
     key = (a, b) if a < b else (b, a)
-    if key not in _REPLAYED:
+    with _CACHE_LOCK:
+        hit = _REPLAYED.get(key)
+    if hit is None:
         both = set(touched(root, a)) & set(touched(root, b))
         names = []
         if both:
@@ -3203,10 +3238,12 @@ def conflicts(root, a, b) -> list:
                 if not ln:
                     break
                 names.append(ln)
-        _REPLAYED[key] = sorted(set(names) & both)
-        if len(_REPLAYED) > 4096:
-            _REPLAYED.pop(next(iter(_REPLAYED)))
-    return _REPLAYED[key]
+        hit = sorted(set(names) & both)
+        with _CACHE_LOCK:
+            _REPLAYED[key] = hit
+            if len(_REPLAYED) > 4096:
+                _REPLAYED.pop(next(iter(_REPLAYED)))
+    return hit
 
 
 _TOUCHED: dict = {}
@@ -3214,11 +3251,15 @@ _TOUCHED: dict = {}
 
 def touched(root, cand) -> list:
     """The files one change (a commit on top of the ham/main it was merged onto) changes."""
-    if cand not in _TOUCHED:
-        _TOUCHED[cand] = changed(root, f"{cand}^", cand)
-        if len(_TOUCHED) > 4096:
-            _TOUCHED.pop(next(iter(_TOUCHED)))
-    return _TOUCHED[cand]
+    with _CACHE_LOCK:
+        hit = _TOUCHED.get(cand)
+    if hit is None:
+        hit = changed(root, f"{cand}^", cand)
+        with _CACHE_LOCK:
+            _TOUCHED[cand] = hit
+            if len(_TOUCHED) > 4096:
+                _TOUCHED.pop(next(iter(_TOUCHED)))
+    return hit
 
 
 def replay(hub, now) -> bool:

@@ -797,7 +797,8 @@ ENV_NAMES = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TE
              "GOROOT", "VOLTA_HOME", "PNPM_HOME", "PLAYWRIGHT_BROWSERS_PATH", "API_TIMEOUT_MS", "MAX_THINKING_TOKENS",
              "MAX_MCP_OUTPUT_TOKENS", "USE_BUILTIN_RIPGREP", "RUST_LOG", "CLOUD_ML_REGION",
              # a model provider's key and project, as Gemini CLI, Antigravity and Codex on Azure read them
-             "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION"}
+             "GOOGLE_API_KEY", "GOOGLE_GEMINI_BASE_URL", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT",
+             "GOOGLE_CLOUD_LOCATION"}
 ENV_PREFIXES = ("LC_", "HAM_", "ANTHROPIC_", "CLAUDE_", "OPENAI_", "CODEX_", "AZURE_OPENAI_", "GEMINI_",
                 "OPENROUTER_", "GROQ_", "MISTRAL_", "DEEPSEEK_", "XAI_", "TOGETHER_",
                 "FIREWORKS_", "CEREBRAS_", "OLLAMA_", "LITELLM_", "DASHSCOPE_", "MOONSHOT_", "NOUS_", "OPENCODE_",
@@ -1054,9 +1055,18 @@ def probe_commands(h: Harness, base, args, box=None, where=None, timeout=PROBE_T
             with contextlib.suppress(OSError):
                 os.killpg(p.pid, signal.SIGKILL)
             out, err = p.communicate()
-        finally:
-            with contextlib.suppress(OSError):          # whatever it left running
+        except BaseException:
+            if box is not None:
+                end_tree(p.pid)
+            with contextlib.suppress(OSError):
                 os.killpg(p.pid, signal.SIGKILL)
+            with contextlib.suppress(OSError):
+                p.wait(timeout=5)
+            raise
+        finally:
+            if p.poll() is None:
+                with contextlib.suppress(OSError):      # whatever it left running
+                    os.killpg(p.pid, signal.SIGKILL)
         rc = p.returncode
         try:
             got = target.read_text().strip()
@@ -1227,7 +1237,6 @@ class Refocus:
 STOP_NOTE_MAX = 400     # characters of one stop note
 STOP_NOTES = 2          # stop notes one attempt is given at most
 _REDIRECT = {">", ">>", ">&", "&>", "&>>", ">|", "<", "<&", "<<<"}
-_PIPE = {"|", "|&"}
 _SEP = {";", "&&", "||", "&", "(", ")", ";;"}
 
 
@@ -1330,6 +1339,7 @@ class CheckWatch:
                     self.event(e)
 
     def event(self, e):
+        e = stream.flat(e)
         if e.get("type") in ("assistant", "user"):                                      # Claude Code
             msg = e.get("message") if isinstance(e.get("message"), dict) else {}
             for b in msg.get("content") if isinstance(msg.get("content"), list) else []:
@@ -1342,11 +1352,18 @@ class CheckWatch:
         elif str(e.get("type") or "").startswith("item.") and isinstance(e.get("item"), dict):     # Codex
             item, t = e["item"], e["type"]
             kind = item.get("type")
-            key = ("x", item["id"] if isinstance(item.get("id"), (str, int))
-                   else stream.digest(kind, item.get("command") or item.get("changes")))
+            has_id = isinstance(item.get("id"), (str, int))
+            key = ("x", item["id"] if has_id else stream.digest(kind, item.get("command") or item.get("changes")))
             if kind == "command_execution":
                 c = item.get("command")
-                name, args = "command_execution", " ".join(map(str, c)) if isinstance(c, list) else c
+                if isinstance(c, list):
+                    if len(c) >= 3 and str(c[0]).rsplit("/", 1)[-1] in ("bash", "sh", "zsh") and c[1] in ("-c", "-lc"):
+                        args = str(c[2])
+                    else:
+                        args = shlex.join(map(str, c))
+                else:
+                    args = c
+                name = "command_execution"
             elif kind == "file_change":
                 name, args = "file_change", item
             elif kind in ("mcp_tool_call", "web_search"):
@@ -1358,10 +1375,14 @@ class CheckWatch:
                 ok = str(item.get("status") or "completed").lower() == "completed" and not item.get("error") \
                     and item.get("exit_code") in (0, None)
                 self.ended(key, ok)
+                if not has_id:
+                    self.seen.discard(key)
         elif (e.get("type") or e.get("event")) == "step_update" and e.get("step_type") == "tool":     # Antigravity
             info = e.get("tool_info") if isinstance(e.get("tool_info"), dict) else {}
             idx = e.get("step_index")
-            key = ("a", idx if isinstance(idx, (str, int)) else str(info.get("id")))
+            if idx is None or isinstance(idx, (dict, list)):
+                idx = str(info.get("id") or stream.digest(info.get("name") or e.get("tool_name"), info.get("parameters")))
+            key = ("a", idx)
             state = str(e.get("state")).upper()
             if info.get("parameters") or state in stream.Stream.AGY_ENDED:
                 self.placed(key, str(info.get("name") or e.get("tool_name") or "tool"), info.get("parameters") or {})
@@ -1688,7 +1709,8 @@ class WorkerCopies:
                         done = run_task(ws, sub, logs=logs, stop=pool.stop, h=h, deadline=deadline, copies=False,
                                         box=box)    # in the same sandbox as the worker, or none, as it is
                         pool.shut_out += done.shut_out
-                        reply = {"summary": str(done), "output": done.log.read_text(errors="replace")}
+                        reply = {"summary": str(done),
+                                 "output": done.log.read_text(errors="replace") if done.log.exists() else ""}
                     finally:
                         pool.slots.release()
                 except (HamError, OSError, ValueError, KeyError, TypeError) as e:
@@ -1699,7 +1721,11 @@ class WorkerCopies:
         class Server(socketserver.ThreadingUnixStreamServer):
             daemon_threads = False          # server_close waits until each run_task has killed its process group
 
-        self.server = Server(self.path, Handler)
+        try:
+            self.server = Server(self.path, Handler)
+        except BaseException:
+            self.directory.cleanup()
+            raise
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         self.thread.start()
 
@@ -2037,12 +2063,7 @@ def usage_limit(out, err, code, now=None) -> dict | None:
     LIMIT_WAIT away."""
     now = now or time.time()
     evs = events(out)
-    failed = code != 0
-    for e in evs[-1:]:                  # the last report of the run says how it ended
-        failed = failed or bool(e.get("is_error") or str(e.get("status", "")).lower() == "error"
-                                or e.get("stopReason") == "error" or e.get("type") in ("turn.failed", "error")
-                                or isinstance(e.get("metadata"), dict) and e["metadata"].get("status") == "error")
-    if not failed:
+    if not _failed(evs, code):
         return None
     said = [e for e in evs if e.get("type") in ("result", "error", "turn.failed") or e.get("is_error")
             or "error" in e or e is evs[-1]]

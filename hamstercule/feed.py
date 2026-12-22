@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 
 from . import context, library, messages, standing
+from .ws import HamError
 
 KEEP = 100              # latest posts that a task leased late is still scored against
 QUEUE = 20              # posts waiting in one task's feed: past that the least relevant go
@@ -71,7 +72,10 @@ def post(ws, n, e, strangers=None) -> dict | None:
     if k == "progress" and e.get("milestone"):
         return {**out, "source": "milestone", "id": f"{item}@{n}", "text": str(e.get("text") or "")}
     if k == "shared":
-        x = library.get(ws, e.get("id"))
+        try:
+            x = library.get(ws, e.get("id"))
+        except HamError:
+            return None
         if not x or x.get("status") in ("superseded", "retired"):
             return None
         task = str((x.get("origin") or {}).get("task") or "").split(".")[0]
@@ -108,12 +112,21 @@ def turn(ws, events, tasks):
     first = "seen" not in d
     log, end = events.tail(-1 if first else d["seen"])      # the first turn starts from here, not from old news
     posts, start = d.get("posts") or {}, end - len(log)
-    strangers = standing.strangers(ws)
-    new = [p for n, e in enumerate(log, start + 1) if (p := post(ws, n, e, strangers))]
+    strangers, hid = standing.strangers(ws), standing.withheld(ws)
+    if strangers or hid:
+        drop = {n for n, p in posts.items()
+                if p.get("by") in strangers or (p.get("source") == "library" and p.get("id") in hid)}
+        if drop:
+            posts = {n: p for n, p in posts.items() if n not in drop}
+    new = [p for n, e in enumerate(log, start + 1) if (p := post(ws, n, e, strangers))
+           and not (p.get("source") == "library" and p.get("id") in hid)]
     posts.update({str(p["n"]): p for p in new})
     had = d.get("tasks") or {}
     feeds = {t: had[t] if (had.get(t) or {}).get("lease") == r["lease"] else
              {"lease": r["lease"], "at": 0, "queue": [], "read": []} for t, r in live.items()}
+    if strangers or hid:
+        for f in feeds.values():
+            f["queue"] = [q for q in f["queue"] if str(q["n"]) in posts]
     told = {}                           # post number: {task: score}, for the log
     for p in new:
         for old in p.get("replaces") or []:
@@ -188,10 +201,11 @@ def show(ws, tid, rec) -> dict:
     if arm(rec) != "on":
         return {"text": "", "posts": [], "left": 0, "why": "this task has no feed ([board] feed in config.toml)"}
     queue = f.get("queue") or [] if f.get("lease") == rec.get("lease") else []
+    strangers, hid = standing.strangers(ws), standing.withheld(ws)
     lines, got = [], []
     for q in queue[:SHOW]:
         p = (d.get("posts") or {}).get(str(q["n"]))
-        if p:
+        if p and p.get("by") not in strangers and not (p.get("source") == "library" and p.get("id") in hid):
             lines.append(line(ws, p, q))
             got.append(q["n"])
     if not lines:
@@ -208,7 +222,10 @@ def line(ws, p, q) -> str:
     who = {"human": "a person", "hub": "the hub"}.get(p["by"], str(p["by"]))
     why = f"; names {', '.join(f'`{messages.label(x, code=True)}`' for x in q['files'])}" if q.get("files") else ""
     if p["source"] == "library":
-        x = library.get(ws, p["id"]) or {"id": p["id"], "title": p["text"], "summary": ""}
+        try:
+            x = library.get(ws, p["id"])
+        except HamError:
+            x = {"id": p["id"], "title": p["text"], "summary": ""}
         now = f" REPLACES {q['instead']}, which you read: check what you built on it." if q.get("instead") else ""
         return (f"- {x['id']} ({x.get('kind', 'entry')} from {said(who)}{why}; `ham read {x['id']}` for all of it):{now} "
                 f"{library.fence(x, clip(x['title'] + '. ' + x['summary']))}")

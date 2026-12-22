@@ -189,7 +189,7 @@ def dispatch(hub, member, req, headers=None) -> tuple:
     return 404, _err(rid, -32601, f"Method not found: {method}")
 
 
-KINDS = {"string": str, "integer": int, "boolean": bool, "array": list, "object": dict}
+KINDS = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "array": list, "object": dict}
 
 
 def invalid(schema, args) -> str | None:
@@ -204,7 +204,7 @@ def invalid(schema, args) -> str | None:
 
 def _wrong(s, v) -> str | None:
     t = s.get("type")
-    if t in KINDS and (not isinstance(v, KINDS[t]) or t == "integer" and isinstance(v, bool)):
+    if t in KINDS and (not isinstance(v, KINDS[t]) or t in ("integer", "number") and isinstance(v, bool)):
         return f"must be {'an' if t[0] in 'aeio' else 'a'} {t}"
     if "enum" in s and v not in s["enum"]:
         return "must be one of " + ", ".join(map(str, s["enum"]))
@@ -252,14 +252,14 @@ def _call(hub, member, name, tool, args) -> dict:
     retry arrives while the first call is still running."""
     key = args.pop("idempotency_key", None) if name in MUTATING else None
     if not key:
-        return _run(hub, member, name, tool, args, None)
+        return _run(hub, member, tool, args, None)
     full = (member, f"{name}/{hashlib.sha256(key.encode()).hexdigest()[:32]}")     # kept small, whatever the key
     with _KEYS_GUARD:
         lk = _KEY_LOCKS.setdefault(full, [threading.Lock(), 0])
         lk[1] += 1
     try:
         with lk[0]:
-            return _run(hub, member, name, tool, args, full)
+            return _run(hub, member, tool, args, full)
     finally:
         with _KEYS_GUARD:
             lk[1] -= 1
@@ -267,7 +267,7 @@ def _call(hub, member, name, tool, args) -> dict:
                 _KEY_LOCKS.pop(full, None)
 
 
-def _run(hub, member, name, tool, args, full) -> dict:
+def _run(hub, member, tool, args, full) -> dict:
     path = hub.ws.p("local", "mcp_keys.json")      # {member: {tool/key hash: the answer}}
     if full:
         with hub.ws.lock():
@@ -385,8 +385,9 @@ def tool_task_show(hub, member, task):
     d = board.descriptor(ws, task) if item else None
     if not (d and item):
         raise ToolError(f"no such task: {str(task)[:40]}")
-    row = next(r for r in board.rows(ws, st) if r["id"] == task)
-    return {**_theirs({**d, "state": row["state"], "attempt": item["attempt"], "held_by": row["holder"],
+    row = next((r for r in board.rows(ws, st) if r["id"] == task), None)
+    return {**_theirs({**d, "state": row["state"] if row else item["state"], "attempt": item["attempt"],
+                       "held_by": row["holder"] if row else None,
                        "done_by": item.get("by"), "sent_back_because": item.get("why", []),
                        "reviews": item.get("reviews", []),
                        "notes": [{k: m[k] for k in ("from", "kind", "text")} for m in messages.read(ws, task)]}),
@@ -606,7 +607,13 @@ def tool_compute_run(hub, member, task, cmd, gpu=False, vram_gb=None, heavy=Fals
     ref = rec.get("base")
     if not ref:
         raise ToolError(f"{task} has no commit to run on yet")
-    tar = subprocess.run(["git", "archive", "--format=tar.gz", ref], cwd=hub.root, capture_output=True).stdout
+    try:
+        p = subprocess.run(["git", "archive", "--format=tar.gz", ref], cwd=hub.root, capture_output=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        raise ToolError(f"git archive timed out for {task}") from None
+    if p.returncode != 0:
+        raise ToolError(f"could not archive commit {ref[:12]}: {p.stderr.decode(errors='replace').strip()[:200]}")
+    tar = p.stdout
     role = rec.get("role")
     try:
         job = hub.compute.submit(member, {"cmd": cmd, "tar": library.put_blob(hub.ws, tar), "gpu": gpu,

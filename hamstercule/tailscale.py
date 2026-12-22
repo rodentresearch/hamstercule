@@ -10,6 +10,7 @@ expired, or Tailscale refuses it, `ham hub invite` and `ham hub remove` ask for 
 one, `ham` says what to share by hand in the admin console instead."""
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -79,7 +80,8 @@ def key_info(api_key) -> dict:
     """What Tailscale says of an access token: whether it is limited to some scopes and when it expires. A token
     made with "Generate access token" can do everything, and Tailscale lists that as the scopes "all" and
     "all:read"; a scoped one lists only what it may do (e.g. "devices:core")."""
-    m = API_KEY.fullmatch(str(api_key or "").strip())
+    api_key = str(api_key or "").strip()
+    m = API_KEY.fullmatch(api_key)
     if not m:
         raise HamError(f"that is not a Tailscale access token (tskey-api-…): make one at {KEYS_PAGE}, Generate "
                        "access token")
@@ -151,7 +153,7 @@ def _request(method, url, data=None, headers=None):
                           "been revoked, or it is a scoped one. Sharing a machine needs an access token of your own: "
                           f"{KEYS_PAGE}, Generate access token; then `ham hub setup`")
         raise HamError(f"Tailscale's API answered {e.code}{': ' + why if why else ''}")
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
         raise HamError(f"cannot reach Tailscale's API: {getattr(e, 'reason', e)}")
 
 

@@ -83,8 +83,8 @@ def artifact_path(ws, artifact):
         real = (ws.root / rel).resolve().relative_to(ws.root.resolve()).as_posix()
     except (ValueError, OSError, RuntimeError):
         return None, f"artifact {rel!r} leads outside the repository (through a link); name a file inside it"
-    for x in {rel.lower(), real.lower()}:       # nor a directory that holds local/ (the workspace itself)
-        if x == ".git" or x.startswith(".git/") or x == local or x.startswith(local + "/") or local.startswith(x + "/"):
+    for x in {rel.lower(), real.lower()}:       # nor the repo root itself, or a directory that holds local/
+        if x in (".", ".git") or x.startswith(".git/") or x == local or x.startswith(local + "/") or local.startswith(x + "/"):
             return None, f"artifact {rel!r} is inside .git/ or {WS}/local/, which no evaluator may read"
     return rel, None
 

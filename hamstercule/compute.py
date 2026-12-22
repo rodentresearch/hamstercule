@@ -364,6 +364,13 @@ def fits(job, inv) -> str:
                                                                             else ""))
     elif job["heavy"] and not [e for e in exes if not e["hub"]]:
         return "a heavy CPU job never runs on the hub's own machine, and the cluster has no other"
+    if job["ram_gb"]:
+        fit_ram = [e for e in exes
+                   if (not e["ram_gb"] or job["ram_gb"] <= e["ram_gb"])
+                   and (not inv["hosts"][e["host"]]["ram_gb"]
+                        or job["ram_gb"] <= inv["hosts"][e["host"]]["ram_gb"] - inv["hosts"][e["host"]]["reserve_gb"])]
+        if not fit_ram:
+            return f"no executor of the cluster has {job['ram_gb']:g} GB of RAM available"
     name = job.get("host")
     if name:
         ex = inv["executors"].get(name)
@@ -376,6 +383,9 @@ def fits(job, inv) -> str:
             return f"{name} is the hub's own guest, where a heavy CPU job never runs"
         if ex["ram_gb"] and job["ram_gb"] > ex["ram_gb"]:
             return f"{name} has {ex['ram_gb']:g} GB of RAM, less than the {job['ram_gb']:g} GB the job asks for"
+        host = inv["hosts"][ex["host"]]
+        if host["ram_gb"] and job["ram_gb"] > host["ram_gb"] - host["reserve_gb"]:
+            return f"{name}'s host {ex['host']} leaves less than {job['ram_gb']:g} GB of RAM for jobs"
     return ""
 
 
@@ -394,13 +404,13 @@ def place(jobs, inv, live, now) -> list:
             for n in exes}
     ram = {h: 0.0 for h in hosts}
     kinds = {h: set() for h in hosts}
-    vram = {}                                          # (executor, gpu index) -> GB reserved by its jobs
+    busy_gpus = set()                                  # (executor, gpu index) cards holding a running/placed job
     for n, js in held.items():
         for j in js:
             ram[exes[n]["host"]] += j["ram_gb"]
             kinds[exes[n]["host"]].add("gpu" if j["gpu"] else "heavy" if j["heavy"] else "light")
             if j["gpu"] and j.get("gpu_index") is not None:
-                vram[(n, j["gpu_index"])] = vram.get((n, j["gpu_index"]), 0) + j["vram_gb"]
+                busy_gpus.add((n, j["gpu_index"]))
     out = []
     queue = sorted((j for j in jobs.values() if j["state"] == "queued"),
                    key=lambda j: (PRIORITY.index(j.get("priority", "train")) if j.get("priority") in PRIORITY else 9,
@@ -428,13 +438,12 @@ def place(jobs, inv, live, now) -> list:
             if job.get("container") and not beat.get("runtime"):
                 continue                                # its image is built and run only where a runtime is
             if job["gpu"]:
-                seen = {g.get("index"): g for g in beat.get("gpus") or [] if isinstance(g, dict)}
+                seen = {g.get("index"): g for g in (beat.get("gpus") or []) if isinstance(g, dict)}
                 for i, g in enumerate(ex["gpus"]):
-                    if (n, i) in vram:             # one job per card, independently of CPU slots
+                    if (n, i) in busy_gpus:        # one job per card, independently of CPU slots
                         continue
                     now_free = seen.get(i, {}).get("free_vram_gb")
-                    free = min(g["vram_gb"] - vram.get((n, i), 0),
-                               now_free if isinstance(now_free, (int, float)) else g["vram_gb"])
+                    free = min(g["vram_gb"], now_free if isinstance(now_free, (int, float)) else g["vram_gb"])
                     temp = seen.get(i, {}).get("temp_c")
                     if free < job["vram_gb"] or job["arch"] and g["arch"] != job["arch"] \
                             or isinstance(temp, (int, float)) and temp >= g["temp_limit_c"]:
@@ -462,7 +471,7 @@ def place(jobs, inv, live, now) -> list:
         ram[exes[n]["host"]] += job["ram_gb"]
         kinds[exes[n]["host"]].add("gpu" if job["gpu"] else "heavy" if job["heavy"] else "light")
         if i is not None:
-            vram[(n, i)] = vram.get((n, i), 0) + job["vram_gb"]
+            busy_gpus.add((n, i))
     return out
 
 
@@ -925,10 +934,6 @@ def images_text(images) -> str:
         return ""
     return ", ".join(f"{i.get('ref')} {str(i.get('digest') or i.get('id') or '?')[:19]}"
                      for i in images if isinstance(i, dict)) or "none"
-
-
-def dumps(x) -> str:
-    return json.dumps(x, indent=1)
 
 
 def tar_files(root, paths) -> bytes:

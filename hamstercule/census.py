@@ -309,14 +309,25 @@ def _bash(cmd, root, cwd=None):
         elif prog in ("head", "tail"):
             out += _head_tail(prog, a, cwd, root)
         elif prog in ("awk", "gawk"):
-            fs = [w for w in a[1:] if not w.startswith("-")]
+            # Skip option flags (and valued -F/-v/-f args), then the first positional arg is the program unless -f
+            args_it, has_f, prog_arg, fs = iter(a), False, None, []
+            for w in args_it:
+                if prog_arg is None and w in ("-F", "-v", "-f"):
+                    has_f = has_f or w == "-f"
+                    next(args_it, None)
+                elif prog_arg is None and w.startswith("-"):
+                    has_f = has_f or w.startswith("-f")
+                elif prog_arg is None and not has_f:
+                    prog_arg = w
+                elif not w.startswith("-"):
+                    fs.append(w)
             if not fs:
                 continue
             m = re.search(r"NR\s*>=?\s*(\d+)\s*&&\s*NR\s*<=?\s*(\d+)", " ".join(a))
             if m:
                 out += [Unit("read", (_resolve(f, cwd, root),), int(m.group(1)), int(m.group(2)), "awk") for f in fs]
             else:
-                out.append(Unit("search", tuple(_resolve(f, cwd, root) for f in fs), 0, 0, f"awk|{a[0][:80]}"))
+                out.append(Unit("search", tuple(_resolve(f, cwd, root) for f in fs), 0, 0, f"awk|{(prog_arg or '')[:80]}"))
         elif prog in GREPS:
             out += _grep(prog, a, piped, cwd, root)
         elif prog in LISTS:
@@ -1426,8 +1437,9 @@ def _agents_text(task, agents_dir, calls, root, log=None):
     the task's), else from a tool result in the log."""
     if agents_dir:
         kept = _handed(log, task, agents_dir, "AGENTS.md") if log is not None else None
-        for name in ([kept] if kept else []) + [f"{task}.do.AGENTS.md", f"{task}.AGENTS.md", f"{task}/AGENTS.md"]:
-            f = Path(agents_dir) / name
+        candidates = ([kept] if kept else []) + [Path(agents_dir) / n for n in (
+            f"{task}.do.AGENTS.md", f"{task}.AGENTS.md", f"{task}/AGENTS.md")]
+        for f in candidates:
             if f.is_file():
                 sec = agents_section(f.read_text(errors="replace"))
                 return "file", sec if sec is not None else ""
@@ -1680,8 +1692,10 @@ def on_footprint(path, footprint) -> bool:
 
 
 def in_scope(path, scope) -> bool:
+    from hamstercule.ws import globbed
     p = _norm(path)
-    return any(p == s or p.startswith(s.rstrip("/") + "/") for s in map(_norm, scope))
+    return any(p == s or p.startswith(s.rstrip("/") + "/") or globbed([s, s.rstrip("/") + "/**"], p)
+               for s in map(_norm, scope))
 
 
 def declared_scope(task, prompt=None, board=None):

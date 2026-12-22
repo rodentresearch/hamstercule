@@ -29,7 +29,7 @@ WATCHED = {"leased": 0x95A5A6, "submitted": 0x3498DB, "task_completed": 0x2ECC71
            "halted": 0xE74C3C, "done": 0x2ECC71, "shared": 0x5865F2, "ledger_added": 0x16A085,
            "intaken": 0x2ECC71, "joined": 0x95A5A6, "loop_done": 0x2ECC71, "check_registered": 0x16A085,
            "task_split": 0xE67E22, "unclaimed": 0xF1C40F,
-           "change_held": 0xF1C40F, "change_dropped": 0xE67E22}
+           "task_held": 0xF1C40F, "change_held": 0xF1C40F, "change_dropped": 0xE67E22}
 PROGRESS = 0x5865F2
 
 
@@ -210,7 +210,8 @@ def plan(events, team, titles, run, events_on=True) -> list:
         lines = [f"**{n} {said[k]}**: " + ", ".join(x for x in ids[k][:12] if x) + (" …" if len(ids[k]) > 12 else "")
                  for k, n in sorted(counts.items(), key=lambda kv: -kv[1])]
         embeds.append(fit({"title": f"{len(routine)} things happened", "description": "\n".join(lines),
-                           "color": WATCHED["task_completed"], "footer": {"text": run}}, EVENT_MAX))
+                           "color": WATCHED["task_completed"],
+                           **({"footer": {"text": run}} if run else {})}, EVENT_MAX))
     name = f"Hamstercule · {run}"[:80] if run else "Hamstercule"
     batches, size = [], 0
     for embed in embeds:
@@ -298,6 +299,7 @@ def relay_once(hub, stop, log, out, opener, spacing, board):
                 return
             status, asked = post(url, msgs[i], opener)
             if status in (200, 204):
+                wait = 1.0
                 break
             if status == 429 or status == 0 or status >= 500:      # Discord says wait, or is away
                 if stop.wait(min(max(asked, wait), BACKOFF_MAX)):

@@ -433,7 +433,8 @@ def collect(ws, now, grace=BLOB_GRACE) -> int:
                 f.unlink()
                 table.pop(f.name, None)
                 gone += 1
-    for sha in [s for s in table if s not in keep and not blob_path(ws, s).exists()]:
+    for sha in [s for s in table if s not in keep and (not re.fullmatch(r"[0-9a-f]{64}", str(s))
+                                                       or not blob_path(ws, s).exists())]:
         table.pop(sha)
     ws.write_json(ws.p("local", "blobs.json"), table)
     return gone
@@ -476,9 +477,10 @@ def index(ws, limit=150, lessons=30) -> str:
     if probs:
         out += ["## Open problems", ""] + fenced([line(e) for e in probs[:limit]]) + [""]
     if rest:
-        out += ["## Everything else, newest first", ""] + fenced([line(e) for e in rest[:max(0, limit - len(probs))]])
-        if len(rest) > limit - len(probs):
-            out.append(f"- … and {len(rest) - (limit - len(probs))} older entries: use `ham recall`")
+        room = max(0, limit - len(probs))
+        out += ["## Everything else, newest first", ""] + fenced([line(e) for e in rest[:room]])
+        if len(rest) > room:
+            out.append(f"- … and {len(rest) - room} older entries: use `ham recall`")
     if taught:
         out += ["", "## Lessons, the most helpful first", "",
                 "What earlier tasks learned, or the reason one was sent back (a pitfall). `helped` and `hurt` count the "
@@ -571,11 +573,14 @@ def _note_refs(ws) -> list:
     return out
 
 
-def weights(ws, every=None) -> dict:
+def weights(ws, every=None, before=None) -> dict:
     """Each library entry's citation weight in [0, 1): what later entries link to or supersede, what tasks and
     directions adopted (`adopted_by`), what tasks' agents used (`used_by`, `cite`), and what members' notes name,
-    in time order, with the update and decay above. An entry citing itself does not count."""
+    in time order, with the update and decay above. An entry citing itself does not count. With `before`, only
+    entries and citations strictly before that timestamp count (offline replay)."""
     every = entries(ws) if every is None else every
+    if before is not None:
+        every = [e for e in every if float(e.get("t") or 0) < before]
     known = {e["id"] for e in every}
     events = []                                 # (t, order, cited id, citing id)
     for e in every:
@@ -583,10 +588,14 @@ def weights(ws, every=None) -> dict:
         for k in dict.fromkeys([*(x for x in e.get("links") or [] if ID.fullmatch(str(x))), *(e.get("supersedes") or [])]):
             events.append((t, 0, k, e["id"]))
         for a in e.get("adopted_by") or []:
-            events.append((float(a.get("t") or t), 1, e["id"], None))
+            at = float(a.get("t") or t)
+            if before is None or at < before:
+                events.append((at, 1, e["id"], None))
         for a in e.get("used_by") or []:            # a task whose agent used it (cite)
-            events.append((float(a.get("t") or t), 1, e["id"], None))
-    events += [(t, 2, k, None) for t, k in _note_refs(ws)]
+            at = float(a.get("t") or t)
+            if before is None or at < before:
+                events.append((at, 1, e["id"], None))
+    events += [(t, 2, k, None) for t, k in _note_refs(ws) if before is None or t < before]
     s, step = {k: (0.0, 0) for k in known}, 0         # (weight, step it was last brought up to date at)
     for _, _, m, by in sorted(events, key=lambda x: (x[0], x[1])):
         if m not in s or m == by:
@@ -639,7 +648,7 @@ def recall(ws, query, kind=None, where=None, n=5, with_excerpts=True, every=Fals
             elif d["status"] == "superseded":
                 del rel[key]
                 e = newest(by_id[d["id"]], by_id)
-                if e["status"] == "superseded" or (kind and e["kind"] != kind):
+                if e["status"] in ("superseded", "retired") or (kind and e["kind"] != kind):
                     continue
                 k2 = ("library", e["id"])
                 old_score, nd = rel.get(k2, (0.0, None))
@@ -765,25 +774,36 @@ def learn(ws, items, task, origin, by, owner, now, behind=()) -> list:
     `amends` gives that one a new sentence, the old one kept beside it: the sentence is then the amender's, so
     the entry says who wrote it now, and its counts start over, since they measured the old sentence. A pitfall
     the hub wrote is never rewritten by an agent: an amendment to one is kept as a lesson of its own that links
-    to it. `behind` goes to `share`, with each lesson added. Returns the ids added, counted or amended."""
-    out = []
+    to it. So is a newcomer's amendment to any lesson (standing.strangers), which would withhold the lesson from
+    everyone with their words. `behind` goes to `share`, with each lesson added. Returns the ids added, counted or amended."""
+    from .standing import strangers
+    out, new = [], strangers(ws) if items else set()
     for x in items[:3]:
         lessons = {e["id"]: e for e in entries(ws) if e["kind"] == LESSON}
         if x.get("amends") is not None:
             e = lessons.get(x["amends"])
             if e is None or e["status"] != "open" or trust(e) == "confirmed":
                 continue
-            if (e.get("origin") or {}).get("hub") and not (origin or {}).get("hub"):
+            tainted = by in new or bool(new.intersection(behind))
+            if (e.get("origin") or {}).get("hub") and not (origin or {}).get("hub") or tainted and e.get("by") != by:
                 x = {"title": x.get("title") or e["title"], "sentence": x["sentence"],
                      "content": x.get("content") or x["sentence"], "pitfall": "pitfall" in e.get("tags", []),
                      "link": e["id"]}
             else:
                 sentence = " ".join(str(x["sentence"]).split())[:600]
+                old_by = e.get("by")
                 e["amended"] = (e.get("amended") or [])[-9:] + [
-                    {"was": e["summary"], "task": task, "t": now, "by": e.get("by"),
+                    {"was": e["summary"], "task": task, "t": now, "by": old_by,
                      **{k: e[k] for k in ("origin", "helped", "hurt") if k in e}}]
+                # Keep prior author & any new `behind` in provenance so amending a newcomer's lesson
+                # cannot erase them and unwithhold their unreviewed body (`K###.md`).
+                kept_behind = list(dict.fromkeys(
+                    n for n in [*(e.get("behind") or []), old_by if old_by != by else None, *behind]
+                    if n and n not in ("human", "hub", "local", by)))
                 e.update(summary=sentence, by=by, owner=owner, helped=0, hurt=0,
                          **({"origin": dict(origin)} if origin else {}))
+                if kept_behind:
+                    e["behind"] = kept_behind
                 if not origin:
                     e.pop("origin", None)
                 ws.write_json(path(ws, e["id"]), e)

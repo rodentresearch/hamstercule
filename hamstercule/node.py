@@ -1435,7 +1435,7 @@ class Node:
                 self.orphans.add(tid)
         if not later:
             self.discard(self.dir / "wt" / tid)     # the checkouts of other drafts go with it
-        (self.var / f"hook.{tid}").unlink(missing_ok=True)
+        clear(self.var / f"hook.{tid}")
         if (self.host / "sessions.json").exists():     # a session of a lease that is gone is never resumed
             with contextlib.suppress(OSError, HamError):    # (host/ is read-only to an agent's `ham` command)
                 self.sessions(tid, drop=True)
@@ -2408,7 +2408,6 @@ class Node:
             files, digest = self.scan(t, lease)
             # The files only once the worktree was looked at: an empty list would free the task's folder scopes
             body = {"task": t, "lease": lease["lease"], "note": said, **({"files": files} if digest else {}),
-                    **({"load": os.getloadavg()[0]} if hasattr(os, "getloadavg") else {}),
                     "code": self.code_report(), "draining": self.draining}
             if digest:
                 body["progress"] = digest
@@ -2427,7 +2426,7 @@ class Node:
                                         if isinstance(lease, dict) else 0,
                                         "commit": str(body["code"].get("commit") or "")[:40]
                                         if isinstance(body.get("code"), dict) else ""}
-            out[t] = self.send("beat", body, wait)
+            out[t] = self.send("beat", body)
         return out
 
     PROGRESS_MAX = 64 << 10         # bytes of progress.md read: a note and a digest need no more
@@ -2474,13 +2473,6 @@ class Node:
         files = sorted({n for n in [*named.split("\0"), *new] if n and n != WS and not n.startswith(WS + "/")
                         and n not in ours})[:200]
         return files, h.hexdigest()
-
-    def worked(self, tid, lease) -> str | None:
-        """A digest of the agent's work so far: its diff against the lease's base, the names and sizes of files it
-        made that git does not track, and its progress.md. The hub lets the lease lapse once this has not changed
-        for `team.stall_minutes`, so an agent that is stuck, or repeating itself, does not hold its task until the
-        lease's ceiling. None when there is no worktree to look at; the hub then judges the lease by the clock."""
-        return self.scan(tid, lease)[1]
 
     def touched(self, tid, lease) -> list:
         """The repository files an agent has changed in its worktree so far, committed or not, the workspace
@@ -2653,8 +2645,9 @@ class Node:
         compute-out/<job> in `wt`). Returns its exit code as compute_run does; None if `until()` said to stop first."""
         from . import compute
         seen, state, ahead = 0, None, None
+        qjid = quote(str(jid), safe="")
         while True:
-            job = self.http("GET", f"/v1/compute/jobs/{jid}")
+            job = self.http("GET", f"/v1/compute/jobs/{qjid}")
             if job["state"] == "queued" and job.get("ahead") != ahead:     # it waits its turn: said, so that the
                 ahead = job.get("ahead")                                    # agent waits too and sends no second one
                 out((f"{jid}: queued, {ahead} job(s) ahead of it" if ahead else f"{jid}: queued, next to start")
@@ -2665,14 +2658,18 @@ class Node:
                     out(f"{jid}: {state} on {job.get('executor')}")
                 elif state == "queued" and job.get("requeued"):     # it found no disk space: it waits, not fails
                     out(f"{jid}: {messages.label(job.get('error'))}; it waits for another executor or for space, sent once is enough")
-            req = urllib.request.Request(self.cfg["hub"].rstrip("/") + f"/v1/compute/jobs/{jid}/log?since={seen}",
-                                         headers={"Authorization": f"Bearer {self.cfg.get('token', '')}"})
-            with contextlib.suppress(urllib.error.URLError, OSError):
-                with urllib.request.urlopen(req, timeout=60) as r:
-                    data = r.read()
+            while True:
+                req = urllib.request.Request(self.cfg["hub"].rstrip("/") + f"/v1/compute/jobs/{qjid}/log?since={seen}",
+                                             headers={"Authorization": f"Bearer {self.cfg.get('token', '')}"})
+                data = b""
+                with contextlib.suppress(urllib.error.URLError, OSError):
+                    with urllib.request.urlopen(req, timeout=60) as r:
+                        data = r.read()
                 if data:
                     seen += len(data)
                     out(render.fenced("file", data.decode(errors="replace").rstrip("\n"), job=jid))
+                if state in compute.LIVE or len(data) < (1 << 20):
+                    break
             if state not in compute.LIVE:
                 break
             if until is not None and until():
@@ -2699,12 +2696,11 @@ class Node:
         as `follow_job` brings them back (`ham compute fetch JOB`). For a task this node holds: the job may be one an
         earlier holder of it sent, which its takeover note names. Each file is checked against its hash. Returns
         the number of files written."""
-        import hashlib
         lease = self.cfg["leases"].get(tid)
         if not (tid and lease):
             raise HamError(f"this node holds no lease on {tid or 'a task'}: a job's outputs are fetched for a task "
                            "it holds, from that task's worktree")
-        got = self.http("POST", f"/v1/compute/jobs/{jid}/fetch", {"task": tid, "lease": lease["lease"]})
+        got = self.http("POST", f"/v1/compute/jobs/{quote(str(jid), safe='')}/fetch", {"task": tid, "lease": lease["lease"]})
         dest = Path(dest or self.dir / "wt" / tid / OUT / jid)
         n = 0
         for rel, sha in (got.get("outputs") or {}).items():
@@ -2899,12 +2895,11 @@ def _described(e) -> str:
     if k == "ledger_added":
         return f"ledger {e.get('id')} ({e.get('what')}, {e.get('how')}): {e.get('statement', '')[:300]}"
     said = {"task_completed": "completed" + (f" with {e['outcome']}" if e.get("outcome") else ""),
-            "task_reviewed": f"reviewed by {who}: {e.get('verdict')}",
             "task_asked": f"is waiting for a person: {who} asked a question (`ham task show {task}`)",
             "task_flagged": f"is waiting for a person: {who} says its check is wrong (`ham task show {task}`)",
             "task_superseded": f"was replaced by {e.get('replacement')}",
             "task_answered": "was answered and is open again", "task_canceled": "was cancelled",
-            "task_reopened": "was reopened", "task_rereview": "goes back to review: " + str(e.get("why", "")),
+            "task_reopened": "was reopened",
             "task_failed": "failed: " + "; ".join(e.get("problems", []))[:300],
             "submitted": f"was handed in by {who}", "task_approved": "was approved and is on the board",
             "task_posted": f"was proposed by {who} and waits for approval (`ham task approve {task}`)",

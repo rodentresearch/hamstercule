@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import board, engine, gate, library, messages, render, standing
+from . import board, engine, gate, gitio, library, messages, render, standing
 from .ws import HamError, Workspace, find_root, write_private, ws_dir
 
 JOIN_MD = """# Joining the shared run "{name}"
@@ -140,7 +140,8 @@ def cmd_compute(args):
     if args.action == "cancel":
         if not args.words:
             raise HamError("usage: ham compute cancel JOB")
-        print("canceled" if n.http("POST", f"/v1/compute/jobs/{args.words[0]}/cancel", {}).get("ok") else
+        from urllib.parse import quote
+        print("canceled" if n.http("POST", f"/v1/compute/jobs/{quote(args.words[0], safe='')}/cancel", {}).get("ok") else
               "not canceled: it had ended already")
         return 0
     if args.action == "wait":         # a job sent earlier (its `ham compute run` ended first): followed again
@@ -614,17 +615,12 @@ def _jobs_waiting(args) -> list:
     from . import node as nodemod
     try:
         n = nodemod.Node(nodemod.find_node(args.C))
-        lease = (n.cfg["leases"].get(args.task) or {}).get("lease")
-        if not lease:
-            return []
-        st = n.http("GET", "/v1/compute/status", timeout=10)     # a slow hub costs the check seconds, not minutes
-        ids = dict.fromkeys([*st["queued"], *(j for e in st["executors"].values() for j in e["jobs"])])
-        jobs = [n.http("GET", f"/v1/compute/jobs/{j}", timeout=10) for j in ids]
+        jobs = n.own_jobs(args.task)
     except Exception:
         return []
     return [f"your compute job {j['id']} has not run yet ({j['state']}): the hub refuses the hand-in until it ends. "
             f"`ham compute wait {j['id']}`, then answer from what it measured"
-            for j in jobs if j.get("task") == args.task and j.get("lease") == lease]
+            for j in jobs]
 
 
 def cmd_approach(args):
@@ -720,7 +716,7 @@ def cmd_status(args):
               + (f", owner {m['owner']}" if m.get("owner", name) != name else "")
               + ("" if m.get("qualified") else " (not qualified yet)") + _code_mark(codes.get(name)))
     if team and not n:
-        for line in (_waits_line(h), _held_line(h)):
+        for line in (_waits_line(h), _tasks_line(h), _held_line(h)):
             if line:
                 print(line)
 
@@ -731,6 +727,13 @@ def _held_line(h) -> str:
     n = sum(len(notes) for *_, notes in held)
     return "" if not n else (f"{n} note{' is' if n == 1 else 's are'} held, of {len(held)} "
                              f"{'person' if len(held) == 1 else 'people'}: ham hub notes")
+
+
+def _tasks_line(h) -> str:
+    """The tasks newcomers posted that wait for the run's owner (standing.hold_tasks), or ""."""
+    ids = standing.held_tasks(board.load(h.ws))
+    return "" if not ids else (("1 task a newcomer posted waits" if len(ids) == 1 else f"{len(ids)} tasks newcomers posted wait")
+                               + f" for you: {', '.join(ids)}. ham task show {ids[0]}")
 
 
 def _ago(s) -> str:
@@ -1239,7 +1242,7 @@ def _vouch(h, args):
         print(f"{pid} is a newcomer again: {n} that had not landed wait for you again, and so will their later ones; "
               + (f"open again at once: {', '.join(freed)}" if freed else "they held no task"))
     else:
-        print(f"vouched for {pid}: {n} that waited now go to the check, and their later ones are not held. "
+        print(f"vouched for {pid}: {n} that waited now go to the check, and their later ones are not held; tasks they posted open. "
               f"{notes.get(pid, 0)} held note(s) of theirs are delivered on the hub's next pass. "
               f"To take it back: ham hub vouch {pid} --undo")
     if not standing.on(h):
@@ -1339,7 +1342,8 @@ def _link(h, args):
               f"hand: {tailscale.CONSOLE}/machines, this machine, Share, turn on \"Reusable link\", copy the invite link, "
               "and send it with the message (or give it here next time: --share-url URL).")
     print("People who come by it are newcomers: their changes wait, unmerged and unchecked, until you let one through (`ham "
-          "task release`) or vouch for the person (`ham hub vouch`). `[board] hold_newcomers = false` in config.toml turns "
+          "task release`) or vouch for the person (`ham hub vouch`), and tasks they post until you approve them (`ham task "
+          "approve`). `[board] hold_newcomers = false` in config.toml turns "
           "that off." if standing.on(h) else
           "Nothing holds the changes of people who come by it: `[board] hold_newcomers` is false, so what they hand in is "
           "checked on this hub and lands with nobody having looked.")
@@ -1820,6 +1824,8 @@ def cmd_work(args):
         if got["tasks"]:
             print("Run each task as its own agent inside its worktree, then `ham work submit <task>`.")
     elif args.action == "submit":
+        if not args.task:
+            raise HamError("usage: ham work submit TASK")
         res = n.submit(args.task)
         if res.get("ok"):
             print("submitted")
@@ -1831,6 +1837,8 @@ def cmd_work(args):
             print(f"what was done is kept in this clone as {res['kept']}")
         return 1
     elif args.action == "release":
+        if not args.task:
+            raise HamError("usage: ham work release TASK")
         n.release(args.task)
         print(f"released {args.task}")
     elif args.action == "beat":
@@ -2019,7 +2027,7 @@ def _held_change(h, item_id, item, d) -> str:
     entries = [(meta.lstrip(":").split(), path) for meta, path in zip(raw[0::2], raw[1::2])]
     blob = lambda m: m[2] if m[4] == "D" else m[3]
     binary = [(m, path) for m, path in entries if count.get(path, ("", ""))[0] == "-"]
-    sizes = board.blob_sizes(root, [blob(m) for m, _ in binary]) if binary else {}
+    sizes = gitio.blob_sizes(root, [blob(m) for m, _ in binary]) if binary else {}
     out.append(f"\n{len(entries)} file(s) changed:")
     for m, path in entries:
         plus, minus = count.get(path, ("0", "0"))
@@ -2128,8 +2136,9 @@ def cmd_task(args):
         if not (d and item):
             raise HamError(f"no task {args.task}")
         waits = where == "hub" and item["state"] in standing.WAITING and standing.verdict(x, item, d) == "wait"
+        asks = where == "hub" and item["state"] == "proposed" and bool(item.get("held_task"))
         # What a stranger wrote must not redraw the terminal of the person who decides about it, report and notes too.
-        say = (lambda text: print(standing.visible(text))) if waits else print
+        say = (lambda text: print(standing.visible(text))) if waits or asks else print
         row = next((r for r in board.rows(ws, st) if r["id"] == args.task), None)
         state = row["state"] if row else item["state"]
         holder = row["holder"] if row else None
@@ -2172,6 +2181,14 @@ def cmd_task(args):
             say("\n".join([f"<{messages.FENCE}>", *map(messages.lines, notes), f"</{messages.FENCE}>"]))
         if waits:
             say(_held_change(x, args.task, item, d))
+        if asks:
+            who = (x.team()["members"].get(d["posted_by"]) or {}).get("person")
+            gone = standing.stage(x, d["posted_by"]) == "gone"
+            say("\nThis task waits for you: a newcomer posted it, and it is given to nobody's agent until you say yes. An "
+                "agent would do what it says unattended, on its member's machine. The first line lets on this task as it "
+                "reads above; a change made for it still waits for you."
+                + (" (Its poster was removed from the run.)" if gone else "")
+                + f"\nham task approve {args.task}\nham task cancel {args.task}" + ("" if gone or not who else f"\nham hub vouch {who}"))
         return 0
     _hub_only(where, f"`ham task {a}`")
     if a == "release" and not args.commit:
@@ -2182,7 +2199,6 @@ def cmd_task(args):
         if a == "approve":
             d = board.descriptor(ws, args.task) or {}
             mark = board.approve(ws, st, args.task)
-            board.save(ws, st)
             print(f"approved {args.task} ({d.get('title')}), as its text stands now [{mark}]")
         elif a == "release":
             standing.release(x, st, args.task, args.commit)
@@ -2433,7 +2449,8 @@ def cmd_recall(args):
     found = (x.recall(q, args.kind, args.where, n) if where == "node"
              else library.recall(x, q, args.kind, args.where, n, every=args.all))
     if here:
-        found = context.rerank(found, context.task_files(here[1] or Path.cwd(), here[0]), args.n)
+        root = here[1] or (x.root if where == "ws" else (x.dir / "wt" / here[0] if (x.dir / "wt" / here[0]).exists() else x.dir / "state"))
+        found = context.rerank(found, context.task_files(root, here[0]), args.n)
     if args.json:
         print(json.dumps(found))
         return 0
@@ -2615,8 +2632,8 @@ def cmd_agent(args):
     say = (lambda n: (lambda line: emit(f"[{n.proj.name}] {line}"))) if len(nodes) > 1 else (lambda n: emit)
 
     def run(n):
-        counts[n.cfg["name"]] = n.serve(parallel=args.parallel, out=say(n), stop=stop, pool=pool,
-                                        idle=args.idle * 60 if args.idle else None)
+        counts[str(n.proj)] = n.serve(parallel=args.parallel, out=say(n), stop=stop, pool=pool,
+                                      idle=args.idle * 60 if args.idle else None)
     _term_is_interrupt()
     try:
         _serve_nodes(nodes, run, stop, mark, out=emit, pool=pool)
@@ -3139,7 +3156,7 @@ def cmd_hook(args):
 
 def cmd_copy(args):
     from .drive import worker_copy
-    prompt = Path(args.prompt_file).read_text() if args.prompt_file else args.prompt
+    prompt = _read(args.prompt_file) if args.prompt_file else args.prompt
     reply = worker_copy(prompt)
     print(reply["output"], end="" if reply["output"].endswith("\n") else "\n")
     print(reply["summary"], file=sys.stderr)

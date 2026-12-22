@@ -695,7 +695,7 @@ class Follow:
         """Restart onto `new`, which `poll` gave (it execs). Returns only when it could not, with why."""
         if new == self.joins:
             return join_or_stay(self.path, new, self.d, self.commit, self.hub.ws.p("local", "code"))
-        return switch(self.path, new, self.d)
+        return switch(self.path, new, self.d, running=self.commit)
 
     def sibling(self) -> str | None:
         """The commit another process moved HERE to (`moved_by_sibling`), when this hub may follow it; else None."""
@@ -760,8 +760,20 @@ class Follow:
             for old in f.parent.glob("code-*.bundle"):
                 old.unlink(missing_ok=True)
             tmp = f.with_name(f.name + ".tmp")
-            git(self.d, "bundle", "create", str(tmp), "HEAD", timeout=300)
-            os.replace(tmp, f)
+            try:
+                with clone_lock(self.d):
+                    if head(self.d) == self.offer:
+                        git(self.d, "bundle", "create", str(tmp), "HEAD", timeout=300)
+                    else:
+                        ref = f"refs/ham/offer-{self.offer[:12]}"
+                        git(self.d, "update-ref", ref, self.offer)
+                        try:
+                            git(self.d, "bundle", "create", str(tmp), ref, timeout=300)
+                        finally:
+                            git(self.d, "update-ref", "-d", ref, check=False)
+                os.replace(tmp, f)
+            finally:
+                tmp.unlink(missing_ok=True)
         return f
 
     def bundle(self) -> bytes:
@@ -817,12 +829,10 @@ class Keep:
         self.path, self.d, self.out = Path(workdir) / MARK, Path(d), out
         self.proj = proj                    # the joined project's clone (a worker node): not moved unless...
         self.follow_clone = follow_clone    # ...its person opted in (`"follow_clone": true` in node.json)
-        self._commit, self.said, self.want = None, "", None
+        self._commit, self.said, self.want = running(self.d) or "", "", None
 
     @property
     def commit(self):
-        if self._commit is None:
-            self._commit = head(self.d) or ""
         return self._commit
 
     def is_proj(self) -> bool:

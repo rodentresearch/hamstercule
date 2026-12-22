@@ -17,6 +17,7 @@ lists it, which reaches the programs that have nothing installed.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import posixpath
@@ -157,6 +158,7 @@ def _write(ws, state, name, files):
     d = where(ws, state, name)
     tag = uuid.uuid4().hex[:12]
     new, old = d.with_name(f".{name}.new-{tag}"), d.with_name(f".{name}.old-{tag}")
+    moved_old = False
     try:
         for p, text in files.items():
             ws.write_text(new / p, text, mode=0o644)    # a fresh file: no executable bit, whatever the sender's had
@@ -164,8 +166,13 @@ def _write(ws, state, name, files):
             d.unlink()
         elif d.exists():
             os.rename(d, old)
+            moved_old = True
         os.rename(new, d)
+        moved_old = False
     finally:
+        if moved_old and old.exists() and not d.exists():
+            with contextlib.suppress(OSError):
+                os.rename(old, d)
         shutil.rmtree(new, ignore_errors=True)
         shutil.rmtree(old, ignore_errors=True)
 

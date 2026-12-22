@@ -351,8 +351,17 @@ def remove_hook(program) -> bool:
     groups = hooks.get(event) if isinstance(hooks, dict) else None
     if not isinstance(groups, list):
         return False
-    kept = [g for g in groups if not _hooked([g])]
-    if len(kept) == len(groups):
+    kept, changed = [], False
+    for g in groups:
+        if isinstance(g, dict) and isinstance(g.get("hooks"), list):
+            hs = [h for h in g["hooks"] if not (isinstance(h, dict) and "ham-hook" in str(h.get("command", "")))]
+            if len(hs) != len(g["hooks"]):
+                changed = True
+                if hs:
+                    kept.append({**g, "hooks": hs})
+                continue
+        kept.append(g)
+    if not changed:
         return False
     hooks[event] = kept
     _save_settings(f, cfg)

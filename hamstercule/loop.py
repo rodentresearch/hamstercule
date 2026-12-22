@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import board, library, messages
 from . import standing as newcomers
+from .ws import HamError
 
 ROLES = {"brainstorm": "brainstormer", "blueprint": "architect", "feedback": "analyst"}
 
@@ -187,8 +188,11 @@ def check_feedback(ws, st, t):
     errs += required_text(data, ("summary", "why"))
     if type(data.get("continue")) is not bool:
         errs.append("continue: true or false required")
+    loop = st.get("loop") or {}
+    loop_n = (getattr(t, "ctx", None) or {}).get("loop", {}).get("n") or loop.get("n") or 1
+    expected_tracks = set(loop.get("tracks") or {}) if loop.get("n") == loop_n else None
     tracks = data.get("tracks")
-    if not isinstance(tracks, dict) or set(tracks) != set(st["loop"]["tracks"]):
+    if not isinstance(tracks, dict) or (expected_tracks is not None and set(tracks) != expected_tracks) or not tracks:
         errs.append("tracks: a verdict for every track in this loop required")
     else:
         for key, track in tracks.items():
@@ -203,7 +207,7 @@ def check_feedback(ws, st, t):
         if not isinstance(data.get(key, []), list):
             errs.append(f"{key}: a list required")
     # Leave room for the goal beside the full feedback in the next brainstorm's board body.
-    if not errs and len(feedback_text(st["loop"]["n"], data)) > 16000:
+    if not errs and len(feedback_text(loop_n, data)) > 16000:
         errs.append("feedback: at most 16000 characters; name files for additional evidence")
     return errs
 
@@ -424,7 +428,13 @@ def loops(ws, st, now):
             bp = data(tr["blueprint"], "blueprint")
             if not st["items"][tr["blueprint"]].get("absorbed"):
                 for x in bp.get("tasks", [])[len(tr["builds"]):]:
-                    tid = board.proposed(ws, st, x, "hub", True, now, [tr["builds"][a] for a in x.get("after", [])])
+                    deps = [tr["builds"][a] for a in x.get("after", []) if isinstance(a, int) and 0 <= a < len(tr["builds"])]
+                    try:
+                        tid = board.proposed(ws, st, x, "hub", True, now, deps)
+                    except HamError as e:
+                        messages.append(ws, tr["blueprint"], "hub", "refused",
+                                        f"could not post blueprint task {x.get('title', '')!r}: {e}", now)
+                        continue
                     tag(tid, "build", key)
                     tr["builds"].append(tid)
                 absorb(tr["blueprint"])

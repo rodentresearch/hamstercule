@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import plistlib
 import re
@@ -69,10 +70,11 @@ def agent_args(harness="", parallel=1, idle=None, sandbox=True, binds=()) -> lis
     extra = [*flags(harness), *([] if sandbox else ["--no-sandbox"])]
     for b in binds or ():
         extra += ["--bind", os.path.expanduser(str(b))]     # no shell in between to expand a ~
-    if idle:
-        if not isinstance(idle, (int, float)) or isinstance(idle, bool) or idle < 0:
+    if idle is not None:
+        if not isinstance(idle, (int, float)) or isinstance(idle, bool) or not math.isfinite(idle) or idle < 0:
             raise HamError(f"--idle must be a number of minutes, not {idle!r}")
-        extra += ["--idle", f"{float(idle):g}"]
+        if idle > 0:
+            extra += ["--idle", f"{float(idle):g}"]
     for word in extra:
         if not SAFE.fullmatch(word):
             raise HamError(f"{word!r} cannot be given to an agent in the background (only letters, digits and "
@@ -180,15 +182,16 @@ def _started(pid) -> str | None:
         try:
             with open(f"/proc/{int(pid)}/stat") as f:
                 rest = f.read().rsplit(")", 1)[1].split()
+            state, started = rest[0], rest[19]
         except (OSError, IndexError, ValueError):
             return None
-        if rest[0] in ("Z", "X"):           # exited; if it was ours, collect it
+        if state in ("Z", "X"):             # exited; if it was ours, collect it
             try:
                 os.waitpid(int(pid), os.WNOHANG)
             except OSError:
                 pass
             return None
-        return rest[19]
+        return started
     code, out = _run("ps", "-o", "stat=", "-o", "lstart=", "-p", str(int(pid)))
     if code or not out or out.startswith("Z") or len(out.split(None, 1)) < 2:
         return None
@@ -234,12 +237,13 @@ def _stop_process(proj, wait=None) -> str | None:
         return None
     try:
         rec = json.loads(text)
+        has_started = isinstance(rec, dict) and "started" in rec
         pid, was = (int(rec["pid"]), rec.get("started")) if isinstance(rec, dict) else (int(rec), None)
     except (ValueError, TypeError, KeyError):
         pid_file.unlink(missing_ok=True)
         return None
     now = _started(pid)
-    if now is None or (now != was if was else not _ours(pid)):
+    if now is None or (now != was if has_started else not _ours(pid)):
         pid_file.unlink(missing_ok=True)            # it exited already
         return None
     try:

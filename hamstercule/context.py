@@ -173,7 +173,7 @@ def select(cands, query, files=(), now=0, exists=None, budget=None, per_source=N
     rel = relevance([c["text"] for c in keep], f"{query}\n{' '.join(files or ())}")
     ranked = []
     for c, r in zip(keep, rel):
-        if c["source"] in rel_min and r < (min(rel_min[c["source"]], file_rel) if c["hit"] else rel_min[c["source"]]):
+        if c["source"] in rel_min and r < (min(rel_min[c["source"]], file_rel) if c["files"] else rel_min[c["source"]]):
             continue                    # a library entry, lesson or shared thread's note that does not concern it
         c["rel"] = round(r, 3)
         c["score"] = round(score(r, c.get("weight", 0.0), c.get("usage", USAGE.get(c["source"], 0.0)), c["hit"],
@@ -278,7 +278,7 @@ def from_library(ws, item_id, before=None) -> list:
         w = library.weights(ws, every)
     else:
         every = [_as_of(e, every, before) for e in every if float(e.get("t") or 0) < before]
-        w = weights_at(ws, every, before)
+        w = library.weights(ws, every, before=before)
     out, theirs = [], standing.withheld(ws)
     for e in every:
         lesson = e.get("kind") == library.LESSON
@@ -315,30 +315,6 @@ def _as_of(e, every, at) -> dict:
         if by and min(float(x.get("t") or 0) for x in by) >= at:
             return dict(e, status="open")
     return e
-
-
-def weights_at(ws, every, at) -> dict:
-    """library.weights as they stood at `at`: only the citing events (links, supersessions, adoptions, members'
-    notes) before then count, with the same update and decay."""
-    from . import library
-    known = {e["id"] for e in every}
-    events = []
-    for e in every:
-        t = float(e.get("t") or 0)
-        for k in dict.fromkeys([*(x for x in e.get("links") or [] if library.ID.fullmatch(str(x))),
-                                *(e.get("supersedes") or [])]):
-            events.append((t, 0, k, e["id"]))
-        for a in e.get("adopted_by") or []:
-            events.append((float(a.get("t") or t), 1, e["id"], None))
-    events += [(t, 2, k, None) for t, k in library._note_refs(ws)]
-    s, step = {k: (0.0, 0) for k in known}, 0
-    for t, _, m, by in sorted(events, key=lambda x: (x[0], x[1])):
-        if t >= at or m not in s or m == by:
-            continue
-        step += 1
-        v = s[m][0] * library.GAMMA ** (step - s[m][1])
-        s[m] = (v + library.ALPHA * (1 - v), step)
-    return {k: v * library.GAMMA ** (step - k_at) for k, (v, k_at) in s.items()}
 
 
 def from_seed(seed, st) -> list:
@@ -458,8 +434,10 @@ def ab(ws, factor="context") -> dict:
             a: {"n": len(rs), "sent_back": sum(r["outcome"] == "sent_back" for r in rs),
                 **{k: _median([r.get(k) for r in rs]) for k in ("first_edit_ms", "elapsed_ms", "calls")},
                 **({"no_change": sum(r["outcome"] == "no_change" for r in rs),
-                    "land_s": _median([ev[r["settled_at"]].get("t", 0) - r["leased_t"] for r in rs
-                                       if r["outcome"] == "landed" and r.get("leased_t")])} if more else {})}
+                    "land_s": _median([ev[r["settled_at"]]["t"] - r["leased_t"] for r in rs
+                                       if r["outcome"] == "landed" and r.get("leased_t")
+                                       and isinstance(ev[r["settled_at"]].get("t"), (int, float))
+                                       and not isinstance(ev[r["settled_at"]].get("t"), bool)])} if more else {})}
             for a, rs in sorted(by_arm.items())}
     return out
 

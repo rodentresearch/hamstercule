@@ -112,7 +112,7 @@ class Record(unittest.TestCase):
         a, b = self.post("job one"), self.post("job two")
         self.assertEqual(self.hand_in(evil, {a: self.write("a"), b: self.write("b")}), [a])
         self.t.clock += 3 * HOUR
-        c = m.post("tidy calc", body="x", check="tests")["id"]              # sam's task, made by alice
+        c = test_standing.approved(self, m.post("tidy calc", body="x", check="tests")["id"])      # sam's task, made by alice
         self.t.human(lambda ws, st: st["items"][b].update(state="canceled"))
         self.assertEqual(self.hand_in(self.t.nodes["alice"], {c: self.write("c")}), [c])
         self.t.clock += 2 * HOUR + 60
