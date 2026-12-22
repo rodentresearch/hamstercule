@@ -2019,9 +2019,16 @@ def behaviours_text(d) -> str:
 
 
 def task_text(d) -> str:
-    """What goes inside `<task-text>`: the task's text and behaviours as posted, with any such tag of their own
+    """What goes inside `<task-text>`: the task's text, behaviours and scope as posted, with any such tag of their own
     defused, so the text cannot close the fence and go on as if the hub were speaking."""
-    return render.defuse((d["body"] or "(no further text)") + behaviours_text(d), "task-text")
+    return render.defuse((d["body"] or "(no further text)") + behaviours_text(d) + scope_text(d), "task-text")
+
+
+def scope_text(d) -> str:
+    """The paths a task declared, last in the task text: its poster's words, which `rules` only counts."""
+    if d.get("kind") not in POSTABLE or not d.get("scope"):
+        return ""
+    return "\n\nScope (paths the poster declared):\n" + "\n".join(f"- {messages.label(p)}" for p in d["scope"])
 
 
 def rules(ws, st, t) -> list:
@@ -2039,8 +2046,10 @@ def rules(ws, st, t) -> list:
             out.append(render.rule(f"Pass the check `{required(ws)}` on the change merged onto the integration branch",
                                    "board.required_check, which every change must pass", quoted=False, checked=True))
         if d.get("scope"):
-            out.append(render.rule(f"Keep the change to {', '.join(d['scope'][:12])}", f"task {item_id}'s declared "
-                                   "scope; files outside it are flagged", quoted=False))
+            # Not "Keep the change to ...": census.SCOPE_LINE reads what follows that, in older prompts, as paths.
+            out.append(render.rule(f"Change only the {len(d['scope'])} path(s) listed under \"Scope\" at the end of the "
+                                   "task's text", f"task {item_id}'s declared scope; files outside it are flagged",
+                                   quoted=False))
     if not any("push" in r["text"].lower() for r in out):      # said once: the problem statement may already say it
         out.append(render.rule("Push, merge or publish anything: the hub hands the work in and publishes it",
                                "the hub", quoted=False, forbid=True))
@@ -2092,7 +2101,8 @@ def prompt(ws, st, t, errors) -> str:
         text = render.fill((HERE / "prompts" / "board_frame.md").read_text(), v)
         if errors and rec.get("try", 1) > 1:
             text += ("\n\n## This is a retry\n\nA previous attempt left output that could not be accepted:\n\n"
-                     + "\n".join(f"- {e}" for e in list(errors)[:12]) + "\n\nFix these; earlier files may still be there.\n")
+                     + "\n".join(f"- {messages.label(e)}" for e in list(errors)[:12])
+                     + "\n\nFix these; earlier files may still be there.\n")
         return render.portable(ws, text, keep=True)
     if d["kind"] == "triage":
         return framed("board_triage.md")
@@ -2107,7 +2117,8 @@ def prompt(ws, st, t, errors) -> str:
         target = d.get("target") or ""
         td, ti = descriptor(ws, target) or {}, st["items"].get(target) or {}
         why = ("its agent says the check it must pass is wrong" if ti.get("flagged") else
-               f"the hub could not move it on: {ti['step_error']}" if ti.get("step_error") else
+               f"the hub could not move it on: <sent-back>{messages.label(ti['step_error'])}</sent-back>"
+               if ti.get("step_error") else
                f"it waits for {', '.join(ti['blocked_on'])}, which will not land" if ti.get("blocked_on") else
                "it keeps being sent back" if ti.get("asked_by") == "hub" else
                "its agent asked a question")
@@ -2488,9 +2499,10 @@ def rebase_text(rebase) -> str:
     files. When the node could not apply it (`failed`), what a plain rework is told, and why."""
     if rebase.get("failed"):
         return ("The node could not apply your earlier attempt's change to this worktree ("
-                + " ".join(str(rebase["failed"]).split())[:300] + "), so it starts from ham/main alone: this is a "
+                + messages.label(rebase["failed"], 300) + "), so it starts from ham/main alone: this is a "
                 "plain rework.")
-    files = ", ".join(f"`{f}`" for f in rebase["files"][:12]) + (" and others" if len(rebase["files"]) > 12 else "")
+    files = (", ".join(f"`{messages.label(f, code=True)}`" for f in rebase["files"][:12])
+             + (" and others" if len(rebase["files"]) > 12 else ""))
     return (f"**Your earlier attempt's change is already in this worktree**, applied on top of the new ham/main "
             f"(commit `{rebase['commit']}`). It conflicts with what landed meanwhile in {files}: those files hold "
             "git's conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`), and the rest of the change is applied as it "

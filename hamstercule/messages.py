@@ -133,11 +133,24 @@ FENCE = "member-notes"
 # fence, as a one-line label on a line that says whose it is, or as a JSON string in a reply that says whose words
 # they are; and in all three it has been through `defuse`. tests/test_fences.py follows a hostile text to every output.
 TAGS = ("task-text", "member-notes", "shared-entry", "shared-entries", "sent-back", "web-page", "file")
-_HID = "\u00ad\u200b-\u200f\u2060\ufeff"          # characters that show nothing
+_HID = "\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff"      # characters that show nothing, or turn the text round
 _GAP = rf"[\s{_HID}]*"
-_LONG = "|".join(t.replace("-", "[-_ ]?") for t in TAGS if t != "file")
+_HYPHEN = r"[-_ \u2010-\u2015\u2212\uff0d]"
+_SLASH = r"[/\\\uff0f\u2044\u2215]"
+
+
+def _name(tag) -> str:
+    """A pattern for a tag's name, with hidden characters anywhere in it, and another hyphen or none for its own."""
+    return f"[{_HID}]*".join((f"(?:{_HYPHEN}[{_HID}]*)?" if tag[i - 1:i] == "-" else "") + c
+                             for i, c in enumerate(tag) if c != "-")
+
+
+_LONG = "|".join(_name(t) for t in TAGS if t != "file")
 # `file` is a common word: an opening one must follow its `<` directly (`if a < file.size` is code, not a fence).
-_OPEN = re.compile(rf"[<\uff1c](?=(?:{_GAP}/?{_GAP}(?:{_LONG})|{_GAP}/{_GAP}file|[{_HID}]*file)(?![\w-]))", re.I)
+# Left alone on purpose: names in Cyrillic or full-width letters or with combining marks, a full `&lt;`, `\u2039` and
+# square brackets. The list of what looks like a tag has no end, and these are far from the tags the hub writes.
+_OPEN = re.compile(rf"[<\uff1c\ufe64](?=(?:{_GAP}(?:{_SLASH}{_GAP})*(?:{_LONG})|{_GAP}(?:{_SLASH}{_GAP})+{_name('file')}"
+                   rf"|[{_HID}]*{_name('file')})(?![\w-]))", re.I)
 
 
 def defuse(text) -> str:

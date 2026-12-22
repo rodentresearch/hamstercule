@@ -422,7 +422,8 @@ def retried(text, errors) -> str:
     if at >= 0 and at > text.rfind("</task-text>"):
         text = text[:at]
     return (text + RETRY + "A previous attempt left output that could not be accepted:\n\n"
-            + "\n".join(f"- {e}" for e in list(errors)[:12]) + "\n\nFix these; earlier files may still be there.\n")
+            + "\n".join(f"- {messages.label(e)}" for e in list(errors)[:12])
+            + "\n\nFix these; earlier files may still be there.\n")
 
 
 def left_out(*paths) -> list:
