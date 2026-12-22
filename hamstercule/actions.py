@@ -756,6 +756,8 @@ def decide(parts, rounds) -> tuple[str, list]:
                 "secrets"), []
     if state["score"] == "failed" and rounds:
         return "a score does not come back whole, and this run has rounds to score", []
+    if state["score"] == "not known" and rounds:
+        return "it is not known whether a score comes back whole, and this run has rounds to score: run it again", []
     notes = []
     if state["score"] == "failed":
         notes.append("a score does not come back whole: this run has no rounds, so its checks can go there, but rounds "

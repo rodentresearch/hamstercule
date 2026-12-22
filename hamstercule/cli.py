@@ -796,16 +796,29 @@ def cmd_metrics(args):
     print(json.dumps(m, indent=1) if args.json else metrics.text(m) + (f"\n\n{extra}" if extra else ""))
 
 
+INIT_NEXT = "next: ham hub password --url <address members reach>   then   ham hub serve"
+
+
 def cmd_hub(args):
     from . import httpd, hub as hubmod, hubs
     if args.ref and (args.action, args.name) != ("link", "off"):
         raise HamError(f"`ham hub {args.action}` does not take {args.ref!r}")
+    if args.code_only:                  # refused before anything is made: nothing published can be recalled
+        if args.action not in ("init", "new"):
+            raise HamError("--code-only goes with `ham hub init` and `ham hub new`" + (
+                ". For a run that is shared already: `ham hub mirror code-only`" if args.action == "mirror" else ""))
+        if args.remote:
+            raise HamError(f"--code-only does not go with --remote: the run's nodes read its notes and reports from "
+                           f"{args.remote}, on ham/state. Leave --remote out, and the hub serves them itself")
+        if args.base != "HEAD":
+            raise HamError(f"--code-only does not go with --base: check {args.base} out first, then run this without --base")
     if args.action == "new":
         if not args.name:
             raise HamError("usage: ham hub new <owner/repo or git URL> [--run-name NAME] [--branch B] [--discord URL|RUN] "
-                           "[--no-mirror]")
+                           "[--no-mirror] [--code-only]")
         got = hubs.new(args.name, args.run_name, args.root, args.branch, args.discord, not args.no_service,
-                       not args.no_publish, out=lambda line: print(line, flush=True), mirror=not args.no_mirror)
+                       not args.no_publish, out=lambda line: print(line, flush=True), mirror=not args.no_mirror,
+                       private=args.code_only)
         print(f"\nrun {got['name']}: {got['url']} (hub on 127.0.0.1:{got['port']}, folder {got['dir']})\n"
               f"invite people, one at a time:  cd {got['dir']} && ham hub invite <their email>\n"
               "(it shares this machine with them on Tailscale and prints the one line they paste; `ham hub people` "
@@ -843,10 +856,25 @@ def cmd_hub(args):
         return 0
     root = find_root(args.C)
     if args.action == "init":
-        mirror = None if args.no_mirror else (args.mirror if hubmod.git(root, "remote", "get-url", args.mirror,
-                                                                         check=False) else None)
+        mirror = None if args.no_mirror else "origin" if args.mirror is None else args.mirror
+        if mirror is not None and not hubmod.git(root, "remote", "get-url", mirror, check=False):
+            if args.mirror is not None:
+                raise HamError(f"--mirror {mirror}: this clone has no remote of that name (`git remote` lists them). Nothing "
+                               "was made. For a repository that is not a remote: `ham hub init --no-mirror"
+                               f"{' --code-only' if args.code_only else ''}`, then `ham hub mirror <owner/repo or git URL>`")
+            mirror = None
         if mirror and args.remote == mirror:
             mirror = None
+        if args.code_only:
+            h, why = hubs.code_only(root, args.base, mirror, lambda line: print(line, flush=True))
+            print("shared run created; the hub serves its code to members itself, and " +
+                  (f"publishes the landed code alone to {mirror}, once what the WARNING says is mended" if why and mirror else
+                   f"publishes the landed code alone to {mirror}: ham/main and the run's mark {hubmod.MARK}" if mirror else
+                   "publishes to no mirror. One set later (`ham hub mirror <repo>`) gets the landed code alone") +
+                  f".\n{INIT_NEXT}")
+            if why:
+                print(f"WARNING: {why}")
+            return 1 if why else 0
         h = hubmod.init(root, args.remote, args.base, mirror)
         t = h.team()
         print(("shared run created; the hub serves its code to members itself" if t.get("serves_code") else
@@ -854,11 +882,12 @@ def cmd_hub(args):
               (f", and publishes it to {mirror} too: ham/main, each task's work on its own branch under ham/tasks/, and a pull "
                f"request into {t['upstream']}" if mirror and t.get("upstream") else f", and to {mirror}" if mirror else
                "" if args.no_mirror else ". To publish it on GitHub too: ham hub mirror <owner/repo> --create")
-              + ".\nnext: ham hub password --url <address members reach>   then   ham hub serve")
+              + f".\n{INIT_NEXT}")
         return 0
     if args.action == "mirror":
         if not args.name:
-            raise HamError("usage: ham hub mirror <owner/repo | git URL | remote name> [--create]   (or: ham hub mirror off)")
+            raise HamError("usage: ham hub mirror <owner/repo | git URL | remote name> [--create]   "
+                           "(or: ham hub mirror code-only|everything|off)")
         hubmod.set_mirror(root, args.name, args.create, out=lambda line: print(line, flush=True))
         return 0
     if args.action == "checks":
@@ -3059,7 +3088,7 @@ def main(argv=None) -> int:
         ).add_argument("--json", action="store_true")
 
     p = add("hub", cmd_hub, "host shared runs: setup | new REPO | invite EMAIL | link --people N | link off L1 | links | "
-            "people | remove PERSON | runs | init | password | mirror REPO | revoke AGENT | key | serve | cycle | discord URL | require-code [SHA|hub|off] | "
+            "people | remove PERSON | runs | init | password | mirror REPO|code-only|everything|off | revoke AGENT | key | serve | cycle | discord URL | require-code [SHA|hub|off] | "
             "app OWNER | checks [github|hub]")
     p.add_argument("action", choices=("init", "password", "key", "revoke", "cycle", "serve", "discord", "new", "runs",
                                       "index", "invite", "people", "remove", "setup", "mirror", "require-code",
@@ -3071,10 +3100,11 @@ def main(argv=None) -> int:
                                                       "message")
     p.add_argument("--remote", help="init: publish to this git remote instead of serving the code from the hub "
                                     "(then every member needs access to it)")
-    p.add_argument("--mirror", default="origin", help="init: also publish the run to this remote (GitHub), with each "
-                                                      "task's work on its own branch and a standing pull request "
-                                                      "(default: origin, when there is one)")
+    p.add_argument("--mirror", help="init: also publish the run to this remote (GitHub), with each task's work on its "
+                                    "own branch and a standing pull request (default: origin, when there is one)")
     p.add_argument("--no-mirror", action="store_true", help="init, new: publish to nothing but the hub")
+    p.add_argument("--code-only", action="store_true", help="init, new: the mirror gets the landed code alone, on ham/main, "
+                                                             "from the first push on; notes and reports stay on the hub")
     p.add_argument("--create", action="store_true", help="mirror: make the GitHub repository (private) if it is not there")
     p.add_argument("--base", default="HEAD", help="init: the commit whose code the run starts from")
     p.add_argument("--new", action="store_true", help="password: make a new one (agents already in keep theirs); "

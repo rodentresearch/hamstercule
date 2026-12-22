@@ -2,6 +2,8 @@
 the hub. On local bare repositories and the stand-in GitHub of test_platform.py; no network."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import shlex
 import subprocess
@@ -14,7 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
-from hamstercule import board, messages  # noqa: E402
+from hamstercule import actions, adopt, board, cli, hubs, messages  # noqa: E402
 from hamstercule import hub as hubmod  # noqa: E402
 from hamstercule.ws import HamError  # noqa: E402
 import fake_agent  # noqa: E402
@@ -377,6 +379,228 @@ sys.exit(p.wait())
         with self.assertRaisesRegex(HamError, "does not list the run's mark"):
             self.mirror(a, "code-only")
         self.assertTrue(a.team()["mirror_code_only"])
+
+
+class FirstPush(unittest.TestCase):
+    """`--code-only` on `ham hub init` and `ham hub new`: nothing private goes out, from the very first push on."""
+    WORDS = ("MKBEFORE", "MKAFTER")
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = Path(d.name)
+        for p in (unittest.mock.patch.object(hubs, "tailnet_name", return_value=None),
+                  unittest.mock.patch.dict("os.environ", {"HOME": str(self.tmp)})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def project(self, name):
+        (self.tmp / name).mkdir()
+        ws, bare = project(self.tmp / name, rounds=1)
+        self.note(ws, "MKBEFORE")
+        return ws.root, bare
+
+    def plain(self, name):
+        """A repository no run was ever set up in, as `ham hub new` takes it."""
+        root, bare = self.tmp / name, self.tmp / f"{name}.git"
+        root.mkdir()
+        sh(root, "init", "-q")
+        (root / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+        sh(root, "add", "-A")
+        sh(root, "commit", "-qm", "project")
+        sh(self.tmp, "clone", "-q", "--bare", str(root), str(bare))
+        return bare
+
+    def note(self, ws, word):
+        for f in (("board", "N.md"), ("library", "N.md"), ("final", "N.md")):
+            ws.write_text(ws.p(*f), f"{word} {f[0]}\n")
+
+    def ham(self, *args) -> tuple:
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            try:
+                code = cli.main([str(a) for a in args])
+            except SystemExit as e:
+                code = e.code
+        return int(code or 0), said.getvalue()
+
+    def init(self, root, *args):
+        return self.ham("-C", root, "hub", "init", *args)
+
+    def new(self, bare, *args):
+        real = adopt.adopt
+
+        def adopted(dest, **kw):
+            real(dest, **kw)
+            self.note(hubmod.Workspace(dest), "MKBEFORE")
+        with unittest.mock.patch.object(adopt, "adopt", adopted):
+            return self.ham("hub", "new", bare, "--root", self.tmp / "runs", "--run-name", "r", "--no-service", "--no-publish",
+                            *args)
+
+    def later(self, root):
+        h = hubmod.Hub(root)
+        self.note(h.ws, "MKAFTER")
+        h.publish()
+        self.assertEqual((h.push_error, h.mirror_error), ("", ""))
+        self.assertEqual(set(found(root, self.WORDS)), set(self.WORDS))     # written, and the search finds them
+
+    def code_alone(self, root, bare):
+        self.later(root)
+        self.assertEqual(found(bare, self.WORDS), {})
+        self.assertEqual(set(refs(bare)), {"refs/heads/main", MAIN, MARK})
+
+    def finish(self, root, said) -> list:
+        """Run the lines printed under `finish it in <root>:`, as the owner would."""
+        lines = [ln.strip() for ln in said.split(f"finish it in {root}:\n")[1].splitlines() if ln.startswith("  ham ")]
+        for ln in lines:
+            self.assertEqual(self.ham("-C", root, *shlex.split(ln)[1:])[0], 0)
+        return lines
+
+    def test_nothing_private_goes_out_and_without_the_flag_it_does(self):
+        run = self.tmp / "runs" / "r"
+        root, bare = self.project("a")
+        code, said = self.init(root, "--code-only")
+        self.assertEqual(code, 0, said)
+        self.assertIn("publishes the landed code alone to origin", said)
+        self.assertIn("next: ham hub password", said)
+        self.assertIn("task titles and node names", said)
+        self.assertNotIn("A hub that was started before", said)
+        self.code_alone(root, bare)
+        bare = self.plain("b")
+        code, said = self.new(bare, "--code-only")
+        self.assertEqual(code, 0, said)
+        self.code_alone(run, bare)
+        run.rename(self.tmp / "runs" / "first")
+        root, bare = self.project("c")
+        self.assertEqual(self.init(root)[0], 0)
+        self.later(root)
+        self.assertEqual(set(found(bare, self.WORDS)), set(self.WORDS))
+        bare = self.plain("d")
+        self.assertEqual(self.new(bare)[0], 0)
+        self.later(run)
+        self.assertEqual(set(found(bare, self.WORDS)), set(self.WORDS))
+
+    def test_a_refused_first_push_keeps_the_run_and_the_printed_line_finishes_it(self):
+        for name in ("init", "new"):
+            with self.subTest(name):
+                root, bare = self.project(name) if name == "init" else (self.tmp / "runs" / "r", self.plain(name))
+                hook = bare / "hooks" / "pre-receive"
+                hook.parent.mkdir(exist_ok=True)
+                hook.write_text("#!/bin/sh\nexit 1\n")
+                hook.chmod(0o755)
+                code, said = self.init(root, "--code-only") if name == "init" else self.new(bare, "--code-only")
+                self.assertEqual(code, 1, said)
+                self.assertIn("WARNING: ", said)
+                self.assertIs(hubmod.Hub(root).team()["mirror_code_only"], True)
+                self.assertEqual(set(refs(bare)), {"refs/heads/main"})
+                hook.unlink()
+                self.assertEqual(self.finish(root, said), ["ham hub mirror origin"])
+                self.code_alone(root, bare)
+
+    def test_a_setting_that_could_not_be_saved_is_in_the_lines_that_finish_it(self):
+        root, bare = self.project("a")
+        with unittest.mock.patch.object(hubmod, "code_only", side_effect=HamError("no")):
+            code, said = self.init(root, "--code-only")
+        self.assertEqual(code, 1, said)
+        self.assertEqual(self.finish(root, said), ["ham hub mirror code-only", "ham hub mirror origin"])
+        self.code_alone(root, bare)
+
+    def refused(self, root, bare, why, *args):
+        before = refs(bare)
+        code, said = self.init(root, *args)
+        self.assertNotEqual(code, 0, said)
+        self.assertRegex(said, why)
+        self.assertFalse((root / ".hamstercule" / "team.json").exists())
+        self.assertEqual(refs(bare), before)
+
+    def test_what_is_refused_leaves_nothing_behind(self):
+        root, bare = self.project("a")
+        self.refused(root, bare, "nodes read its notes", "--code-only", "--remote", "origin")
+        self.refused(root, bare, "check other out first", "--code-only", "--base", "other")
+        self.refused(root, bare, "no remote of that name", "--code-only", "--mirror", "orgin")
+        self.refused(root, bare, "no remote of that name", "--mirror", "orgin")
+        for args, why in ((("--remote", "origin"), "nodes read its notes"), (("--base", "other"), "check other out first")):
+            code, said = self.new(bare, "--code-only", *args)
+            self.assertNotEqual(code, 0)
+            self.assertRegex(said, why)
+        code, said = self.ham("-C", root, "hub", "mirror", "origin", "--code-only")
+        self.assertNotEqual(code, 0)
+        self.assertIn("`ham hub mirror code-only`", said)
+        sh(root, "push", "-q", "origin", "main:ham/state")
+        self.refused(root, bare, "already has a Hamstercule run", "--code-only")
+        before = refs(bare)
+        code, said = self.new(bare, "--code-only")
+        self.assertNotEqual(code, 0)
+        self.assertIn("already has a Hamstercule run", said)
+        self.assertFalse((self.tmp / "runs" / "r").exists())
+        self.assertEqual(refs(bare), before)
+
+    def test_unpublished_history_with_the_workspace_is_refused(self):
+        def commit(root, *args):
+            sh(root, *args)
+            sh(root, "commit", "-qm", "x")
+        for name in ("straight", "side", "ham/main", "ham/champion"):
+            with self.subTest(name):
+                root, bare = self.project(name.replace("/", "-"))
+                start = sh(root, "rev-parse", "HEAD")
+                if name == "side":
+                    sh(root, "checkout", "-q", "-b", "side")
+                commit(root, "add", "-f", ".hamstercule/board/N.md")
+                if name == "side":
+                    commit(root, "rm", "-q", "--cached", ".hamstercule/board/N.md")
+                    sh(root, "checkout", "-q", "main")
+                    sh(root, "commit", "-q", "--allow-empty", "-m", "y")
+                    sh(root, "merge", "-q", "--no-ff", "-m", "merge", "side")
+                    self.assertEqual(sh(root, "log", "--format=%h", "origin/main..", "--", ".hamstercule"), "")     # hidden
+                elif name != "straight":                            # kept from before, and not in what is checked out
+                    sh(root, "update-ref", f"refs/heads/{name}", "HEAD")
+                    sh(root, "reset", "-q", "--soft", start)
+                self.refused(root, bare, r"is not on origin yet(?s:.)*git fetch origin(?s:.)*--no-mirror", "--code-only")
+                self.assertEqual(found(bare, self.WORDS), {})
+                if name == "straight":                              # pushed already: nothing more to hide
+                    sh(root, "push", "-q", "origin", "main")
+                    self.assertEqual(self.init(root, "--code-only")[0], 0)
+
+    def test_with_no_mirror_the_setting_waits_for_one(self):
+        for name in ("flag", "no-origin"):
+            with self.subTest(name):
+                root, bare = self.project(name)
+                if name == "no-origin":
+                    sh(root, "remote", "remove", "origin")
+                code, said = self.init(root, "--code-only", *(["--no-mirror"] if name == "flag" else []))
+                self.assertEqual(code, 0, said)
+                self.assertIn("(`ham hub mirror <repo>`) gets the landed code alone", said)
+                self.assertEqual(set(refs(bare)), {"refs/heads/main"})
+                if name == "no-origin":
+                    sh(root, "remote", "add", "origin", str(bare))
+                self.assertEqual(self.ham("-C", root, "hub", "mirror", "origin")[0], 0)
+                self.code_alone(root, bare)
+
+    def test_a_workspace_with_a_team_is_refused_with_the_lines(self):
+        root, bare = self.project("a")
+        h = hubmod.init(root)                                       # as after a run killed half way
+        code, said = self.init(root, "--code-only")
+        self.assertNotEqual(code, 0)
+        self.assertIn("already has a team", said)
+        self.assertIn("  ham hub mirror code-only\n  ham hub mirror origin", said)
+        self.assertEqual(set(refs(bare)), {"refs/heads/main"})
+        h.save_team({**h.team(), "mirror": "origin"})
+        code, said = self.init(root, "--code-only")
+        self.assertIn("  ham hub mirror code-only", said)
+        self.assertNotIn("ham hub mirror origin", said)
+
+
+class Decide(unittest.TestCase):
+    def test_a_score_not_known_keeps_a_run_with_rounds_where_it_is(self):
+        parts = {k: {"state": "works"} for k in ("run", "score", "together", "log", "push")}
+        self.assertEqual(actions.decide(parts, True), ("", []))
+        parts["score"] = {"state": "not known"}
+        why, notes = actions.decide(parts, True)
+        self.assertRegex(why, "not known whether a score comes back whole.*run it again")
+        self.assertEqual(notes, [])
+        why, notes = actions.decide(parts, False)
+        self.assertEqual(why, "")
+        self.assertIn(actions.TITLES["score"], notes[0])
 
 
 if __name__ == "__main__":
