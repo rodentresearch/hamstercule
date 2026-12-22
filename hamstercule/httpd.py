@@ -22,7 +22,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import board, compute, engine, invites, library, mcp, render, selfupdate
+from . import board, compute, engine, invites, library, mcp, messages, render, selfupdate
 from . import peers
 from .hub import CODE, log_line
 from .ws import HamError
@@ -308,7 +308,7 @@ ONLINE_MINUTES = 10         # a member heard from this recently shows as online
 
 
 def esc(x) -> str:
-    return html.escape(str(x if x is not None else ""))
+    return html.escape(messages.terminal(x if x is not None else ""))
 
 
 def ago(m, what="") -> str:
@@ -1222,7 +1222,7 @@ def serve(hub, host="127.0.0.1", port=8790, every=None, out=None, trust_headers=
                 for e in items:
                     line = log_line(e)
                     if line:
-                        out(line)
+                        out(" ".join(line.split()))
                 seen = seen_now
         threading.Thread(target=journal, daemon=True).start()
         if follow is not None and follow.offer:

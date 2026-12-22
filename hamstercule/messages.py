@@ -133,16 +133,19 @@ FENCE = "member-notes"
 # fence, as a one-line label on a line that says whose it is, or as a JSON string in a reply that says whose words
 # they are; and in all three it has been through `defuse`. tests/test_fences.py follows a hostile text to every output.
 TAGS = ("task-text", "member-notes", "shared-entry", "shared-entries", "sent-back", "web-page", "file")
-_HID = "\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff"      # characters that show nothing, or turn the text round
+# Characters that show nothing, or turn the text round: Unicode's Default_Ignorable_Code_Point (DerivedCoreProperties.txt),
+# the bidi and the control characters. Wider than `_RAW`, which must leave emoji and Persian as they are.
+_HID = ("\x00-\x08\x0e-\x1f\x7f-\x9f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
+        "\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff")
 _GAP = rf"[\s{_HID}]*"
-_HYPHEN = r"[-_ \u2010-\u2015\u2212\uff0d]"
+_HYPHEN = rf"[-_\s\u2010-\u2015\u2212\uff0d{_HID}]*"      # any run of them, or none
 _SLASH = r"[/\\\uff0f\u2044\u2215]"
 
 
 def _name(tag) -> str:
-    """A pattern for a tag's name, with hidden characters anywhere in it, and another hyphen or none for its own."""
-    return f"[{_HID}]*".join((f"(?:{_HYPHEN}[{_HID}]*)?" if tag[i - 1:i] == "-" else "") + c
-                             for i, c in enumerate(tag) if c != "-")
+    """A pattern for a tag's name, with hidden characters anywhere in it, and any run of hyphens and spaces, or none,
+    for its own hyphen."""
+    return _HYPHEN.join(f"[{_HID}]*".join(part) for part in tag.split("-"))
 
 
 _LONG = "|".join(_name(t) for t in TAGS if t != "file")

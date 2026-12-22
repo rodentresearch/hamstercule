@@ -1979,4 +1979,6 @@ def _main(a, src, out) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from .messages import Terminal
+    sys.stdout, sys.stderr = Terminal(sys.stdout), Terminal(sys.stderr)
+    sys.exit(main(out=sys.stdout))
