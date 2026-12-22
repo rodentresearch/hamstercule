@@ -15,12 +15,16 @@ A check GitHub could not run is no verdict (board.INFRA): the change waits and i
 on the hub instead.
 
 The candidates of score rounds go the same way (`score`): the project and the one artifact as a commit, the frozen
-evaluator as the command. Its result is the evaluator's own exit code and output, or gate.NoVerdict."""
+evaluator as the command. Its result is the evaluator's own exit code and output, or gate.NoVerdict. An evaluator
+that reads the owner's private data cannot go (`unmovable`), and before any candidate the champion is scored there,
+to see that GitHub gives the score this run has on record (`champion_differs`)."""
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import http.client
+import json
 import os
 import re
 import secrets
@@ -28,6 +32,7 @@ import shlex
 import stat
 import threading
 import time
+import types
 import urllib.parse
 import zlib
 from datetime import datetime
@@ -44,6 +49,8 @@ STEP = "Run the check"          # the step whose outcome is the check's
 SETUP = ("Set up job", "Get the change")        # steps before any of the project's own code: failing is no verdict
 NOT_RUN = "not run on GitHub Actions"           # in board.INFRA
 POLL, QUEUE, PATIENCE = 5.0, 3600, 600          # seconds: between looks, for a machine, without an answer
+LONGEST = 19800                 # seconds an evaluator may take there: GitHub ends a job, setup included, at 6 hours
+ANSWERS = 20                    # answers of `champion_differs` kept
 LOG_WAIT = 30.0                 # seconds a log GitHub does not give is asked for again, when it holds a score
 CLOSING = "##[error]Process completed with exit code"      # GitHub's last line on a step whose command failed
 _PUSH = threading.Lock()        # one push at a time: every run pushes BRANCH, and side by side they refuse each other
@@ -289,9 +296,11 @@ def _frozen_in_git(ws, frozen):
         if name:
             mode, _, blob = head.decode().split()
             tree[os.fsdecode(name)] = mode, blob
-    want = {}
+    want, private = {}, ws.cfg["eval"].get("private_on_hub") is True
     for rel, fp in sorted(frozen.items()):
         if rel in (f"{WS}/config.toml", f"{WS}/problem.md") or rel.startswith(githubapp.WORKFLOWS):
+            continue
+        if private and rel.startswith(f"{WS}/local/"):      # for the private commands, which stay on the hub
             continue
         if rel.startswith(WS + "/"):        # it would be missing there, and the candidate would be blamed for it
             raise gate.NoVerdict(f"{rel} is protected but in {WS}/, which is not sent to GitHub: keep it elsewhere")
@@ -405,6 +414,112 @@ def score(hub, cmd, artifact, timeout) -> dict:
     raise gate.NoVerdict(why.replace(commit, "<commit>") if commit else why)    # the same reason reads the same each time
 
 
+def names_local(cmd) -> bool:
+    """Does a command name the run's private directory, which is never pushed?"""
+    return f"{WS}/local" in re.sub(r"/(\./)+", "/", re.sub(r"/{2,}", "/", cmd))
+
+
+def _private(ws) -> list:
+    """The run's evaluators that read what only the hub may hold: [(key, command)]."""
+    e = ws.cfg["eval"]
+    return [(k, e[k]) for k, private in (("cmd", names_local(e["cmd"])), ("heldout_cmd", bool(e["heldout_cmd"])),
+                                         ("final_cmd", e["final_cmd"] not in ("", e["cmd"]))) if private]
+
+
+def _on_cluster(ws) -> bool:
+    from . import board
+    return board.offloaded(types.SimpleNamespace(ws=ws, compute=True), {"compute": ws.cfg["eval"].get("compute") or ""})
+
+
+def private_refused(commands) -> str:
+    named = " and ".join(f"[eval] {k} (`{c}`)" if k else f"`{c}`" for k, c in commands)
+    return (f"{named} cannot run on GitHub: held-out and final commands, and any that names {WS}/local, read private "
+            "data, which everyone who can read the repository could then read. Nothing was scored, and nothing ran on "
+            "this machine. Either set `private_on_hub = true` under [eval], if you accept that these commands read "
+            "members' files on this machine, beside the App's key (then `ham freeze`, and restart the hub), or run "
+            "`ham hub checks hub`")
+
+
+def too_long(ws) -> str:
+    e = ws.cfg["eval"]
+    if e["timeout"] <= LONGEST:
+        return ""
+    return (f"[eval] cmd (`{e['cmd']}`) cannot run on GitHub: its timeout is {e['timeout']} s, and a job there ends at 6 "
+            f"hours, so at most {LONGEST} s fit. Nothing was scored, and nothing ran on this machine. Either lower "
+            "[eval] timeout, or set [eval] compute to score on the hub's cluster (then `ham freeze`, and restart the "
+            "hub), or run `ham hub checks hub`")
+
+
+def unmovable(ws) -> str:
+    """Why this run's evaluators cannot run on GitHub, or ''. It does not ask whether the checks are there."""
+    private = _private(ws)
+    if private and ws.cfg["eval"].get("private_on_hub") is not True:
+        return private_refused(private)
+    return "" if names_local(ws.cfg["eval"]["cmd"]) or _on_cluster(ws) else too_long(ws)
+
+
+def score_eval(hub, cmd, artifact) -> dict:
+    """`score` with the run's [eval] settings, or NoVerdict when they ask for what GitHub does not have."""
+    e = hub.ws.cfg["eval"]
+    if e.get("compute") == "gpu":
+        raise gate.NoVerdict("[eval] compute asks for a GPU: the cluster has no executor, and GitHub's "
+                             "standard machine has none")
+    why = too_long(hub.ws)
+    if why:
+        raise gate.NoVerdict(why)
+    return score(hub, cmd, artifact, int(e["timeout"]))
+
+
+def _compared(ws, champ) -> str:
+    """Score the champion on GitHub, by the evaluator's own rules: why it does not hold there, or ''. NoVerdict when
+    that gives no answer about GitHub's machine."""
+    e, mode, known = ws.cfg["eval"], ws.cfg["problem"]["mode"], champ.get("score")
+    res = gate.run_eval(ws, champ.get("stored") or champ["artifact"])
+    who = f"the champion ({champ.get('source')}, recorded score {known})"
+    after = ("No candidate is scored until this is settled: commit what the evaluator needs, or add it to the workflow "
+             "(`ham hub checks hub` scores on this machine again)")
+    if not res["ok"]:
+        if not res.get("executor"):
+            raise gate.NoVerdict(f"{who} could not be scored on GitHub: {res.get('error')}")
+        last = (res.get("stderr_tail") or "").strip().rsplit("\n", 1)[-1][-200:]
+        return f"{who} fails on GitHub: {res.get('error')}{f': {last}' if last else ''}. {after}"
+    got = res["score"]
+    if mode == "satisfy" or not gate._finite(known) or \
+            abs(got - known) <= e["min_delta"] + 1e-9 * max(abs(got), abs(known)):
+        return ""
+    return (f"{who} scores {got} on GitHub, which differs by more than [eval] min_delta ({e['min_delta']}). A noisy "
+            f"evaluator needs min_delta set to its noise. {after}")
+
+
+def champion_differs(hub) -> str:
+    """Why scores from GitHub cannot be compared with this run's, or '': the champion, scored there once. A file that
+    is neither in git nor protected is seen in no other way, and every candidate would be blamed for it. The answer,
+    good or bad, is kept for as long as the evaluator, the project's commit and the workflow stay as they are.
+    NoVerdict, when GitHub gave no answer, is not kept."""
+    ws = hub.ws
+    champ = ws.state().get("champion")
+    if not champ or names_local(ws.cfg["eval"]["cmd"]) or _on_cluster(ws):
+        return ""
+    repo = githubapp.remote_repo(hub.root, (hub.team() or {}).get("mirror") or "origin")
+    try:
+        flow = (workflow(repo) if repo else None) or b""
+    except (HamError, http.client.HTTPException, OSError) as e:
+        raise gate.NoVerdict(f"{NOT_RUN}: {e or type(e).__name__}")
+    frozen = {rel: fp.get("sha") for rel, fp in ws.read_json(ws.p("frozen.json"), {}).items() if rel != f"{WS}/config.toml"}
+    key = hashlib.sha256(json.dumps([ws.cfg["eval"], frozen, rev(hub.root, "HEAD"), hashlib.sha256(flow).hexdigest()],
+                                    sort_keys=True, default=str).encode()).hexdigest()
+    path = ws.p("local", "score_github.json")
+    known = ws.read_json(path, {})
+    if key not in known:
+        there = copy.copy(ws)           # `hub checks github` asks before check_on is set
+        there.offload = lambda cmd, artifact: score_eval(hub, cmd, artifact)
+        why = _compared(there, champ)
+        known = {**dict(list(known.items())[1 - ANSWERS:]),
+                 key: {"champion": champ.get("source"), "why": why, "t": int(time.time())}}
+        ws.write_json(path, known)
+    return known[key]["why"]
+
+
 def turn_on(hub, out=print) -> int:
     """`ham hub checks github`: see that everything is there, try it once on ham/main, and only then switch."""
     from . import board
@@ -413,6 +528,12 @@ def turn_on(hub, out=print) -> int:
     if not (team.get("github_app") and repo):
         raise HamError("checks on GitHub need the run to publish as a GitHub App: `ham hub app <owner>`, then "
                        "`ham hub mirror <owner/repo>`")
+    ws = hub.ws
+    rounds = ws.cfg["problem"]["mode"] != "none" and ws.cfg["eval"]["cmd"] and ws.p("frozen.json").exists()
+    why = unmovable(ws) if rounds else ""
+    if why:
+        out(f"checks stay where they are: {why}")
+        return 1
     data = workflow(repo)
     why = unfit(data.decode(errors="replace")) if data is not None else ""
     if data is None or why:
@@ -428,7 +549,19 @@ def turn_on(hub, out=print) -> int:
     if not got.get("ok"):
         out(f"that did not work, so checks stay where they are: {got.get('tail') or 'stopped'}")
         return 1
+    if rounds:
+        if ws.state().get("champion"):
+            out("comparing the champion's score there with the recorded one ...")
+        try:
+            why = champion_differs(hub)
+        except gate.NoVerdict as e:
+            why = str(e)
+        if why:
+            out(f"checks stay where they are: {why}")
+            return 1
     switch(hub, "github")
+    if rounds and ws.cfg["eval"].get("private_on_hub") is True:
+        out("private_on_hub is true: held-out and final commands go on reading members' files on this machine")
     out(f"checks now run in {repo}'s GitHub Actions, never on this machine: {got.get('url')}")
     return 0
 

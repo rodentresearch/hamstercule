@@ -912,9 +912,13 @@ def run_gates(ws, todo):
     """Score candidates with the frozen evaluator, and with the held-out one when there is one. Called without the
     workspace lock: this can take minutes. The results are written together, under the lock, once all are in. One
     evaluator that crashes does not lose the others' results: theirs are written, and its error is raised after. So is
-    a NoVerdict (the machinery failed, not the candidate), unless there is a real crash to raise, which it would hide."""
+    a NoVerdict (the machinery failed, not the candidate), unless there is a real crash to raise, which it would hide.
+    A hub's workspace has `ready`, which raises NoVerdict before anything is scored when no candidate could be finished."""
     if not todo:
         return
+    ready = getattr(ws, "ready", None)
+    if ready:
+        ready()
     champ = ws.state().get("champion") or {}
     incumbent, held = champ.get("score"), ws.cfg["eval"]["heldout_cmd"]
     if held and champ.get("source") and not heldout_file(ws, champ["source"]).exists():

@@ -276,7 +276,7 @@ def log_line(e) -> str | None:
         "scored": (f"{e.get('source')} scored {e.get('score')}" if e.get("ok") else
                    f"{e.get('source')} did not pass the gate: {e.get('error', '')}"[:300])
                   + (" in the run's last evaluation" if e.get("final") else ""),
-        "score_infra": f"could not score: {str(e.get('why', ''))[:300]} (nothing is held against the candidate; tried "
+        "score_infra": f"could not score: {str(e.get('why', ''))[:900]} (nothing is held against the candidate; tried "
                        f"again in {e.get('wait')}s, then less often)",
         "phase": f"round {e.get('round')}: {e.get('phase')}",
         "champion": f"new champion: {e.get('source')} at {e.get('score')}" + (f" ({e.get('reason')})" if e.get("reason") else ""),
@@ -361,6 +361,7 @@ class Hub:
     def __init__(self, root):
         self.ws = Workspace(root)
         self.ws.offload = self.offload_eval     # scored on the cluster, or in GitHub Actions
+        self.ws.ready = self.ready_to_score
         self.root = self.ws.root
         from . import compute
         machines, path = compute.published(self.ws), self.ws.p("cluster.json")
@@ -2435,7 +2436,7 @@ class Hub:
             reason = re.sub(r"\b\d+\b", "#", why)     # the same reason with another count of minutes is not new
             if reason not in self.score_told:
                 self.score_told.add(reason)
-                self.ws.event("score_infra", why=why[:400], wait=wait)
+                self.ws.event("score_infra", why=why[:900], wait=wait)
         else:
             self.score_at, self.score_wait, self.score_told = 0, SCORE_WAIT[0], set()
         return due
@@ -2552,20 +2553,32 @@ class Hub:
             return
         messages.append(self.ws, item, "hub", "compute_refused", text, now)
 
-    def offload_eval(self, cmd, artifact) -> dict | None:
+    def ready_to_score(self):
+        """Before a round's candidates are scored in GitHub Actions: NoVerdict when one of the run's evaluators cannot
+        go there, or when the champion does not score there as it did."""
+        from . import actions
+        if (self.team() or {}).get("check_on") == "github":
+            why = actions.unmovable(self.ws) or actions.champion_differs(self)
+            if why:
+                raise gate.NoVerdict(why)
+
+    def offload_eval(self, cmd, artifact, private=False) -> dict | None:
         """Score a candidate on the cluster when [eval] compute asks for it and there are executors: the
         project's tracked files and the artifact go as the job's files. Else in GitHub Actions when the checks run
         there (actions.score). None: score it here, as always. A job the machinery lost raises NoVerdict; one its
-        executor timed out is a result, as a candidate can hang."""
+        executor timed out is a result, as a candidate can hang. A `private` command, which reads what only the hub
+        may hold, goes nowhere: None, or NoVerdict when the checks run on GitHub and the owner has not let it run
+        here (`private_on_hub`)."""
         from . import actions, compute
+        if private:
+            if (self.team() or {}).get("check_on") == "github" and self.ws.cfg["eval"].get("private_on_hub") is not True:
+                raise gate.NoVerdict(actions.unmovable(self.ws) or actions.private_refused([("", cmd)]))
+            return None
         e = self.ws.cfg["eval"]
         spec = {"compute": e.get("compute") or "", "vram_gb": float(e.get("vram_gb") or 0), "timeout": int(e["timeout"])}
         where = board.place(self, spec)
         if where == "github":
-            if spec["compute"] == "gpu":
-                raise gate.NoVerdict("[eval] compute asks for a GPU: the cluster has no executor, and GitHub's "
-                                     "standard machine has none")
-            return actions.score(self, cmd, artifact, spec["timeout"])
+            return actions.score_eval(self, cmd, artifact)
         if where != "cluster":
             return None
         files = [f for f in git(self.root, "ls-files", "-z").split("\0") if f and not f.startswith(WS + "/")]

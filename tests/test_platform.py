@@ -711,6 +711,149 @@ class Scores(Platform):
         self.assertEqual(len(gates()), 3)
         self.assertTrue(all(json.loads(g.read_text())["executor"] == "GitHub Actions" for g in gates()))
 
+    def scored(self, artifact="baseline.json", shell=no_shell, **job) -> dict:
+        """One candidate through run_gates."""
+        path = self.ws.p("rounds", "gate.json")
+        with unittest.mock.patch.object(gate.subprocess, "Popen", shell):
+            engine.run_gates(self.ws, [{"path": path, "artifact": artifact, "source": "R001/P1", **job}])
+        res = self.ws.read_json(path)
+        path.unlink()
+        return res
+
+    def test_an_evaluator_that_reads_private_data_runs_here_only_with_the_owners_word(self):
+        t = self.pack()
+        cfg, ran = self.ws.cfg["eval"], []
+        plain = cfg["cmd"]
+        engine.set_baseline(self.ws, "baseline.json")
+        self.ws.p("local", "held.py").write_text("print('score', 5)")
+        held, there = f"python3 {WS}/local/held.py", len(self.gh.runs)
+
+        def shell(cmd, *a, real=subprocess.Popen, **kw):
+            if kw.get("shell"):
+                ran.append(cmd)
+            return real(cmd, *a, **kw)
+        for key, cmd, job, goes in (("heldout_cmd", held, {}, 1), ("final_cmd", held, {"final": True}, 0),
+                                    ("cmd", f"python3 ./{WS}//local/held.py {{artifact}}", {}, 0)):
+            cfg.update(cmd=plain, heldout_cmd="", final_cmd="", private_on_hub="true")      # only a literal true counts
+            cfg[key] = cmd
+            why = re.escape(f"[eval] {key} (`{cmd}`)") + "(?s:.*)private_on_hub"
+            self.refused(why)
+            with self.assertRaisesRegex(gate.NoVerdict, "private_on_hub"):                  # asked for by itself too
+                self.remote(do=lambda ws, a: gate.run_eval(ws, a, cmd))
+            actions.switch(t.hub, "hub")
+            said = []
+            self.assertEqual((actions.turn_on(t.hub, said.append), len(said)), (1, 1))
+            self.assertRegex(said[0], why)
+            self.assertNotIn("check_on", t.hub.team())
+            self.on_github(t)
+            self.assertEqual((len(self.gh.runs), ran), (there, []))
+            cfg["private_on_hub"] = True
+            ran.clear()
+            champion = goes or job.get("final", 0)                                          # it is compared there first
+            self.assertEqual(self.scored(shell=shell, **job)["score"], 32.0 if goes else 5.0)
+            self.assertTrue(ran and all("held.py" in c for c in ran), ran)
+            self.assertEqual(len(self.gh.runs), there + goes + champion)
+            there, ran[:] = len(self.gh.runs), []
+        cfg.update(cmd=plain, heldout_cmd=held, final_cmd="")
+        actions.switch(t.hub, "hub")
+        said = []
+        self.assertEqual(actions.turn_on(t.hub, said.append), 0)
+        self.assertTrue(any("go on reading members' files" in x for x in said))
+
+    def test_an_evaluator_too_long_for_a_hosted_job_is_refused(self):
+        self.pack()
+        self.ws.cfg["eval"]["timeout"] = actions.LONGEST + 1
+        self.refused("its timeout is 19801 s")
+        with unittest.mock.patch.object(board, "offloaded", return_value=True):
+            self.assertEqual(actions.unmovable(self.ws), "")
+        self.assertEqual(self.gh.runs, {})
+
+    def test_the_champion_is_scored_there_first_and_once(self):
+        t = self.pack()
+        cfg = self.ws.cfg["eval"]
+        (self.root / ".git" / "info" / "exclude").write_text("tools/bins.py\n")
+        (self.root / "tools" / "bins.py").write_text("EXTRA = 1\n")
+        (self.root / "tools" / "more.py").write_text("import bins\nprint('score', 31 + bins.EXTRA)\n")
+        sh(self.root, "add", "-A", "tools")
+        sh(self.root, "commit", "-qm", "an evaluator that needs an ignored file")
+        cfg["cmd"] = "python3 tools/more.py {artifact}"
+        actions.switch(t.hub, "hub")
+        engine.set_baseline(self.ws, "baseline.json")
+        said = []
+        self.assertEqual(actions.turn_on(t.hub, said.append), 1)
+        self.assertRegex(said[-1], "recorded score 32.0(?s:.*)fails on GitHub(?s:.*)No module named 'bins'")
+        self.assertNotIn("check_on", t.hub.team())
+        self.on_github(t)
+        for _ in range(2):
+            self.refused("No module named 'bins'")
+        names = lambda: [r["inputs"]["name"] for r in self.gh.runs.values()]
+        self.assertEqual(names(), ["trial", "score"])                       # the bad answer is kept
+        sh(self.root, "add", "-f", "tools/bins.py")
+        sh(self.root, "commit", "-qm", "the file it needs")
+        self.gh.unreadable = True
+        self.refused("could not be read")                                   # no answer: asked again
+        self.gh.unreadable = False
+        n = len(names())
+        for _ in range(3):
+            self.assertEqual(self.scored()["score"], 32.0)
+        self.assertEqual(len(names()), n + 1 + 3)
+        cfg["score_regex"] = r"score (\d)"                                  # another evaluator: asked again
+        self.refused(r"recorded score 32.0\) scores 3.0 on GitHub(?s:.*)min_delta set to its noise")
+        self.refused("scores 3.0 on GitHub")
+        self.assertEqual(len(names()), n + 5)
+        cfg["min_delta"] = 29.0
+        self.assertEqual(self.scored()["score"], 3.0)
+        self.assertEqual(len(names()), n + 7)
+
+    def test_ham_score_on_the_hubs_machine_goes_there_and_a_members_copy_scores_itself(self):
+        t = self.pack()
+        self.ws = Workspace(self.root)                                      # as `ham score` opens it
+        self.assertEqual(self.remote()["executor"], "GitHub Actions")
+        self.assertEqual(self.remote(do=engine.set_baseline)["executor"], "GitHub Actions")
+        copy = self.tmp / "copy"
+        shutil.copytree(self.root, copy, ignore=shutil.ignore_patterns(".git", "local"))
+        got = gate.run_eval(Workspace(copy), "baseline.json")
+        self.assertEqual((got["score"], got.get("executor"), len(self.gh.runs)), (32.0, None, 2))
+
+    def test_a_round_with_a_private_evaluator_waits_and_the_board_goes_on(self):
+        t = self.team(new=Team, names=("alice",), rounds=1)
+        hub, node, cfg = t.hub, t.nodes["alice"], t.hub.ws.cfg["eval"]
+        t.play(until=lambda v: v["phase"] == "prove")
+        self.on_github(t)
+        cfg["heldout_cmd"] = f"test -d {WS}/local && echo score 1"
+        hub.inline = False                                                  # as served
+        gates = lambda: list(t.ws.p("rounds", "R001").glob("P*/gate.json"))
+
+        def turn(scenario=None):
+            hub.cycle(now=t.clock)
+            for task in node.next(1)["tasks"]:
+                fake_agent.act(task["prompt_file"][:-3] + ".json", scenario)
+                self.assertTrue(node.submit(task["id"])["ok"])
+        for _ in range(10):
+            turn()
+        self.assertTrue(t.ws.state()["gates_due"])
+        with t.ws.lock():
+            st = board.load(t.ws)
+            a = board.post(t.ws, st, "add a note", now=t.clock)
+            board.save(t.ws, st)
+        with unittest.mock.patch.object(gate.subprocess, "Popen", no_shell):
+            for _ in range(20):
+                turn({"worker": {a: {"write": {"note.txt": "x"}}}})
+                hub.work(t.clock)
+                if board.load(t.ws)["items"][a]["state"] == "completed":
+                    break
+        self.assertEqual((board.load(t.ws)["items"][a]["state"], gates()), ("completed", []))
+        self.assertFalse([r for r in self.gh.runs.values() if r["inputs"]["name"] == "score"])
+        (event,) = t.events("score_infra")
+        self.assertIn("ham hub checks hub", event["why"])
+        cfg["private_on_hub"] = True
+        hub.work(t.clock + 60)
+        self.assertEqual({json.loads(g.read_text())["executor"] for g in gates()}, {"GitHub Actions"})
+        self.assertEqual(len(gates()), 3)
+        held = [json.loads(f.read_text()) for f in t.ws.p("local", "heldout").glob("*.json")]
+        self.assertEqual([(x["score"], x.get("executor")) for x in held], [(1.0, None)] * 4)
+        self.assertEqual(len([r for r in self.gh.runs.values() if r["inputs"]["name"] == "score"]), 4)
+
 
 if __name__ == "__main__":
     unittest.main()
