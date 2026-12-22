@@ -275,6 +275,8 @@ def cmd_adopt(args):
            "  The first task is an agent reading the project and putting its overview and known problems in the "
            "library; then R&D loop 1 starts from that overview (`ham loop status`)."))
     if args.no_start:
+        if getattr(args, "egress", None) or getattr(args, "allow", None):
+            say("  NOTE: --egress and --allow are kept once there is a node: give them to `ham up` again.")
         say("\nStart it with `ham up` (one machine), or share it with other people: `ham hub init`, "
             "`ham hub password --url <address>`, `ham hub serve`.")
         return 0
@@ -405,6 +407,9 @@ def cmd_doctor(args):
         say("WARN", f"sandbox: none can be made here ({probe.error}), so `ham agent` refuses to start agents "
             "here. "
             + drive.HOW_TO_SANDBOX)
+    shut = drive.no_netns() if probe.level else "no sandbox can be made here"
+    say("INFO" if shut else "OK", "closed network (`--egress closed`): " + (
+        f"not on this machine: {shut}" if shut else "this machine can make a sandbox that reaches only listed hosts"))
     from . import web
     which = web.engine()
     say("OK" if which != "duckduckgo" else "INFO", f"`ham search` uses {which}" + (
@@ -538,7 +543,8 @@ def cmd_up(args):
             print(f"WARNING: {e}; not linked", flush=True)
     # The hub answers already (_serve_here waited for it), so a failure here is a real one, said as it is.
     node, _ = nodemod.join(clone, "local", remote="origin", hub=url, token=token, harness=args.harness or "",
-                           agent_cmd=args.agent_cmd or "", sandbox=not getattr(args, "no_sandbox", False))
+                           agent_cmd=args.agent_cmd or "", sandbox=not getattr(args, "no_sandbox", False),
+                           mode=getattr(args, "egress", None), allow=getattr(args, "allow", None))
     print(f"hub at {url}/?token={token}  (open it to watch)\nnode in {clone}", flush=True)
     _term_is_interrupt()
     if not args.agents:
@@ -1347,7 +1353,8 @@ def cmd_join(args):
         proj = nodemod.clone(hub_url, token, dest)
     harness_arg = chosen or ("" if args.agent_cmd else known.get("harness", ""))
     n, reply = nodemod.join(proj, name, args.remote, hub_url, token, args.push or "", harness_arg,
-                            args.agent_cmd or "", "", "", who, code, not getattr(args, "no_sandbox", False))
+                            args.agent_cmd or "", "", "", who, code, not getattr(args, "no_sandbox", False),
+                            getattr(args, "egress", None), getattr(args, "allow", None))
     if not reply.get("ok"):
         raise HamError(reply.get("error", "the hub refused the registration"))
     if not reply.get("qualified"):
@@ -1411,7 +1418,7 @@ def _claude_plugin() -> str:
 def _offer_background(proj, harness, args) -> tuple[int, bool]:
     """After joining: work tasks in the background now, if the person says so (it runs agents unattended, on their
     agent program's usage), or say how to start later."""
-    from . import drive, service
+    from . import drive, node as nodemod, service
     later = (f"Start working, in {proj}: `ham agent --background` (unattended, in the background), `ham agent` "
              f"(unattended, in this terminal), or open {harness} there and ask it to use its Hamstercule work skill.")
     boxed = not getattr(args, "no_sandbox", False)
@@ -1426,6 +1433,11 @@ def _offer_background(proj, harness, args) -> tuple[int, bool]:
             drive.need_sandbox()
         except HamError as e:
             print(f"WARNING: {e}")
+    try:
+        nodemod.Node(proj).way_out(None if boxed else False)       # its limit on the network cannot work here
+    except HamError as e:
+        print(f"not started in the background: {e}\n{later}")
+        return 1, False
     try:
         # The program it joined with, as its node.json says (an --agent-cmd too), and its sandbox, as said here.
         print(service.start(proj, sandbox=boxed, binds=getattr(args, "bind", None) or ()))
@@ -2169,10 +2181,21 @@ def cmd_watch(args):
     return 0
 
 
-def _in_sandbox(box) -> str:
-    """How a node's agents run, as said when it starts: never quietly outside a sandbox."""
-    return ("each in a bubblewrap sandbox with no permission prompts" if box is not None else
-            "with no sandbox (--no-sandbox) and no permission prompts: each can do anything this user can")
+def _in_sandbox(box, allow=None) -> str:
+    """How a node's agents run, as said when it starts: never quietly outside a sandbox, nor with an open network
+    where `--allow` was given."""
+    if box is None:
+        return "with no sandbox (--no-sandbox) and no permission prompts: each can do anything this user can"
+    way = box.get("egress")
+    if not way:
+        net = "network open (egress off" + (", so --allow limits nothing)" if allow else ")")
+    elif way["mode"] == "log":
+        net = "network open and watched (egress log: nothing is refused)"
+    else:
+        from . import egress
+        n = len(egress.entries(way))
+        net = f"network closed (egress closed: {n} host{'s'[:n != 1]} allowed, the hub among them)"
+    return f"each in a bubblewrap sandbox with no permission prompts, {net}"
 
 
 def cmd_agent(args):
@@ -2191,9 +2214,16 @@ def cmd_agent(args):
         if args.stop:
             print(service.stop(proj))
             return 0
-        if not args.no_sandbox and nodemod.Node(proj).sandboxed():
-            from . import drive
+        from . import drive
+        n, given = nodemod.Node(proj), (args.egress, args.allow)
+        if not args.no_sandbox and n.sandboxed():
             drive.need_sandbox()        # said here, not only in the background agent's log
+        n.way_out(False if args.no_sandbox else None, *given, drive.harness(args.harness) if args.harness else None)
+        if given != (None, None):       # the service is given no such flag: it reads node.json
+            n.keep_egress(*given)
+            mode, words = nodemod.egress_settings(n.cfg)
+            print(f"kept in node.json: egress {mode}" + (f", allowed besides its program's hosts: {', '.join(words)}"
+                                                         if words else ""))
         print(service.start(proj, args.harness or "", args.parallel, args.idle, sandbox=not args.no_sandbox,
                             binds=args.bind or ()))
         return 0
@@ -2269,9 +2299,9 @@ def _agent_nodes(args, roots, mark, off, emit):
     for n in nodes:
         n.keep = keep
         h = n.use(args.harness, args.agent_cmd)
-        box = n.ready(False if args.no_sandbox else None, args.bind or ())
+        box = n.ready(False if args.no_sandbox else None, args.bind or (), args.egress, args.allow)
         emit(f"{n.cfg['name']} ({n.proj.name}): standing by for work from {n.cfg['hub']}, each task done by {h.name}"
-             f", {_in_sandbox(box)}")
+             f", {_in_sandbox(box, args.allow)}")
     commit = (keep.commit if keep else selfupdate.head(selfupdate.HERE)) or "not a git clone"
     why = off or (keep.why_unmovable() if keep else "")
     emit(f"up to {args.parallel} task(s) at once" + (f" across {len(nodes)} projects" if len(nodes) > 1 else "")
@@ -2626,6 +2656,14 @@ def main(argv=None) -> int:
         p.add_argument("--agent-cmd", metavar="COMMAND", help="any other agent program, as a command with {prompt} "
                        "where the task's prompt goes, e.g. 'my-agent --yes --prompt {prompt}'")
 
+    def allowed(word):
+        from . import egress
+        try:
+            egress.member_word(word)
+        except HamError as e:
+            raise argparse.ArgumentTypeError(str(e)) from None
+        return word
+
     def sandbox_flags(p):
         p.add_argument("--no-sandbox", action="store_true",
                        help="run each task's agent with no sandbox: it can do anything this user can (the default "
@@ -2633,6 +2671,17 @@ def main(argv=None) -> int:
                             "permission prompts inside it; `ham join --no-sandbox` keeps this for the clone)")
         p.add_argument("--bind", action="append", metavar="PATH",
                        help="a path under your home directory the sandboxed agents may read (data, a toolchain)")
+        p.add_argument("--egress", choices=("off", "log", "closed"),
+                       help="the sandboxed agents' network: off, as it is (the default); log, open, but by a proxy of "
+                            "the node that sees which hosts they use; closed, only the hub, the agent program's own "
+                            "hosts and what --allow names. `ham join`, `ham up` and `ham agent --background` keep it "
+                            "in the clone's node.json, where only you can change it; `ham agent` in a terminal uses it "
+                            "for that process")
+        p.add_argument("--allow", action="append", metavar="HOST", type=allowed,
+                       help="a host the agents may reach with --egress closed (repeat it): NAME, *.NAME (any name under "
+                            "it) or NAME:PORT (443 unless said), an IP address with its port (a private one too), or "
+                            "a set: pypi, crates, npm or github. npm and github also accept uploads, so what an agent "
+                            "can read could leave by them. The list replaces the one kept before")
 
     p = add("copy", cmd_copy, "run a copy of this worker on an independent part of its task and return its output")
     g = p.add_mutually_exclusive_group(required=True)
@@ -2918,7 +2967,8 @@ def main(argv=None) -> int:
     p.add_argument("--parallel", type=int, default=2, help="tasks to work on at once")
     p.add_argument("--idle", type=float, metavar="MINUTES", help="stop after this long with nothing to do (default: never)")
     p.add_argument("--background", action="store_true", help="keep this clone's agent running in the background "
-                                                              "(a service)")
+                                                              "(a service); --egress and --allow given with it are "
+                                                              "written to the clone's node.json first, which it reads")
     p.add_argument("--stop", action="store_true", help="stop the background agent of this clone and take it away")
     p.add_argument("--no-self-update", action="store_true",
                    help="keep this process's code as it is, even when the hub runs a newer commit "

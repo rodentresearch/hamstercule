@@ -21,6 +21,7 @@ import socketserver
 import sys
 import threading
 import time
+from urllib.parse import urlsplit
 
 HEAD_MAX = 64 * 1024        # bytes of one request's head
 LIVE_MAX = 256              # connections one proxy carries at once
@@ -30,6 +31,15 @@ HEAD_WAIT = 30              # seconds a client may be silent before its request 
 DIAL_WAIT = 20              # seconds to connect to one address
 IDLE = 900                  # seconds of silence after which a connection whose other direction has ended is over
 PORT = 443                  # what a rule without a port means
+MODES = ("off", "log", "closed")
+# What a member may name in one word (`--allow pypi`). The first two only serve downloads; npm and GitHub also take
+# uploads, from anybody with an account there.
+SETS = {"pypi": ("pypi.org", "files.pythonhosted.org"),
+        "crates": ("index.crates.io", "static.crates.io"),
+        "npm": ("registry.npmjs.org",),
+        "github": ("github.com", "api.github.com", "codeload.github.com", "raw.githubusercontent.com")}
+BASE_URLS = ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "GOOGLE_GEMINI_BASE_URL")    # where a program's model is instead
+PROXIES = ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY")
 
 
 class Refused(Exception):
@@ -105,6 +115,68 @@ def public(address) -> bool:
     ip = ipaddress.ip_address(address.split("%")[0])
     ip = getattr(ip, "ipv4_mapped", None) or ip
     return ip.is_global and not ip.is_multicast
+
+
+# ---- the member's list
+
+def url_pair(url) -> tuple:
+    """(host, port) that an http(s) address leads to. ValueError, which does not quote it (it may hold a password),
+    for anything else."""
+    at = urlsplit(url.strip())
+    if at.scheme not in ("http", "https") or not at.hostname:
+        raise ValueError("not an http:// or https:// address")
+    return host_port(joined(at.hostname, at.port or (80 if at.scheme == "http" else 443)))
+
+
+def member_word(word) -> tuple:
+    """(rules, exact pairs) of one word a member allows: a set of SETS, an address with its port (exact: the member
+    named that very address, a private one too), or a rule. HamError for any other, and for a name that could never be
+    reached as a rule, because it leads to this machine or the local network."""
+    from .ws import HamError
+    if isinstance(word, str) and word.lower() in SETS:
+        return list(SETS[word.lower()]), []
+    under, host, port = parse_rule(word)
+    try:
+        ip = None if under else ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None:
+        if re.search(r":\d+$", word if ip.version == 4 else word.rpartition("]")[2]):
+            return [], [(host, port)]
+        if not public(host):
+            raise HamError(f"{word!r} is a private address: allow it with its port ({joined(host, port)}, say)")
+    elif loopback(host) or "." not in host and not under:
+        raise HamError(f"not a host that can be allowed: {word!r}. Give a full name (`name.example`), one of the sets "
+                       f"{', '.join(SETS)}, or for a server on this machine or the local network its address and port "
+                       "(127.0.0.1:8080)")
+    return [word], []
+
+
+def allowlist(hosts=(), words=(), env=None) -> tuple:
+    """(allow, exact) as `Proxy` takes them, from the three places a node's list comes from: the agent program's own
+    `hosts` (drive.Harness.hosts), the base URLs in the node's environment `env`, and the member's `words`. Never
+    from a hub, a task or a run's config.toml. HamError names what it does not understand."""
+    from .ws import HamError
+    allow, exact = list(hosts), []
+    for name in BASE_URLS:
+        url = (env or {}).get(name, "").strip()
+        if url:
+            try:
+                exact.append(url_pair(url))
+            except ValueError as e:
+                raise HamError(f"{name} in this node's environment is not an address its agents could be let through "
+                               f"to: {e}") from None
+    for word in words:
+        rules, pairs = member_word(word)
+        allow += rules
+        exact += pairs
+    return list(dict.fromkeys(allow)), list(dict.fromkeys(exact))
+
+
+def entries(way) -> set:
+    """The different hosts, each with its port, that `box["egress"]` lets through."""
+    rules = {("*." if under else "") + joined(host, port) for under, host, port in map(parse_rule, way["allow"])}
+    return rules | {joined(*exact_pair(p)) for p in way["exact"]}
 
 
 # ---- bytes

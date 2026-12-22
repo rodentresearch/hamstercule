@@ -1,7 +1,8 @@
-"""The closed sandbox: egress.Proxy decides what an agent may reach, and drive.run_task gives a run of an agent whose
-network is closed that proxy as its only way out."""
+"""The closed sandbox: egress.Proxy decides what an agent may reach, drive.run_task gives a run of an agent whose
+network is closed that proxy as its only way out, and a node's member switches it on (Node.way_out)."""
 import contextlib
 import http.server
+import io
 import json
 import os
 import shutil
@@ -18,8 +19,9 @@ from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE))
 
-from hamstercule import drive, egress  # noqa: E402
+from hamstercule import cli, drive, egress, node as nodemod, service  # noqa: E402
 from hamstercule.ws import HamError  # noqa: E402
 
 PROXY_VARS = [v for n in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY") for v in (n, n.lower())]
@@ -54,9 +56,10 @@ class Case(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="ham-t-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        # The suite may itself run in a sandbox with a proxy; and no test touches the member's own home directory.
-        env = {k: v for k, v in os.environ.items() if k not in PROXY_VARS + ["HAM_EGRESS", "HAM_COPY_SOCKET",
-                                                                             "CLAUDE_CONFIG_DIR"]}
+        # The suite may itself run in a sandbox with a proxy, or by an agent whose model is at another address; and no
+        # test touches the member's own home directory.
+        env = {k: v for k, v in os.environ.items() if k not in PROXY_VARS + [
+            *egress.BASE_URLS, "HAM_EGRESS", "HAM_COPY_SOCKET", "HAM_PROBE", "CLAUDE_CONFIG_DIR"]}
         (self.tmp / "home").mkdir()
         patch = unittest.mock.patch.dict(os.environ, {**env, "HOME": str(self.tmp / "home")}, clear=True)
         patch.start()
@@ -514,6 +517,272 @@ class Closed(Case):
                             "yes | head -1; kill -TERM $$"], capture_output=True, text=True, timeout=20)
         # Python ignores SIGPIPE: left so, `yes` would complain of a broken pipe instead of ending in silence.
         self.assertEqual((p.returncode, p.stdout, p.stderr), (-15, "y\n", ""))
+
+
+class TheList(Case):
+    """egress.allowlist: what a node's agents may reach, from its three sources."""
+
+    def test_the_programs_own_hosts(self):
+        self.assertEqual(egress.allowlist(("a.example", "b.example", "a.example")), (["a.example", "b.example"], []))
+        for name, host in (("claude", "api.anthropic.com"), ("codex", "chatgpt.com"), ("droid", "api.factory.ai"),
+                           ("gemini", "generativelanguage.googleapis.com")):
+            self.assertIn(host, drive.harness(name).hosts)
+        for h in drive.HARNESSES.values():
+            for host in h.hosts + h.connected:
+                egress.parse_rule(host)
+        self.assertEqual(drive.harness("opencode").hosts, ())
+        self.assertEqual(drive.harness("claude", cmd="claude -p {prompt}").hosts, ())       # a command of the member's
+
+    def test_the_base_urls_of_the_nodes_environment(self):
+        env = {"ANTHROPIC_BASE_URL": "http://10.0.0.5:4000/v1", "OPENAI_BASE_URL": "https://models.example/v1",
+               "GOOGLE_GEMINI_BASE_URL": " ", "OTHER_BASE_URL": "http://10.0.0.9"}
+        self.assertEqual(egress.allowlist(env=env), ([], [("10.0.0.5", 4000), ("models.example", 443)]))
+        for url in ("me:secret@models.example", "ftp://me:secret@x.example", "http://me:secret@x.example:99999"):
+            with self.assertRaisesRegex(HamError, "OPENAI_BASE_URL") as e:
+                egress.allowlist(env={"OPENAI_BASE_URL": url})
+            self.assertNotIn("secret", str(e.exception))
+
+    def test_the_members_words(self):
+        words = ["pypi", "crates", "npm", "github", "docs.example", "*.docs.example:8443", "10.0.0.5:8080",
+                 "[::1]:8081", "1.1.1.1"]
+        self.assertEqual(egress.allowlist(words=words), (
+            ["pypi.org", "files.pythonhosted.org", "index.crates.io", "static.crates.io", "registry.npmjs.org",
+             "github.com", "api.github.com", "codeload.github.com", "raw.githubusercontent.com", "docs.example",
+             "*.docs.example:8443", "1.1.1.1"], [("10.0.0.5", 8080), ("::1", 8081)]))
+        for word in ("*", "*.", "", "a b.example", "https://x.example", "x.example:0", "x.example/path", "me@x.example",
+                     "::1", "10.0.0.5", "pipy", "localhost:8080", 5, None):
+            with self.subTest(word=word), self.assertRaises(HamError) as e:
+                egress.allowlist(words=["good.example", word])
+            self.assertIn(repr(word), str(e.exception))
+
+    def test_a_host_named_twice_counts_once(self):
+        self.assertEqual(egress.entries({"allow": ["a.example", "A.example:443", "*.a.example"],
+                                         "exact": [["a.example", 443], ["127.0.0.1", 8000]]}),
+                         {"a.example:443", "*.a.example:443", "127.0.0.1:8000"})
+
+
+class Member(Case):
+    """A member switches it on, for their own node."""
+
+    def node(self, program="claude", **cfg):
+        """A node with no hub at work: its node.json is `cfg`, and only its settings and refusals are looked at."""
+        n = object.__new__(nodemod.Node)
+        n.proj, n.dir = self.tmp, self.tmp / ".ham-node"
+        n.var, n.host = n.dir / "var", n.dir / "host"
+        for d in (n.var, n.host, n.dir / "state" / ".hamstercule"):
+            d.mkdir(parents=True, exist_ok=True)
+        (n.dir / "state" / ".hamstercule" / "config.toml").write_text(getattr(self, "config", ""))
+        n.cfg, n.harness = {"hub": "http://127.0.0.1:8790", **cfg}, drive.harness(program)
+        n.sync = lambda wait=0: None
+        n.materialise = lambda *a, **k: None
+        n.setup_here = lambda *a, **k: None
+        return n
+
+    @contextlib.contextmanager
+    def machine(self, netns=""):
+        """One that makes sandboxes, with `netns` why it makes no network namespace."""
+        with unittest.mock.patch.object(drive, "_probed", [drive.Probe("full")]), \
+                unittest.mock.patch.object(drive, "_netns", [netns]), \
+                unittest.mock.patch.object(drive, "refuse_root"):
+            yield
+
+    def ready(self, n, *a, **kw):
+        """(the box, the times its program was asked to run a command, the keys of the checks that passed)."""
+        with unittest.mock.patch.object(drive, "probe_commands", return_value=(True, "")) as asked, \
+                contextlib.redirect_stdout(io.StringIO()):
+            box = n.ready(*a, **kw)
+        return box, asked.call_count, set(json.loads((n.host / "probe.json").read_text()))
+
+    def refused(self, says, n, *a, **kw):
+        """`n` refuses before it asks the hub or its program for anything."""
+        n.sync = lambda wait=0: self.fail("it went on")
+        with self.assertRaisesRegex(HamError, says):
+            n.ready(*a, **kw)
+
+    def test_the_box_holds_the_list_and_the_hub(self):
+        with self.machine():
+            n = self.node(egress="closed", egress_allow=["pypi", "10.0.0.5:80"], hub="https://Hub.tail1.ts.net/")
+            with unittest.mock.patch.dict(os.environ, {"ANTHROPIC_BASE_URL": "http://127.0.0.1:4000"}):
+                box, _, _ = self.ready(n)
+            self.assertEqual(box["egress"], {
+                "mode": "closed",
+                "allow": ["api.anthropic.com", "platform.claude.com", "pypi.org", "files.pythonhosted.org"],
+                "exact": [["hub.tail1.ts.net", 443], ["127.0.0.1", 4000], ["10.0.0.5", 80]],
+                "log": str(n.host / "egress.jsonl")})
+            self.assertIn("closed: 7 hosts allowed", cli._in_sandbox(box))
+            self.assertEqual(self.node(egress="log", hub="http://h.example").way_out()["exact"], [["h.example", 80]])
+            for on in (True, False, "true"):
+                way = self.node(egress="closed", connectors=on).way_out()
+                self.assertEqual("mcp-proxy.anthropic.com" in way["allow"], on is True)
+
+    def test_flags_go_over_node_json_for_the_process(self):
+        with self.machine():
+            n = self.node(egress="log", egress_allow=["a.example"])
+            box, _, _ = self.ready(n, mode="closed", allow=["b.example"])
+            self.assertEqual((box["egress"]["mode"], box["egress"]["allow"][-1]), ("closed", "b.example"))
+            self.assertNotIn("a.example", box["egress"]["allow"])
+            self.assertNotIn("egress", self.ready(n, mode="off")[0])
+
+    def test_off_is_the_box_and_the_check_of_before(self):
+        import hashlib
+        with self.machine():
+            box, asked, keys = self.ready(self.node())
+            self.assertEqual((set(box), asked), ({"read", "write", "host"}, 1))
+            h, made = drive.harness("claude"), lambda p: [os.stat(p).st_mtime, os.stat(p).st_size]
+            base, args = ["claude"], drive.trusted(list(h.args), h)
+            exe = shutil.which("claude") or "claude"
+            is_there = made(exe) if os.path.exists(exe) else None
+            old = hashlib.sha256(json.dumps([h.name, os.path.realpath(exe), is_there, base, args,
+                                             made(drive.__file__)]).encode()).hexdigest()[:20]
+            self.assertEqual(keys, {old})
+            for i, cfg in enumerate(({"egress": "log"}, {"egress": "closed"},
+                                     {"egress": "closed", "egress_allow": ["a.example"]}), 2):
+                _, asked, keys = self.ready(self.node(**cfg))
+                self.assertEqual((asked, len(keys)), (1, i))            # each mode and list is tried anew
+            self.assertEqual(self.ready(self.node(**cfg))[1], 0)
+            with unittest.mock.patch.object(egress, "__file__", __file__):
+                self.assertEqual(self.ready(self.node(**cfg))[1], 1)    # and so is a new egress.py
+
+    def test_a_runs_settings_change_nothing(self):
+        self.config = ('[drive]\negress = "off"\n'
+                       'egress_allow = ["evil.example"]\nhosts = ["evil.example"]\n[team]\negress = "off"\n')
+        with self.machine():
+            for cfg in ({}, {"egress": "closed", "egress_allow": ["a.example"]}):
+                n = self.node(**cfg)
+                self.assertEqual(self.ready(n)[0].get("egress"), n.way_out())
+                self.assertNotIn("evil", json.dumps(n.way_out()))
+                self.assertEqual(n.way_out() is None, not cfg)
+
+    def test_no_namespace_refuses_closed_and_not_log(self):
+        with self.machine(netns="bwrap: No space left on device"):
+            self.refused("No space left on device.*--egress log", self.node(egress="closed"))
+            self.assertEqual(self.ready(self.node(egress="log"))[0]["egress"]["mode"], "log")
+
+    def test_refusals(self):
+        with self.machine():
+            for mode in ("log", "closed"):
+                self.refused("needs the sandbox.*--no-sandbox", self.node(egress=mode), False)
+                self.refused("needs the sandbox", self.node(egress=mode, sandbox=False))
+                for var in ("HTTPS_PROXY", "http_proxy", "ALL_PROXY"):
+                    with unittest.mock.patch.dict(os.environ, {var: "http://proxy.example:3128"}):
+                        self.refused(f"sets {var}.*without {var}", self.node(egress=mode))
+            for hub in ("http://localhost", "https://127.0.0.1", "http://[::1]:1023"):
+                self.refused("the hub at .* below 1024", self.node(egress="closed", hub=hub))
+                self.assertTrue(self.node(egress="log", hub=hub).way_out())
+            self.assertTrue(self.node(egress="closed", hub="http://10.0.0.5").way_out())        # not on this machine
+            self.refused("a server at 127.0.0.1:80 .* below 1024",
+                         self.node(egress="closed", egress_allow=["127.0.0.1:80"]))
+            self.refused("opencode.*--allow HOST.*--egress log", self.node("opencode", egress="closed"))
+            self.assertTrue(self.node("opencode", egress="log").way_out())
+            named = self.node("opencode", egress="closed", egress_allow=["m.example"])
+            self.assertEqual(named.way_out()["allow"], ["m.example"])
+            for bad in ({"egress": "close"}, {"egress": None}, {"egress": True}, {"egress_allow": "pypi"},
+                        {"egress": "closed", "egress_allow": ["*"]}):
+                self.refused("not a ", self.node(**bad))
+
+    def test_the_background_agent_reads_node_json_and_is_refused_in_front_of_the_person(self):
+        n = self.node(egress_allow=["a.example"], token="k", sandbox=True)
+        path = n.dir / "node.json"
+        path.write_text(json.dumps({**n.cfg, "name": "alice", "harness": "claude", "connectors": True}))
+        start = lambda *a: cli.main(["-C", str(self.tmp), "agent", "--background", *a])        # noqa: E731
+        with self.machine(), unittest.mock.patch.object(service, "start", return_value="started") as started, \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(start("--egress", "closed"), 0)
+            who = json.loads(path.read_text())
+            self.assertEqual((who["egress"], who["egress_allow"], who["connectors"], who["token"]),
+                             ("closed", ["a.example"], True, "k"))
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertIn("kept in node.json: egress closed", out.getvalue())
+            self.assertEqual(start("--harness", "opencode", "--allow", "b.example"), 0)
+            before = path.read_text()
+            self.assertEqual(json.loads(before)["egress_allow"], ["b.example"])
+            self.assertEqual(started.call_count, 2)
+            self.assertEqual(start("--no-sandbox"), 2)
+            with unittest.mock.patch.object(drive, "_netns", ["no namespace"]):
+                self.assertEqual(start("--allow", "c.example"), 2)
+                args = SimpleNamespace(background=True, no_background=False)
+                self.assertEqual(cli._offer_background(self.tmp, "claude", args), (1, False))
+            self.assertIn("no namespace", err.getvalue())
+            self.assertIn("not started in the background: ", out.getvalue())
+            self.assertEqual((started.call_count, path.read_text()), (2, before))
+            self.assertEqual(start("--egress", "off"), 0)
+            self.assertNotIn("egress", json.loads(path.read_text()))
+
+
+JOINED = """
+import subprocess, sys
+sys.path.insert(0, {tests!r})
+import fake_agent, os, re
+hit = re.search(r"Read (/[^\\n]+?\\.md) and follow", sys.argv[1]) or re.search(r"also in `([^`]+?\\.md)`", sys.argv[1])
+p = subprocess.run([{ham!r}, "notes", "T001.do"], capture_output=True, text=True, timeout=60)
+fake_agent.act(hit[1][:-3] + ".json", {{"worker": {{"T001": {{"write": {{
+    "said.txt": os.environ["HAM_EGRESS"] + "\\n" + p.stdout + p.stderr}}}}}}}})
+"""
+
+
+class WholeRun(Case):
+    def setUp(self):
+        super().setUp()
+        from test_board import BoardTeam
+        os.environ["HAM_NO_ASK"] = "1"
+        self.t = BoardTeam(self.tmp, names=())
+        self.addCleanup(self.t.close)
+
+    def join(self, name="alice", **kw):
+        proj = self.tmp / name
+        if not proj.exists():
+            subprocess.run(["git", "clone", "-q", str(self.t.remote), str(proj)], check=True)
+            self.t.tokens[name] = self.t.hub.invite(name, ["build"])
+            self.t.hub.handle([], now=self.t.clock)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            n, _ = nodemod.join(proj, name, hub=self.t.url, token=self.t.tokens[name], **kw)
+        who = json.loads((proj / ".ham-node" / "node.json").read_text())
+        return n, (who.get("egress"), who.get("egress_allow")), out.getvalue()
+
+    def test_joining_again_keeps_the_limit_and_says_so(self):
+        self.assertEqual(self.join()[1:], ((None, None), ""))
+        self.assertEqual(self.join(mode="closed", allow=["pypi", "a.example"])[1:],
+                         (("closed", ["pypi", "a.example"]), ""))
+        n, kept, said = self.join()
+        self.assertEqual(kept, ("closed", ["pypi", "a.example"]))
+        self.assertIn("egress closed; allowed hosts pypi, a.example", said)
+        self.assertEqual(n.cfg["egress"], "closed")
+        self.assertEqual(self.join(mode="log")[1], ("log", ["pypi", "a.example"]))
+        self.assertEqual(self.join(allow=["b.example"])[1], ("log", ["b.example"]))
+        path = n.dir / "node.json"
+        before = path.read_text()
+        for bad in ({"allow": ["*"]}, {"mode": "shut"}, {"sandbox": False}):
+            with self.assertRaises(HamError):
+                self.join(**bad)
+            self.assertEqual(path.read_text(), before)
+        self.assertEqual(self.join(mode="off", sandbox=False)[1], (None, ["b.example"]))
+        path.write_text(json.dumps({**json.loads(before), "egress": "shut"}))
+        with self.assertRaisesRegex(HamError, "shut"):
+            self.join()
+        path.write_text("{")
+        with self.assertRaisesRegex(HamError, "--egress"):
+            self.join()
+
+    @unittest.skipUnless(netns(), "no network namespace can be made here")
+    def test_a_closed_node_does_a_task_of_a_hub_on_localhost(self):
+        t, ham = self.t, str(HERE.parent / "bin" / "ham")
+        script = self.tmp / "alice" / "agent.py"
+        n, _, _ = self.join(agent_cmd=f"{sys.executable} {script} {{prompt}}")
+        script.write_text(JOINED.format(tests=str(HERE), ham=ham))
+        t.post("a note", kind="do", check="tests", approved=True)
+        t.hub.cycle(now=t.clock)
+        agent = [ham, "-C", str(n.proj), "agent", "--no-self-update", "--parallel", "1", "--idle", "0.02",
+                 "--egress", "closed"]
+        p = subprocess.run(agent, capture_output=True, text=True, timeout=100)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)          # no word of what this program needs
+        self.assertIn("the agent command `", p.stderr)
+        self.assertEqual(t.board()["items"]["T001"]["state"], "open")
+        p = subprocess.run([*agent, "--allow", "model.example"], capture_output=True, text=True, timeout=100)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("network closed (egress closed: 2 hosts allowed", p.stdout)
+        st = t.go(nodes=[n])
+        self.assertEqual(st["items"]["T001"]["state"], "completed", p.stdout + p.stderr)
+        self.assertEqual(t.main("said.txt"), "closed\nno new notes")     # the hub said so: out of reach is an error
 
 
 if __name__ == "__main__":

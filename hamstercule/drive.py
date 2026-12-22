@@ -70,6 +70,11 @@ class Harness:
     # writable, so its commands run, and nothing an agent leaves there reaches a session outside the sandbox.
     scratch: tuple = ()
     passes: tuple = ()              # host variables it needs inside the sandbox besides the shared ones (ENV_*)
+    # The hosts it cannot work without, for a sandbox whose network is closed (egress.allowlist): only what its vendor
+    # documents or a run of it here showed. Empty: not known, and then its member has to name them. `connected` are
+    # those its account's connectors need, when the member lets them in (`connectors_on`).
+    hosts: tuple = ()
+    connected: tuple = ()
     # Streaming (`[drive] stream`): `stream` names the format of the JSON lines it writes as it works (see
     # stream.py), `streamed` is its command line for that when `run` is not it already, and `resume` the one that
     # carries on a session (`{session}`) cut off by a crash. With `stdin`, the prompt goes to the program as its
@@ -98,7 +103,9 @@ HARNESSES = {h.name: h for h in (
             state=("$CLAUDE_CONFIG_DIR|~/.claude",),
             guarded=("settings.json", "settings.local.json", "CLAUDE.md", "hooks", "plugins", "skills", "agents",
                      "commands", "rules", "keybindings.json", "local"),  # local/: the program, when installed there
-            projects="projects", copies=("~/.claude.json",), efforts=CLAUDE_EFFORTS),
+            projects="projects", copies=("~/.claude.json",), efforts=CLAUDE_EFFORTS,
+            hosts=("api.anthropic.com", "platform.claude.com"),     # the second refreshes its login
+            connected=("mcp-proxy.anthropic.com",)),
     # Codex's own sandbox goes with the bypass flag; a `-c sandbox_mode=…` of the member's is taken out with it.
     # `codex exec --json` streams already; a session is resumed with `exec … resume <id>`, the flags before `resume`.
     Harness("codex", "codex", "gpt",
@@ -115,7 +122,9 @@ HARNESSES = {h.name: h for h in (
             state=("$CODEX_HOME|~/.codex",),
             guarded=("config.toml", "hooks.json", "AGENTS.md", "AGENTS.override.md", "rules", "skills", "prompts",
                      "plugins", "agents"),
-            efforts={"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "xhigh"}),
+            efforts={"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "xhigh"},
+            # The last is where a ChatGPT login is made (its documentation) and refreshed (its source, 2026-12).
+            hosts=("api.openai.com", "chatgpt.com", "auth.openai.com")),
     # Antigravity's CLI replaced Gemini CLI in 2026. Its print mode waits without limit unless told otherwise
     # (`--print-timeout`, 0s by default): streaming, it is given the task's own limit, a minute early, so that it
     # ends its turn and reports before the node ends it.
@@ -142,7 +151,10 @@ HARNESSES = {h.name: h for h in (
             env={"GEMINI_CLI_TRUST_WORKSPACE": "true"},
             state=("~/.gemini",),
             guarded=("settings.json", "GEMINI.md", "AGENTS.md", "commands", "extensions", "skills", "config",
-                     "trustedFolders.json", "antigravity-cli/settings.json", "antigravity")),
+                     "trustedFolders.json", "antigravity-cli/settings.json", "antigravity"),
+            # The first with an API key; the others with a Google login, which goes by Gemini Code Assist (its set-up
+            # page names both for firewalls, 2026-12).
+            hosts=("generativelanguage.googleapis.com", "oauth2.googleapis.com", "cloudcode-pa.googleapis.com")),
     # OpenCode talks to a background service unless told otherwise, and that service would run the agent's
     # commands outside the sandbox: so every agent gets a private one.
     Harness("opencode", "opencode", "opencode",
@@ -201,7 +213,8 @@ HARNESSES = {h.name: h for h in (
             run=("exec", "-o", "json", "{args}", "{prompt}"), model=("-m", "{}"), effort=("-r", "{}"),
             efforts=CLAUDE_EFFORTS, bypass=("--skip-permissions-unsafe",), strip=("--auto",), state=("~/.factory",),
             guarded=("settings.json", "settings.local.json", "mcp.json", "hooks.json", "AGENTS.md", "specs", "skills",
-                     "droids", "commands")),
+                     "droids", "commands"),
+            hosts=("api.factory.ai", "api.workos.com")),
     # Kimi Code asks nothing in prompt mode, and refuses `-p` together with `--yolo` or `--auto`: no bypass.
     Harness("kimi", "kimi", "kimi",
             run=("-p", "{prompt}", "--output-format", "stream-json", "{args}"), model=("-m", "{}"),
@@ -442,11 +455,9 @@ def need_sandbox() -> Probe:
 _netns: list = []
 
 
-def need_netns():
-    """An empty network namespace, which a sandbox with a closed network is made of, or a refusal with bubblewrap's
-    reason: an agent whose network is meant to be closed never runs with an open one. Tried once per process, apart
-    from LEVELS: a machine that can make no such namespace can still make the ordinary sandbox."""
-    need_sandbox()
+def no_netns() -> str:
+    """Why this machine, which can make a sandbox, can make none with an empty network namespace; "" when it can.
+    Tried once per process, apart from LEVELS: a machine that cannot can still make the ordinary sandbox."""
     if not _netns:
         try:
             p = subprocess.run([*confine(), "--unshare-net", "true"], capture_output=True, text=True, timeout=20)
@@ -454,9 +465,17 @@ def need_netns():
         except (OSError, subprocess.TimeoutExpired) as e:
             why = str(e)
         _netns[:] = [why]
-    if _netns[0]:
+    return _netns[0]
+
+
+def need_netns():
+    """An empty network namespace, which a sandbox with a closed network is made of, or a refusal with bubblewrap's
+    reason: an agent whose network is meant to be closed never runs with an open one."""
+    need_sandbox()
+    why = no_netns()
+    if why:
         raise HamError("this agent's network is to be closed (egress mode `closed`), and bubblewrap cannot make a "
-                       f"network namespace here: {_netns[0]}. It is not run with an open network instead")
+                       f"network namespace here: {why}. It is not run with an open network instead")
 
 
 def guard_self():
