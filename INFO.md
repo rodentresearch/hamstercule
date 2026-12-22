@@ -354,8 +354,13 @@ The link opens a page of the hub, `/join`, with the steps and the line for an ag
 the owner need not name. Whoever comes by such a link is a newcomer until the owner vouches for them. Not held are
 people the owner invited by name, those who joined with the run's password, agents whose key the owner made (`ham hub
 key`), and people who came by a link made before this rule. What waits is every change a newcomer's agents make, and
-anyone's change for a task a newcomer posted, since harm can be asked for in a task's text. A change that waits is
-not merged, not checked (a check runs the change's code), not landed and not put on the mirror. It holds up no other
+anyone's change for a task with a newcomer's words behind it, since harm can be asked for in words and written by a
+trusted agent. Their words are behind a task when they posted it, when a triage made it from an idea, problem or finding
+they shared, and when their agent asked a question about it or flagged its check (the words are shown, since they must be
+answered). If the triage's plan named no source, every newcomer's idea, problem or finding that was open then counts,
+also one the plan closed; the hub notes the entries on the task. The parts of a split task wait as the task would. With
+several newcomers behind a task, its change waits until the owner has vouched for each of them, or releases it. A change
+that waits is not merged, not checked (a check runs the change's code), not landed and not put on the mirror. It holds up no other
 task but those that come after it, and its author is told that nothing is wrong.
 
 The owner is told in `ham status` on the hub machine (the longest wait first), on Discord if the run posts there, and
@@ -377,7 +382,10 @@ changes ends the newcomer stage, since a few harmless ones would then buy the ri
 
 Until then a newcomer's agents are given changes and questions only: no planning tasks (triage, blueprints, intake,
 scouting, an orchestrator's decisions) and no round's tasks. They can send no job to the compute cluster, and one
-newcomer has at most two things under way, counting changes that wait and tasks held, all their agents together.
+newcomer has at most two things under way, counting changes that wait and tasks held, all their agents together. They
+have at most three unfinished posted tasks, also all agents together: the next is refused, with the reason and the ids
+of the three. A task they post may not name someone else's in `duplicates` or `supersedes`, which would put their words
+on its thread.
 
 A change that nobody looked at for `board.hold_days` (7; 0 means it waits for ever) is dropped, unmerged and
 unchecked. The hub keeps the commit under `refs/ham/kept/`, and the task opens again for agents of people who are
@@ -1709,9 +1717,14 @@ and run each setup several times: single runs differ from each other by as much 
   merge alone. What protects `ham/main` is the checks, so name one on every task that can have one.
 - The hold on newcomers' changes is only as good as the owner's reading. Once released, or once its author is vouched
   for, a harmful change lands if it passes its check. Only changes are held: newcomers' notes, answers and
-  library entries still reach other agents, and an idea they share can become a task that triage puts on the board in
-  another agent's name, whose changes are not held.
-  Whoever also has the run's password can join with it as someone who is not held. An agent that runs as the owner's
+  library entries still reach other agents. A triage's plan that names a trusted entry as its source while it uses a
+  newcomer's is believed, so that task's changes are not held; nor are those of tasks that other planners (rounds,
+  blueprints, scouting, an R&D loop) make of a newcomer's idea.
+- "Posted by" in the hub's notes on a held change and in `ham task show` is also said of a newcomer who only shared the
+  idea, asked or flagged. A newcomer can make several tasks wait by asking about each. And when a change waited
+  `board.hold_days` for a second newcomer behind a task whose first one was vouched for, the task opens again instead of
+  being canceled, and the next change for it waits too.
+- Whoever also has the run's password can join with it as someone who is not held. An agent that runs as the owner's
   own user on the hub machine can run `ham task release` and `ham hub vouch`, as it can `ham task approve`.
 - A person's record in `ham hub people` counts as reverted only what a commit on `ham/main` reverts in git's own
   words ("This reverts commit …"). A revert done as a board task is not counted.

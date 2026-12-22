@@ -1,7 +1,8 @@
 """Whose changes wait for the run's owner before anything is done with them.
 
 A person who came by a link (`ham hub link`) is a newcomer until the owner vouches for them. A change a newcomer made,
-or that anyone made for a task a newcomer posted, is not merged, checked or landed until the owner lets that one
+or that anyone made for a task a newcomer's words are behind (they posted it, shared the idea it was made from, asked
+about it or flagged its check), is not merged, checked or landed until the owner lets that one
 hand-in through (`ham task release`) or vouches for the person (`ham hub vouch`). Both are done on the hub machine
 only: no message a member can send reaches `release` or `vouch`. No number of landed changes ends the stage, since a
 few harmless ones would then buy the right to land a harmful one.
@@ -14,6 +15,7 @@ import re
 from .ws import HamError
 
 WAITING = ("checking", "integrating")       # the states of a change that `board.work` would merge, check or land
+MOST_POSTED = 3         # unfinished tasks one newcomer may have posted, all their agents together
 MOST_WAITING = 2        # changes that wait for the owner, and tasks held, one newcomer may have: all their agents together
 # Characters that show as nothing, or as a space, though Python calls them printable: Hangul fillers, the braille
 # blank, the combining joiner and the variation selectors.
@@ -57,14 +59,98 @@ def stage(hub, node, team=None, people=None) -> str:
     return person_stage((hub.people() if people is None else people).get(m.get("person")) or {})
 
 
+def strangers(ws) -> set:
+    """The agents whose person is a newcomer or was removed; none with the rule off or without a list of people. It
+    takes a workspace, so that code with no hub at hand can ask; only the hub machine's has the list."""
+    if not ws.cfg["board"].get("hold_newcomers", True):
+        return set()
+    people = ws.read_json(ws.p("local", "people.json"), {}) or {}
+    members = ((ws.team() if people else None) or {}).get("members") or {}
+    return {n for n, m in members.items()
+            if m.get("person") and person_stage(people.get(m["person"]) or {}) != "trusted"}
+
+
 def poster(item, d):
     """Who asked for a change: whoever asked for it later, if a task was taken over so, else the task's poster."""
     return item.get("asked_by_node") or d.get("posted_by")
 
 
+def askers(item, d) -> list:
+    """Everyone whose words ask for a change, each once: the task's poster, and whoever's idea, question or flag is
+    behind it (`record`)."""
+    every = (d.get("posted_by"), item.get("asked_by_node"), *(item.get("also_asked") or []))
+    return list(dict.fromkeys(n for n in every if n))
+
+
+def record(hub, item, d, nodes) -> bool:
+    """Write down that these agents' words are behind a task, if their person came by a link: also one vouched for by
+    now, so that an undo brings the wait back. Nobody written down before is overwritten, since a change waits for
+    each of them. Did that change the item? The caller holds the lock and saves the board."""
+    if not on(hub):
+        return False
+    team, people, moved = hub.team(), hub.people(), False
+    for node in nodes:
+        who = (team["members"].get(node) or {}).get("person")
+        if node in askers(item, d) or not (people.get(who) or {}).get("hold"):
+            continue
+        if not item.get("asked_by_node") and stage(hub, d.get("posted_by"), team, people) == "trusted":
+            item["asked_by_node"] = node
+        else:
+            item["also_asked"] = [*(item.get("also_asked") or []), node]
+        moved = True
+    return moved
+
+
+def trace(hub, st) -> bool:
+    """Write down whose words are behind the tasks that triages made, and behind the parts of split tasks. Did that
+    change the board? The caller holds the lock and saves `st`.
+
+    A task made from a library entry is asked for by the entry's author. When the plan named no source, by every
+    newcomer whose idea, problem or finding was open when the triage ran, since any of them may be what it used."""
+    from . import board, library, messages
+    if not on(hub) or not any(p.get("hold") for p in hub.people().values()):
+        return False
+    ws, moved = hub.ws, False
+    triages = {i: x for i, x in st["items"].items() if x["state"] == "completed" and x.get("made")
+               and (board.descriptor(ws, i) or {}).get("kind") == "triage"}
+    todo = [i for i, x in triages.items() if not x.get("traced")]
+    every, bad = (library.entries(ws), strangers(ws)) if todo else ([], set())
+    takers = lambda e: {a.get("task") for a in e.get("adopted_by") or []}
+    for i in todo:
+        done = triages[i].get("done", 0)
+        # What this triage took up or closed was open when it ran, and so was what a later one did: with the rule
+        # off for a while, a triage is traced long after it ran.
+        since = {j: x for j, x in st["items"].items() if x["state"] == "completed" and x.get("done", 0) >= done
+                 and (board.descriptor(ws, j) or {}).get("kind") == "triage"}
+        made = {t for x in since.values() for t in x.get("made") or []}
+        plans = [ws.read_json(ws.p("board", j, "plan.json")) or {} for j in since]
+        closed = {str(c.get("id")) for p in plans for c in p.get("close") or [] if isinstance(c, dict)}
+        open_then = [e for e in every if e["kind"] in ("idea", "problem", "finding") and e["t"] <= done
+                     and (e["status"] == "open" or e["id"] in closed or takers(e) & made)]
+        for t in triages[i]["made"]:
+            item, d = st["items"].get(t), board.descriptor(ws, t) or {}
+            if item is None:
+                continue
+            named = [e for e in every if t in takers(e)]
+            behind = named or open_then
+            record(hub, item, d, [e["by"] for e in behind])
+            ids = ", ".join(e["id"] for e in behind if e["by"] in bad)
+            if ids:
+                messages.append(ws, t, "hub", "note", f"A change for this task waits for the run's owner. Newcomers' "
+                                f"library entries behind it: {ids}" + (" (it was made from them)." if named else
+                                " (open when a triage made it without naming a source)."), hub.clock())
+        triages[i]["traced"] = moved = True
+    for i, x in sorted(st["items"].items()):        # board.split gives the parts the poster only
+        for part in x.get("split") or []:
+            if part in st["items"]:
+                moved |= record(hub, st["items"][part], board.descriptor(ws, part) or {},
+                                askers(x, board.descriptor(ws, i) or {}))
+    return moved
+
+
 def verdict(hub, item, d, team=None, people=None) -> str:
-    """go | wait | gone: may this change be merged, checked and landed? The poster counts beside the maker, since a
-    newcomer can ask for harm in a task's text and have a trusted agent write it. A release is of one commit."""
+    """go | wait | gone: may this change be merged, checked and landed? All who asked for it count beside the maker,
+    since a newcomer can ask for harm in words and have a trusted agent write it. A release is of one commit."""
     if not on(hub):
         return "go"
     team, people = hub.team() if team is None else team, hub.people() if people is None else people
@@ -73,14 +159,16 @@ def verdict(hub, item, d, team=None, people=None) -> str:
         return "gone"
     if item.get("sub") and item["sub"] in (item.get("released") or []):
         return "go"
-    return "go" if made == "trusted" and stage(hub, poster(item, d), team, people) == "trusted" else "wait"
+    asked = all(stage(hub, n, team, people) == "trusted" for n in askers(item, d))
+    return "go" if made == "trusted" and asked else "wait"
 
 
 def because(hub, item, d) -> list:
-    """Whom a waiting change waits for, its maker first: [(agent, person's id or None, stage, "made"/"posted")]."""
+    """Whom a waiting change waits for, its maker first: [(agent, person's id or None, stage, "made"/"posted")].
+    "posted" is said of all who asked for it (`askers`)."""
     team, people = hub.team(), hub.people()
     out = []
-    for node, did in ((item.get("by"), "made"), (poster(item, d), "posted")):
+    for node, did in ((item.get("by"), "made"), *((n, "posted") for n in askers(item, d))):
         at = stage(hub, node, team, people)
         if at != "trusted":
             out.append((node, (team["members"].get(node) or {}).get("person"), at, did))
@@ -91,6 +179,31 @@ def agents(team, node) -> set:
     """An agent and every other agent of its person."""
     who = (team["members"].get(node) or {}).get("person")
     return {node} | {n for n, m in team["members"].items() if who and m.get("person") == who}
+
+
+def own(hub, node, item_id) -> bool:
+    """Did this agent's person post that task, with any of their agents?"""
+    from . import board
+    if not re.fullmatch(r"T\d+", str(item_id)):         # an id as a member sent it, before it is part of a path
+        return False
+    return (board.descriptor(hub.ws, item_id) or {}).get("posted_by") in agents(hub.team(), node)
+
+
+def no_post(hub, st, node, body) -> str:
+    """Why a newcomer may not post this task, or ""."""
+    from . import board
+    if node not in strangers(hub.ws):
+        return ""
+    for k in ("duplicates", "supersedes"):              # both put the proposal's words on that task's thread
+        if body.get(k) and not own(hub, node, body[k]):
+            return f"{k}: until the run's owner vouches for you, you may name only a task you posted; leave it out"
+    of = agents(hub.team(), node)
+    live = [i for i, x in sorted(st["items"].items()) if x["state"] in (*board.LIVE, "proposed")
+            and (board.descriptor(hub.ws, i) or {}).get("posted_by") in of]
+    return "" if len(live) < MOST_POSTED else (
+        f"not added: {len(live)} tasks you posted are not finished ({', '.join(live)}), and a newcomer has at most "
+        f"{MOST_POSTED}, all their agents together, until the run's owner vouches for them. Post it again once one is "
+        "finished or canceled")
 
 
 def waiting(hub, st, node=None, team=None, people=None) -> list:
@@ -140,7 +253,7 @@ def held_back(hub, st, refs, events) -> set:
         if not made or sha in (item.get("released") or []) or item.get("landed") and item.get("sub") == sha:
             continue
         if any(stage(hub, n, team, people) != "trusted"
-               for n in (*made, poster(item, board.descriptor(hub.ws, task) or {}))):
+               for n in (*made, *askers(item, board.descriptor(hub.ws, task) or {}))):
             out.add(name)
     return out
 

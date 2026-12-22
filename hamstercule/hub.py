@@ -1488,8 +1488,12 @@ class Hub:
 
     def on_post(self, turn, node, body, now):
         """A member puts a task on the board. It goes straight on, unless the run turned `board.approval` on: then,
-        without the `post` role and past its owner's quota, it waits for a person to approve it."""
+        without the `post` role and past its owner's quota, it waits for a person to approve it. A newcomer has a few
+        unfinished ones at most (standing.no_post)."""
         st = turn.board
+        no = standing.no_post(self, st, node, body)
+        if no:
+            return {"ok": False, "error": no}
         owner = self.owner(turn.team, node)
         approved = "post" in turn.team["members"][node].get("roles", [])
         auto = not approved and board.within_quota(self.ws, st, lambda n: self.owner(turn.team, n), owner, now)
@@ -1556,6 +1560,11 @@ class Hub:
         self.spend("msg", owner, now)
         return {"ok": True, "name": e["name"], "state": "proposed", "scripts": e["scripts"]}
 
+    def asked_for(self, turn, item_id, node):
+        """What this agent just said about a task is read by whoever answers it and does it next: from now on its
+        words are behind the task's changes (standing.py)."""
+        standing.record(self, turn.board["items"][item_id], board.descriptor(self.ws, item_id) or {}, [node])
+
     def on_ask(self, turn, node, body, now):
         """The agent doing a board task needs a person's decision: the task waits for an answer."""
         rec = turn.tasks.get(body.get("task"))
@@ -1565,6 +1574,7 @@ class Hub:
         if not str(body.get("question", "")).strip():
             return {"ok": False, "error": "a question needs text"}
         board.ask(self.ws, turn.board, rec["item"], node, body["question"], now)
+        self.asked_for(turn, rec["item"], node)
         self.unbeat(body["task"], body.get("lease"))
         return {"ok": True}
 
@@ -1578,6 +1588,7 @@ class Hub:
         if not str(body.get("reason", "")).strip():
             return {"ok": False, "error": "say what is wrong with the check"}
         board.flag(self.ws, turn.board, rec["item"], node, str(body["reason"])[:messages.MAX_CHARS], now)
+        self.asked_for(turn, rec["item"], node)
         self.unbeat(body["task"], body.get("lease"))
         return {"ok": True}
 
@@ -2493,7 +2504,10 @@ class Hub:
             with self.ws.lock():
                 st = board.load(self.ws)
                 board.step(self.ws, st, now)
-                board.save(self.ws, st)
+                try:        # before anything a triage made is saved, and so could be handed out
+                    standing.trace(self, st)
+                finally:    # an error there is told below, and costs the board nothing of its step
+                    board.save(self.ws, st)
         for name, step in (("rounds", round_step), ("board", board_step)):
             try:
                 step()
