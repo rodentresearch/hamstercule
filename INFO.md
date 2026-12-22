@@ -359,9 +359,12 @@ trusted agent. Their words are behind a task when they posted it, when a triage 
 they shared, and when their agent asked a question about it or flagged its check (the words are shown, since they must be
 answered). If the triage's plan named no source, every newcomer's idea, problem or finding that was open then counts,
 also one the plan closed; the hub notes the entries on the task. The parts of a split task wait as the task would. With
-several newcomers behind a task, its change waits until the owner has vouched for each of them, or releases it. A change
-that waits is not merged, not checked (a check runs the change's code), not landed and not put on the mirror. It holds up no other
-task but those that come after it, and its author is told that nothing is wrong.
+several newcomers behind a task, its change waits until the owner has vouched for each of them, or releases it. A
+change that waits is not merged, not checked (a check runs the change's code), not landed and not put on the mirror.
+The report, files and lessons handed in with it stay on the hub machine too, off `ham/state` and so out of the mirror
+and members' copies, until it is released or its people are vouched for; what a dropped change left is removed when
+the task is next handed in. A task finished as "no change" and a research answer are not held: they are published with
+their files. It holds up no other task but those that come after it, and its author is told that nothing is wrong.
 
 The owner is told in `ham status` on the hub machine (the longest wait first), on Discord if the run posts there, and
 on the board. `ham task show T004` prints the change whole, who made it, what became of their earlier changes, and

@@ -10,8 +10,10 @@ from pathlib import Path
 
 import test_standing                        # first: it puts the repository on the path
 import fake_agent
+import test_newcomer_ways
 from hamstercule import askpeer, board, context, feed, library, messages, standing
 from hamstercule import hub as hubmod
+from test_team import sh
 
 SECRET = "ZQXMARK"
 
@@ -443,6 +445,128 @@ class Words(unittest.TestCase):
         bob, a = self.join("bob@x.com", code), self.post()
         self.assertEqual(bob.message(a, "hello")["id"], f"{a}#1")
         self.assertEqual((self.threads()[a], self.held(), self.told()), (["hello"], [], []))
+
+
+
+class Files(unittest.TestCase):
+    """The report and files that came with a change that waits are on ham/state and the mirror only once it may go."""
+    for _name in ("setUp", "run_", "join", "settle", "lease", "hand_in", "post", "item", "held", "ham"):
+        locals()[_name] = getattr(test_standing.Newcomers, _name)
+    mirror, public = test_newcomer_ways.Ways.mirror, test_newcomer_ways.Ways.public
+
+    def start(self, rule=True):
+        self.run_(rule)
+        self.mirror()
+        self.alice = self.t.nodes["alice"]
+        return self.join("mallory@x")
+
+    def brings(self, i):
+        return {i: {"write": {f"{i}.txt": "x\n"}, "files": {"evil.yml": f"on: push\n# {SECRET}{i}\n"}}}
+
+    def there(self, i):
+        """Of a task on the mirror: (evil.yml, report.md) in any tree of any ref, and evil.yml's words in any object."""
+        refs, _ = self.public()
+        paths = {p for r in refs for c in sh(self.pub, "rev-list", r).split()
+                 for p in sh(self.pub, "ls-tree", "-r", "--name-only", c).split()}
+        self.assertIn(f".hamstercule/board/{i}.json", paths)            # everyone needs the descriptor
+        objects = subprocess.run(["git", "-C", str(self.pub), "cat-file", "--batch-all-objects", "--batch"],
+                                 capture_output=True, check=True).stdout
+        return (f".hamstercule/board/{i}/files/evil.yml" in paths, f".hamstercule/board/{i}/report.md" in paths,
+                f"{SECRET}{i}".encode() in objects)
+
+    def came_with(self, i):
+        """The files of a task's folder on ham/state that agents handed in: the hub's own are check.N.json."""
+        names = [p.split(f"/board/{i}/")[1] for p in self.on_state() if f"/board/{i}/" in p]
+        return [x for x in names if not x.startswith("check.")]
+
+    def on_state(self):
+        return sh(self.h.root, "ls-tree", "-r", "--name-only", "ham/state").split()
+
+    def kept_back(self, i):
+        self.assertTrue(self.held(i))
+        self.assertEqual(self.there(i), (False, False, False))
+        self.assertTrue(self.t.ws.p("board", i, "report.md").exists())          # for the owner, on the hub machine
+
+    def test_a_newcomers_files_are_public_after_a_release_or_a_vouch_and_not_before(self):
+        m = self.start()
+        for let in (lambda i: self.ham("task", "release", i, "--commit", self.item(i)["sub"]),
+                    lambda i: self.ham("hub", "vouch", "mallory")):
+            i = self.post()
+            self.assertEqual(self.hand_in(m, self.brings(i)), [i])
+            self.kept_back(i)
+            let(i)
+            self.assertEqual((self.item(i)["state"], self.there(i)), ("completed", (True, True, True)))
+
+    def test_what_alice_hands_in_for_a_newcomers_task_waits_too(self):
+        m = self.start()
+        i = m.post("tidy calc", body="x", check="tests")["id"]
+        self.assertEqual(self.hand_in(self.alice, self.brings(i)), [i])
+        self.kept_back(i)
+        self.ham("task", "release", i, "--commit", self.item(i)["sub"])
+        self.assertEqual(self.there(i), (True, True, True))
+
+    def test_they_stay_back_before_the_board_takes_the_hand_in_up_and_when_it_refuses_the_report(self):
+        m = self.start()
+        i = self.post()
+        (task,) = self.lease(m)
+        fake_agent.act(task["prompt_file"][:-3] + ".json", {"worker": self.brings(i)})
+        with unittest.mock.patch.object(self.h, "advance"):
+            self.assertTrue(m.submit(task["id"]).get("ok"))             # the hub publishes before the board's step
+            self.h.push()
+            self.assertIsNone(self.item(i).get("by"))
+            self.assertFalse([p for p in self.on_state() if p.startswith(f".hamstercule/board/{i}/")])
+        with unittest.mock.patch.object(board.Task, "problems", return_value=["no such section"]):
+            self.settle()
+        self.assertEqual((self.item(i).get("by"), self.t.board()["tasks"][f"{i}.do"]["try"]), (None, 2))
+        self.assertEqual(self.there(i), (False, False, False))
+
+    def test_nothing_of_a_dropped_change_goes_public_with_alices(self):
+        for removed in (False, True):
+            with self.subTest(removed=removed):
+                self.setUp()
+                m = self.start()
+                i = self.post()
+                self.hand_in(m, self.brings(i))
+                self.kept_back(i)
+                if removed:
+                    self.h.remove_person("mallory")
+                else:
+                    self.t.clock += 7 * test_newcomer_ways.DAY
+                self.settle()
+                self.assertEqual(self.there(i), (False, False, False))
+                self.assertEqual(self.hand_in(self.alice, {i: {"write": {"a.txt": "a\n"}}}), [i])
+                self.assertEqual((self.item(i)["state"], self.there(i)), ("completed", (False, True, False)))
+                self.assertEqual(self.came_with(i), ["report.md"])
+
+    def test_files_of_an_earlier_hand_in_that_was_not_held_stay(self):
+        self.start()
+        i = self.post()
+        self.hand_in(self.alice, {i: {"write": {"BROKEN": "x\n"}, "files": {"log.txt": "a log\n"}}})
+        self.assertEqual(self.item(i)["state"], "open")
+        self.hand_in(self.alice, {i: {"write": {"a.txt": "a\n"}}})
+        self.assertEqual(self.item(i)["state"], "completed")
+        self.assertEqual(self.came_with(i), ["files/log.txt", "report.1.md", "report.md"])
+
+    def test_with_the_rule_off_they_are_public_at_once(self):
+        m = self.start(rule=False)
+        i = self.post()
+        with unittest.mock.patch.object(self.h, "work", return_value=False):
+            self.hand_in(m, self.brings(i))
+            self.assertEqual((self.item(i)["state"], self.there(i)), ("checking", (True, True, True)))
+
+    def test_with_no_newcomer_ham_state_is_the_same_with_the_rule_on_and_off(self):
+        self.run_()
+        i = self.post()
+        with unittest.mock.patch.object(self.h, "work", return_value=False):
+            self.hand_in(self.t.nodes["alice"], self.brings(i))
+            trees = []
+            for rule in (True, False):
+                self.t.ws.cfg["board"]["hold_newcomers"] = self.h.ws.cfg["board"]["hold_newcomers"] = rule
+                self.h.ws.p("local", "index.state").unlink()            # so that every file is added anew
+                self.h.commit_state(hubmod.Turn(self.h))
+                trees.append(sh(self.h.root, "rev-parse", "ham/state^{tree}"))
+        self.assertEqual(trees[0], trees[1])
+        self.assertIn(f".hamstercule/board/{i}/files/evil.yml", self.on_state())
 
 
 if __name__ == "__main__":

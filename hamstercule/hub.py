@@ -1474,10 +1474,12 @@ class Hub:
                         for j in waiting]}
         with self._pre_guard:           # inspected before the lock, if nothing it depends on has moved since
             pre = self.prechecked.pop(self.inspection_key(task, rec, sha), None)
-        errors = self.ingest(task, rec, sha, pre)
+        errors = self.ingest(task, rec, sha, pre, turn.board)
         if errors:
             return {"ok": False, "error": "the submission was refused", "problems": errors[:20]}
         git(self.root, "update-ref", f"refs/ham/kept/{task_branch(self.ws, rec, tid, attempt)}", sha)
+        if "item" in rec:               # whose files the task's folder holds from now on (standing.private)
+            turn.board["items"][rec["item"]]["brought"] = {"by": node, "sub": sha}
         self.unbeat(tid, rec.get("lease"))
         turn.team["members"][node].update(quick_releases=[], quit_releases=0, release_backoffs=0)
         rec.update(state="submitted", node=node, sub=sha, until=0, expired_in_a_row=0, given_back={},
@@ -2023,12 +2025,29 @@ class Hub:
                 while len(self.prechecked) > 16:
                     self.prechecked.pop(next(iter(self.prechecked)))
 
-    def ingest(self, task, rec, sha, pre=None) -> list:
+    def clear_private(self, st, item_id):
+        """Before a hand-in's files are written: remove what an earlier one that was never let through left in the
+        task's folder, which would go public with the new one. A report an earlier attempt left was set aside as
+        report.N.md (board.issue): it goes too, unless ham/state has it already."""
+        if f"board/{item_id}" not in standing.private(self, st):
+            return
+        folder = self.ws.p("board", item_id)
+        public = git(self.root, "ls-tree", "--name-only", STATE, f"{self.ws.rel(folder)}/", check=False).splitlines()
+        aside = [p for p in folder.glob("report.*.md") if self.ws.rel(p) not in public]
+        for p in (folder / "report.md", folder / "lessons.json", *aside):
+            p.unlink(missing_ok=True)
+        if (folder / "files").is_dir():
+            shutil.rmtree(folder / "files")
+
+    def ingest(self, task, rec, sha, pre=None, st=None) -> list:
         """Check a submission's diff against the task's allow-list, then copy its outputs into the workspace.
-        `pre` is inspect()'s answer when it was made before the lock for this very lease."""
+        `pre` is inspect()'s answer when it was made before the lock for this very lease; `st` the board, for a task
+        of it."""
         errors, take, content = pre or self.inspect(task, rec, sha)
         if errors:
             return errors
+        if st is not None and "item" in rec:
+            self.clear_private(st, rec["item"])
         home = self.ws.dir.resolve()
         for path, blob in take:
             dst = self.root / path
@@ -2185,14 +2204,16 @@ class Hub:
     def commit_state(self, turn):
         """Commit the workspace to ham/state. The index is kept between calls, so only what changed is hashed.
         One commit at a time (the publish lock), and the ref moves only from the parent the commit was made on:
-        anything else that moved it meanwhile is never overwritten, and the commit is made again on top of it."""
+        anything else that moved it meanwhile is never overwritten, and the commit is made again on top of it.
+        What came with a change that waits for the run's owner is left out until it is let through (standing.private)."""
         index = self.ws.p("local", "index.state")
         index.parent.mkdir(parents=True, exist_ok=True)
         env = {"GIT_INDEX_FILE": str(index), **IDENT}
         with self.publishing:
             with self.ws.lock():        # git adds files one by one: without the lock, a step between two of them
+                unpublished = (*UNPUBLISHED, *standing.private(self, board.load(self.ws)))      # as the files are now
                 git(self.root, "add", "-f", "-A", "--", WS,     # publishes a new `gen` beside the board it replaced
-                    *[f":(exclude){WS}/{x}" for x in UNPUBLISHED], ":(exclude)*.tmp", env=env)
+                    *[f":(exclude){WS}/{x}" for x in unpublished], ":(exclude)*.tmp", env=env)
                 tree = git(self.root, "write-tree", env=env)
                 label = f"gen {self.gen}: " + "; ".join(turn.labels().values())
             for _ in range(3):

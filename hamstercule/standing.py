@@ -338,6 +338,24 @@ def held_back(hub, st, refs, events) -> set:
     return out
 
 
+def private(hub, st) -> list:
+    """The folders (`board/T###`: report, files, lessons) of changes the owner has not let through, which stay off
+    ham/state. Whose files a folder holds is what `Hub.on_submit` wrote down (`brought`): the item's `by` and `sub` are
+    older until the board takes a hand-in up, and stay so when its report is refused. The caller holds the lock."""
+    from . import board
+    bad = strangers(hub.ws) if on(hub) else ()
+    if not bad:
+        return []
+    out = []
+    for i, x in sorted(st["items"].items()):
+        d = board.descriptor(hub.ws, i) or {}
+        last = x.get("brought") or x
+        if d.get("kind") == "do" and x["state"] != "completed" and not bad.isdisjoint((last.get("by"), *askers(x, d))) \
+                and not (last.get("sub") and last["sub"] in (x.get("released") or [])):
+            out.append(f"board/{i}")
+    return out
+
+
 def release(hub, st, item_id, sub=None):
     """The owner lets one hand-in go to its check, bound to its commit. The caller holds the lock and saves `st`."""
     from . import board
