@@ -833,7 +833,7 @@ class Discord(unittest.TestCase):
             discord.configure(t.ws, url="https://example.com/hook")
         discord.configure(t.ws, url=self.URL)
         self.assertEqual(oct(os.stat(discord.path(t.ws)).st_mode & 0o777), "0o600")
-        tid = t.post("add mul()", body="mul(a, b) next to add.", kind="do", check="tests")
+        t.post("add mul()", body="mul(a, b) next to add.", kind="do", check="tests")
         t.hub.cycle(now=t.clock)
         (task,) = alice.next(1)["tasks"]
         self.assertFalse(t.nodes["bob"].progress(task["id"], "not mine")["ok"])     # only the holder speaks for a task
@@ -914,7 +914,7 @@ class Adopt(unittest.TestCase):
         self.assertEqual(adopt.detect(self.root / "src")["checks"], {})     # nothing to go on: no checks invented
 
     def test_adopting_keeps_the_checks_that_pass_and_turns_on_the_intake(self):
-        from hamstercule import adopt, board, engine
+        from hamstercule import adopt, board
         from hamstercule.ws import Workspace
         self.commit({"README.md": "# calc\n\nA tiny calculator that adds numbers and will one day multiply them.\n",
                      "calc.py": "def add(a, b):\n    return a + b\n",

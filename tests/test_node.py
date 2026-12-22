@@ -17,7 +17,8 @@ sys.path.insert(0, str(HERE))
 import fake_agent  # noqa: E402
 import json  # noqa: E402
 from hamstercule import drive, messages  # noqa: E402
-from test_board import BoardTeam  # noqa: E402
+from hamstercule.ws import Workspace  # noqa: E402
+from test_board import MUL, BoardTeam, sh  # noqa: E402
 from test_census import write_log  # noqa: E402
 
 PICKED = ("\n## Context picked for this task\n\nThe hub picked these, best first.\n\n"
@@ -192,6 +193,42 @@ class GiveBack(unittest.TestCase):
     def test_a_why_without_the_flag_is_not_counted_as_a_bare_give_back(self):
         self.n.release(self.tid, why="this node is stopping")
         self.assertNotIn("alice", self.t.board()["tasks"][self.tid].get("given_back") or {})
+
+
+class Ignored(unittest.TestCase):
+    """What a hand-in leaves out of a change may be ignored by git as well: `git add` calls that an error when it is
+    told to leave an ignored path out by its plain name, and the finished work was then given back and deleted."""
+    def test_a_change_is_handed_in_when_the_project_ignores_what_a_hand_in_leaves_out(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        t = BoardTeam(tmp.name, names=())
+        self.addCleanup(t.close)
+        path = t.ws.p("config.toml")
+        text = path.read_text()
+        self.assertIn("\nlink = []", text)
+        path.write_text(text.replace("\nlink = []", '\nlink = ["node_modules", "data[1]"]', 1))
+        Workspace(t.ws.root).freeze()
+
+        def ignoring(proj):         # as a project's .gitignore would, and as `ham adopt` does for .hamstercule/
+            for name in ("node_modules", "data[1]"):
+                (proj / name).mkdir()
+                (proj / name / "x.txt").write_text("untracked\n")
+            with open(proj / ".git" / "info" / "exclude", "a") as f:
+                f.write("compute-out/\nnode_modules\n.hamstercule/\n")
+        t.add("alice", spoil=ignoring)
+        a = t.post("add mul", check="tests")
+        t.hub.cycle(now=t.clock)
+        task = t.nodes["alice"].next(1)["tasks"][0]
+        wt = Path(task["worktree"])
+        self.assertTrue((wt / "node_modules").is_symlink() and (wt / "data[1]").is_symlink())
+        fake_agent.act(task["prompt_file"][:-3] + ".json", {"worker": {a: {
+            "append": {"calc.py": MUL}, "write": {"compute-out/J1/out.txt": "a job's output\n",
+                                                 "pkg/compute-out/kept.txt": "the project's own\n"}}}})
+        self.assertTrue(t.nodes["alice"].submit(task["id"])["ok"])
+        self.assertEqual(t.go()["items"][a]["state"], "completed")
+        self.assertIn("def mul", t.main())
+        files = sh(t.remote, "ls-tree", "-r", "--name-only", "ham/main").split()
+        self.assertEqual([f for f in files if f.startswith(("compute-out", "node_modules", "data", ".hamstercule"))], [])
 
 
 if __name__ == "__main__":

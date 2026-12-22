@@ -17,7 +17,6 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
 from hamstercule import engine, gate, instructions, metrics, sources  # noqa: E402
-from hamstercule.ws import Workspace  # noqa: E402
 from test_rounds import make_repo, run  # noqa: E402
 
 BAD = ["$(touch pwned)", "a;touch pwned", "-rf", "../outside.json", "sub/../../outside.json", ".git/config",

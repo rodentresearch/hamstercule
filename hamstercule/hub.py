@@ -222,28 +222,6 @@ def register_check(ws, name, cmd) -> bool:
     return True
 
 
-def register_setup(ws, cmd) -> bool:
-    """Make `cmd` the run's setup command (team.setup_cmd in config.toml, a protected file: its fingerprint too),
-    which every member's machine runs when it joins and when it changes. Not when the protected files differ
-    already."""
-    if ws.tampered() or not cmd or ws.cfg["team"]["setup_cmd"] == cmd:
-        return False
-    path = ws.p("config.toml")
-    text, line = path.read_text(), f"setup_cmd = {json.dumps(cmd)}\n"
-    if re.search(r"^setup_cmd\s*=.*$", text, flags=re.M):
-        text = re.sub(r"^setup_cmd\s*=.*\n?", lambda m: line, text, count=1, flags=re.M)
-    elif "\n[team]\n" in "\n" + text:
-        text = text.replace("[team]\n", "[team]\n" + line, 1)
-    else:
-        text += "\n[team]\n" + line
-    path.write_text(text)
-    frozen = ws.read_json(ws.p("frozen.json"), {})
-    frozen[ws.rel(path)] = fingerprint(path)
-    ws.write_json(ws.p("frozen.json"), frozen)
-    ws.cfg["team"]["setup_cmd"] = cmd
-    return True
-
-
 def folded(name) -> str:
     """A path part as a filesystem that ignores case may take it: macOS also skips some invisible characters and
     Windows trailing dots and spaces. `.GIT`, `.git.` and `.Hamstercule` are then `.git` and the workspace."""

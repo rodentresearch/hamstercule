@@ -22,9 +22,8 @@ What the user asked for: the request that brought you to this skill (in Claude C
   no access to the project's remote. Only a hub set up with `--remote origin` has members push there: then every
   member must reach that remote and push to it or to a fork of it. Nodes push only under `ham/`.
 - Every member needs the evaluator and its data. Say in the project's own notes how to get them. What a
-  member's machine needs installed goes in one setup command: a `- setup: <command>` line in plan.md's Compute &
-  Verification Strategy section, or `[team] setup_cmd` in `config.toml` (then `ham freeze` again). Every member's
-  machine runs it when it joins, and again whenever it changes.
+  member's machine needs installed goes in one setup command: `[team] setup_cmd` in `config.toml` (then
+  `ham freeze` again). Every member's machine runs it when it joins, and again whenever it changes.
 - Agents on other machines must be able to reproduce a result from a commit. Put untracked data directories in
   `[round] link` so every task worktree gets them as symlinks.
 - Pick the hub machine. It should be always on. The hub needs the project clone with its data, Python 3.11 or

@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
-from hamstercule import board, cli, integrations, loop, service  # noqa: E402
+from hamstercule import cli, integrations, loop, service  # noqa: E402
 from test_board import BoardTeam, sh  # noqa: E402
 
 CLUSTER_TOML = """

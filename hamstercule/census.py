@@ -442,10 +442,6 @@ def _result_text(b):
     return ""
 
 
-def _result_bytes(b):
-    return len(_result_text(b).encode())
-
-
 def _calls(log):
     """(init cwd or None, calls): every tool_use in log order, as stream.Stream counts them (one id once while it
     is open), with its result's error and size."""

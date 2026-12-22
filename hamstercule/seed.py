@@ -270,11 +270,6 @@ def _rrf_scores(rankings, weights=None, k=K):
     return s
 
 
-def rrf(*rankings, k=K, weights=None):
-    s = _rrf_scores(rankings, weights, k)
-    return [f for f, _ in sorted(s.items(), key=lambda x: -x[1])]
-
-
 _BM = {}            # one slot: the BM25 indexes of the last `files` ranked, which the hub reuses for one head
 
 
