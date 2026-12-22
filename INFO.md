@@ -296,7 +296,8 @@ What the hub enforces, on top of the rules above:
 - **Applied once.** Every request carries a sequence number; the hub answers a repeat with the stored answer.
 
 **Trust.** Members are trusted with code execution on each other's machines: a verifier runs a prover's commands,
-and the hub runs the evaluator on members' candidates. Share a run with people you would give commit access to.
+and the hub runs the evaluator on members' candidates, unless its checks are on GitHub. Share a run with people you
+would give commit access to.
 For less trust: restrict `ham/state` and `ham/champion` to the hub's key with a branch ruleset, and run nodes and
 the hub inside containers or VMs.
 
@@ -497,13 +498,19 @@ What the hub enforces for the board:
 - **A task names a check and never carries a command.** Checks are defined in the frozen `config.toml`. The hub
   runs one on the change merged onto the current `ham/main`, in a scratch checkout outside its own repository:
   with no `[runner] wrap` it runs as it is, in the hub's own environment, and with a wrap it runs inside that.
-  A hub scores a round's candidates the same way.
+  A hub scores a round's candidates the same way. With `ham hub checks github` both run on GitHub instead (below).
 - **A check, and no review.** A change that fails its check goes back at once. One that passes lands, with nobody
   waiting on a reviewer. A board is as safe as its checks.
 - **A merge queue.** Changes that each have a check are landed `board.batch` at a time (8): merged one after
   another onto `ham/main`, the check run once on the result, and all of them landed if it passes. If it fails, the
-  batch is halved and each half checked on top of what passed, down to the change that broke it, which alone goes
-  back. A slow test suite then costs one run per batch, not per change.
+  front half of the row is checked, and so on: the longest row from the front found to pass lands together. When the
+  first change fails by itself, it alone goes back. A slow test suite then costs one run per batch, not per change.
+- **Several checks at once.** `board.parallel` (1) is how many of these runs may go on side by side. With 4, up to
+  32 waiting changes (4 times `board.batch`) are merged one after another and four lengths of that row are checked
+  together; the longest that passes lands. It buys time with extra runs: in a simulation with 1 s checks, 4 took 0.6 of the time for 1.7
+  times the runs, and 2 gained less. It helps only when changes wait in a queue. A check on the hub's own machine
+  holds it to 1, GitHub Actions to 4, the cluster to the slots it has free. A result is used again only for the very
+  same commit and command.
 - **Changes to the same files wait for each other.** A task can say which files and folders it will touch
   (`ham task add --scope src/parser/`, or `scope` in what intake and triage propose). The hub does not hand it out
   while another change whose scope overlaps is taken, being checked or waiting to land, so neither is redone on
@@ -526,12 +533,42 @@ What the hub enforces for the board:
   GitHub App, above). A check runs code no person has read: on the hub that is with everything the hub's user can
   do, on GitHub it is a fresh machine with no secret. The first time, the command gives a link that adds
   `.github/workflows/ham-check.yml` to the project; add the steps your checks need to it (a language, a package
-  manager). It then tries one run and switches. The hub refuses a workflow that names a secret or asks to write, and
-  leaves the machine it runs on to you: keep GitHub's own, since on a `self-hosted` one agents' code meets
+  manager). Run it again: it makes a trial (below) and switches. The hub refuses a workflow that names a secret or
+  asks to write, and leaves the machine it runs on to you: keep GitHub's own, since on a `self-hosted` one agents' code meets
   whatever is there. A check GitHub could not run (no machine, the change not fetched) is no verdict: the change
   waits, and is never checked on the hub instead. Each run costs the repository's Actions minutes, and data in
-  `round.link` is not there. Checks that ask for a GPU or a heavy CPU still go to the compute cluster, and the
-  evaluator of score rounds (`[eval]`) still runs on the hub. `ham hub checks hub` switches back.
+  `round.link` is not there. Checks that ask for a GPU or a heavy CPU still go to the compute cluster. `ham hub
+  checks hub` switches back.
+- **Then the evaluator of score rounds runs there too.** `eval.cmd` gets the project's files and the one candidate, on
+  a commit made for it; `ham score` and `ham baseline` on the hub's machine do the same. A score GitHub could not
+  produce is no score: the candidate waits. Before any candidate, the champion is scored on GitHub once per
+  evaluator, commit and workflow; if it fails or differs by more than `eval.min_delta`, no candidate is scored and
+  the hub's log says why. Held-out and final commands, and an `eval.cmd` that names `.hamstercule/local`, are refused
+  unless the owner sets `[eval] private_on_hub = true`: then they run on the hub, where they read members' files beside
+  the App's key. Their data is never pushed. An `eval.timeout` above 19800 s cannot go to GitHub. Up to 1 MiB of the
+  evaluator's stdout and of its stderr is in the job's log, for everyone who can read the repository. This keeps
+  members' code away from the hub's key; an evaluator that runs the candidate can still be fooled by it.
+- **The trial.** `ham hub checks github` first makes four short runs at once on `ham/main`'s files, prints five answers
+  and writes them to `.hamstercule/github_trial.md`, with the address it asked. Only then does it switch, if nothing it
+  found speaks against it. Each answer is `works` or `failed`, for the last one `none` or `started`, or `not known`:
+
+  | Answer | What it means for the switch |
+  |---|---|
+  | A check runs | unless it `works` (one of the four passed), checks do not switch |
+  | A noisy score comes back whole | `failed`: no switch when the run has rounds to score; without rounds they switch, and it is said |
+  | 4 runs at once | `failed`: they switch, with the advice to keep `board.parallel` at 1 |
+  | How soon a log can be read | not `works`: they switch, and the longest wait is named beside the 30 s a score waits |
+  | Workflows started by a push to `refs/ham/check/` | `started`: no switch, since code nobody checked could meet the project's secrets. `none` is the good answer |
+
+  Any other `not known` does not stop the switch, and is named. A run with rounds then has its champion compared, as
+  above, before it switches. Checks that are on GitHub already are not switched off by a bad answer: the command says
+  so, and `ham hub checks hub` does it.
+- **What the owner does for the trial.** On the hub's machine, run `ham -C <the hub's project> hub checks github`. The
+  last answer needs a small workflow that every push starts, and the App may not add one. So the first run makes the
+  branch `ham/probe` and gives a link that adds `.github/workflows/ham-probe.yml` there: open it, press Commit, once,
+  and never merge that branch. Then run the command again. It makes a fifth run: it pushes the file to
+  `refs/ham/check/` and then to a branch, and says `none` only when the branch's run was listed and the other was not.
+  Without the file the answer is `not known`, unless one of the project's own workflows started.
 - **A run can require one check of every change.** `board.required_check` names a check from `[board.checks]`
   that every change to tracked files runs, whatever check its task names, `none` included. It runs as well as the
   task's own check, not instead of it, and a change that fails it goes back and does not land. A change with no
@@ -908,10 +945,13 @@ nobody, and the sandbox is the limit. Inside it:
   under the home directory it runs (`~/.local/bin`, nvm, uv, cargo, ...); every other home directory, the rest
   of this one, `/tmp` and `/run` are empty, and it sees no other process of the machine's;
 - it gets only the environment variables a program and its model provider need (`HAM_AGENT_ENV="NAME PREFIX_*"`
-  adds more), the network as it is, and the GPU devices only for a task tagged `compute = "gpu"`;
+  adds more), the network as it is unless the member limits it (see
+  [Closing the network](#closing-the-network)), and the GPU devices only for a task tagged `compute = "gpu"`;
 - copies a worker starts with `ham copy` run in the same sandbox.
 
-What it does not keep in: what the agent can read (the clone, its program's login) can leave over the network.
+What it does not keep in: unless the network is closed, what the agent can read (the clone, its program's login) can
+leave over the network. Closed, it can still leave by the ways listed under
+[Closing the network](#closing-the-network).
 
 The sandbox needs Linux with bubblewrap (`apt install bubblewrap`, `dnf install bubblewrap`, `pacman -S
 bubblewrap`) and user namespaces (on Ubuntu 24.04 and later, an AppArmor profile for `/usr/bin/bwrap` with
@@ -932,6 +972,43 @@ that node waits 30 minutes before it may take it again. The hub refuses such an 
   On `ham agent` or `ham up` it holds for that process; `ham join --no-sandbox` keeps it for the clone
   (`"sandbox": false` in `.ham-node/node.json`, which no agent can write), and its background agent is started
   with it. A run's own config.toml cannot turn a member's sandbox off.
+
+### Closing the network
+
+A member chooses what their own node's agents may reach. No hub, run or task can change it.
+
+- `off` (the default): the network as it is.
+- `log` (`ham egress log`, or `--egress log` on `ham agent`, `ham up` and `ham join`): the network as it is, and the
+  hosts agents ask the node's proxy for are noted in `.ham-node/host/egress.jsonl`. It protects nothing, and does not
+  see a program that ignores proxy settings.
+- `closed`: the sandbox has no network but a proxy in the node, which lets through the hub, the agent program's own
+  hosts, a base URL set in the node's environment, and the hosts the member allowed. Any other host is refused with a
+  403, before its name is looked up. A program that ignores proxy settings cannot connect.
+
+Start with `ham egress log`, restart the agent, and let it do some tasks. `ham egress` then shows the hosts by program
+and prints the `ham egress closed --allow HOST ...` line for those the list lacks. Read the list before running it:
+agents chose those hosts, and one may be there because of text an agent read. `--remove HOST` takes one off again,
+`--since DAYS` and `--json` shape the report. `--allow` here adds to the hosts kept; on `ham agent`, `ham up` and
+`ham join` it replaces them. Restart a running agent after a change. When a closed task was refused hosts, the node
+prints one line naming them. When the start-up check of an agent program fails in a closed network, the reason names
+up to five refused hosts and the command that allows one; a refused telemetry host may be harmless.
+
+`log` and `closed` are refused with `--no-sandbox` and where the node's own environment sets a proxy. `closed` is also
+refused where no network namespace can be made, for a program whose hosts are not known until some are allowed, and
+for a hub or server on this machine at a port below 1024. A listed name that leads to a private address is refused:
+allow the address with its port.
+
+What still leaks in `closed`:
+
+- the model provider's host, which injected text can use with an attacker's own key;
+- searches and page fetches that the provider does on its own machines;
+- the hub: notes, library entries, new tasks;
+- compute jobs, which have the executor's network;
+- socket files in directories the sandbox shows;
+- domain fronting: the proxy sees the name asked for, not what is inside the encrypted connection;
+- any name under an allowed wildcard, and allowed hosts that take uploads (GitHub, npm).
+
+No real agent program has finished a task with `closed` yet; Claude Code has passed the start-up check in it.
 
 ### Account connectors
 
@@ -1144,7 +1221,7 @@ These are rules of `ham`, not requests in a prompt.
   than `eval.min_delta`. With `eval.confirm` above 1, a candidate that would replace the champion is evaluated
   that many times and its score is the mean, so one lucky run of a noisy evaluator promotes nothing.
 - **A held-out evaluator agents never see.** `eval.heldout_cmd`, when set, runs on every candidate next to
-  `eval.cmd`. Its score goes to `.hamstercule/local/heldout/`, which is never published, and into no prompt,
+  `eval.cmd` (with checks on GitHub, only with `eval.private_on_hub = true`). Its score goes to `.hamstercule/local/heldout/`, which is never published, and into no prompt,
   digest, event or tool output. A candidate that beats the champion on `eval.cmd` while its held-out score does
   not beat the champion's (less `eval.heldout_margin`) is not promoted and not built on. The record says it was
   held back, an event says so, and `ham status` on the hub machine lists it with its held-out score. Keep the
@@ -1254,6 +1331,7 @@ crashes: the hub picks up from the files.
   champion/                                  a copy of each champion artifact
   final/                                     the last evaluation of each finalist, comparison, report, audit
   team.json                                  the roster
+  github_trial.md                            what the last `ham hub checks github` measured on GitHub
   board/state.json  board/T###.json          the lease table (every task up for an agent, a round's included) and
                                              where every board task stands; one descriptor per board task
   board/T###/                                a task's report, its check results, the lessons its
@@ -1459,14 +1537,15 @@ and run each setup several times: single runs differ from each other by as much 
 - A note to a working agent arrives when the tool call it is in returns. An agent inside a three-minute
   computation hears nothing for three minutes.
 - An agent runs with no permission prompts, in a sandbox by default (see [The agents' sandbox](#the-agents-sandbox)).
-  The sandbox limits what it writes and which files it sees, not where it connects: it can reach the network and
-  every service on the machine that listens there, and what it can read can leave that way. The connectors of the
+  The sandbox limits what it writes and which files it sees and, only with `--egress closed`, where it connects. With
+  `off` (the default) and `log` it can reach the network and every service on the machine that listens there, and what
+  it can read can leave that way. The connectors of the
   account its program is signed in with (Drive, Gmail, Calendar) are off for Claude Code and Codex unless the member
   turns them on, but not for every program (see [Account connectors](#account-connectors)); and since an agent can
   use its program's login, one set on it (or a program of the run's own named in `[drive]`) could start a session
   with them on. With `--no-sandbox` it can
   read and write all that its member's user can. Board checks, the evaluator and executor jobs run members' code with no
-  sandbox, unless someone sets a `[runner] wrap` (board checks can go to GitHub Actions: `ham hub checks github`). So every agent on a run is trusted: run `ham agent`, and host a
+  sandbox, unless someone sets a `[runner] wrap` (board checks and `eval.cmd` can go to GitHub Actions: `ham hub checks github`). So every agent on a run is trusted: run `ham agent`, and host a
   hub, as a user you trust with that.
 - In shared rounds the candidate artifact must be a file or directory inside the prover's slot directory, because
   the hub scores exactly what was submitted. Work whose test is the code tree itself (a test suite) belongs on

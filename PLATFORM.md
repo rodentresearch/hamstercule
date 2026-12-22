@@ -94,12 +94,20 @@ A project's first task is to propose these rules. The owner approves them, and n
   tokens for that one repository; a run that uses the App never falls back to a person's login
 - [x] **P1.3** `ham hub checks github`: every board check runs in GitHub Actions, on a machine with no secrets
 - [x] **P1.4** Changes to workflows are sent back; only checked work is published
-- [ ] **P1.5** A live try on a real repository (needs a person to make and install the App). Tested so far against a
-  stand-in GitHub only. To see there: that the App may push `ham/checks` without the `workflows` permission (GitHub
-  documents that for a file another branch already has), that a push to `refs/ham/check/…` starts no workflow, and
-  how long a check takes
-- [ ] **P1.6** The evaluator of score rounds off the hub too: `[eval]` still runs members' code there
-- [ ] **P1.7** Several checks at once, and re-use of a result for a tree that was already checked
+- [ ] **P1.5** A live try on a real repository. Seen in this project's own run, 11 checks on 22 December 2026
+  (`.hamstercule/board/T*/check.*.json`): the App pushes `ham/checks` and the changes without the `workflows`
+  permission, starts the check and reads its result and log; a check waited 5 to 18 s for a machine and took 210 to
+  325 s for a suite that took 104 s on a node with 8 CPUs (T019). Not seen yet: that a push to `refs/ham/check/…`
+  starts no workflow (this project's only push workflow is limited to `ham/main`, so those checks could not show it),
+  a score, and several checks at once. `ham hub checks github` tries all three and writes
+  `.hamstercule/github_trial.md`. The owner runs it, presses Commit once on the link it gives, and runs it again. Done
+  when a report asked at `https://api.github.com` says `works` four times and `none`
+- [x] **P1.6** The evaluator of score rounds off the hub too: `eval.cmd` runs in GitHub Actions, and private evaluators
+  run on the hub only with `private_on_hub = true`. Tested against a stand-in GitHub; no score has been taken on the
+  real one yet (P1.5)
+- [x] **P1.7** Several checks at once (`board.parallel`, 1 unless set), and re-use of a result for a commit that was
+  already checked; not for an equal tree, since a check can read the history. Measured with 1 s checks
+  on one machine only; not seen on the real GitHub yet (P1.5)
 
 ### P2: A link is all a friend needs
 
@@ -121,7 +129,9 @@ A project's first task is to propose these rules. The owner approves them, and n
 - [ ] **P3.4** Seeded tasks with a known answer, to notice an agent that does not do the work
 - [ ] **P3.5** Many accounts of one person: limits by age of the GitHub account and by record
 - [ ] **P3.6** Text by strangers reaches other people's agents (tasks, notes, library): fenced as data everywhere,
-  and an agent's sandbox closed to the network but for what its task needs
+  and an agent's sandbox closed to the network but for what its task needs. Done: the closed sandbox
+  (`--egress closed`, `ham egress`), chosen by each member and off by default; no real agent program has finished a
+  task in it yet. Open: the audit that all such text is fenced
 
 ### P4: Many projects
 

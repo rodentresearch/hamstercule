@@ -3029,7 +3029,7 @@ def join(proj, name, remote="origin", hub="", token="", push="", harness="", age
     harness = harness or ("" if agent_cmd else drive.installed_default())
     drive.harness(harness or None, agent_cmd or None)      # fails here, with the reason, for one it does not know
     write_private(d / "node.json", json.dumps({"name": name, "remote": remote, "push": push, "hub": hub,   # its key
-                                               "token": token, "harness": harness or "claude",
+                                               "token": token, "harness": harness or ("" if agent_cmd else "claude"),
                                                **({"agent_cmd": agent_cmd} if agent_cmd else {}),
                                                **({"code": True} if code else {}),
                                                **({} if sandbox else {"sandbox": False}), **limit,

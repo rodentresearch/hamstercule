@@ -142,5 +142,33 @@ class Connectors(unittest.TestCase):
             self.assertIs(json.loads(argv[argv.index("--settings") + 1])["disableClaudeAiConnectors"], True)
 
 
+class ShutOut(unittest.TestCase):
+    """What the start-up check says when the agent program ran no command: which hosts its closed network refused."""
+
+    def why(self, hosts):
+        way = unittest.mock.Mock(read=[], pins=[], words=[], closed=False)
+        way.shut_out.return_value = hosts
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(drive, "WayOut", return_value=way), \
+                unittest.mock.patch.object(drive, "sandbox", return_value=[]):
+            ok, why = drive.probe_commands(drive.harness("claude"), [sys.executable, "-c", "pass"], [], box={}, where=d,
+                                           timeout=20)
+        self.assertIs(ok, False)
+        way.close.assert_called_once_with()
+        return why
+
+    def test_it_names_the_refused_hosts_and_the_command_that_allows_one(self):
+        why = self.why(["api.example.com", "t.example:8443"])
+        self.assertIn("refused api.example.com, t.example:8443: if its model is at one of them", why)
+        self.assertIn("`ham egress closed --allow HOST`", why)
+
+    def test_it_names_five_and_counts_the_rest(self):
+        hosts = [f"h{i}.example" for i in range(7)]
+        self.assertIn(f"refused {', '.join(hosts[:5])} and 2 more: if", self.why(hosts))
+        self.assertNotIn("more", self.why(hosts[:5]))
+
+    def test_it_says_nothing_of_a_network_that_refused_none(self):
+        self.assertEqual(self.why([]), "it ran no command, and said nothing")
+
+
 if __name__ == "__main__":
     unittest.main()

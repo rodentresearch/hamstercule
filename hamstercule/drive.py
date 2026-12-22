@@ -1081,7 +1081,10 @@ def probe_commands(h: Harness, base, args, box=None, where=None, timeout=PROBE_T
     said = " ".join((e.strip() or o.strip()).split())
     said = ("…" + said[-600:]) if len(said) > 600 else said
     how = f"it did not finish in {timeout} s" if timed else "it ran no command" if rc == 0 else f"it ended with exit {rc}"
-    return False, how + (f"; it said: {said}" if said else ", and said nothing")
+    shut = way.shut_out() if way else []
+    return False, how + (f"; it said: {said}" if said else ", and said nothing") + (
+        f". Its closed network refused {', '.join(shut[:5])}{f' and {len(shut) - 5} more' if len(shut) > 5 else ''}: if "
+        "its model is at one of them, allow that one (`ham egress closed --allow HOST`)" if shut else "")
 
 
 STEER_MAX = 5           # notes given to one running agent; any more reach it the ordinary way, after a tool call
