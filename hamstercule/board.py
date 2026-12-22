@@ -30,7 +30,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import context, gate, library, messages, render, seed
+from . import context, feed, gate, library, messages, render, seed
 from .engine import HEADING, Task, next_id, sections
 from .gitio import IDENT, git, git_rc, rev, strip_workspace
 from .ws import WS, HamError, globbed, norm_pattern
@@ -1458,6 +1458,11 @@ def issue(ws, st, item_id, part, now, errors=()):
     reb = item.get("rebase") or {}
     if part == "do" and d["kind"] == "do" and reb.get("commit") and reb.get("attempt") == item["attempt"] - 1:
         rec["rebase"] = {"commit": reb["commit"], "files": list(reb.get("files") or [])}     # node.rebase applies it
+    # The feed (feed.py): on for a change or a question where [board] feed is on, with what was posted since the task
+    # was first issued. `feed_ab` hides it from half of the do tasks (feed.hidden); it never turns itself on.
+    if cfg.get("feed") or cfg.get("feed_ab"):
+        off = d["kind"] == "do" and cfg.get("feed_ab") and feed.hidden(int(re.sub(r"\D", "", item_id) or 0))
+        rec["feed"] = {"since": (old.get("feed") or {}).get("since", int(time.time())), "on": not off}  # an event's t
     if d["kind"] in loop.ROLES:
         rec.update(role=loop.ROLES[d["kind"]], cap="plan", judges=[], files=[f"{home}/{d['kind']}.json"],
                    prefixes=[], code=False, minutes=cfg["research_minutes"])
@@ -1530,6 +1535,8 @@ def issue(ws, st, item_id, part, now, errors=()):
                 if (num >> 4) & 1:
                     rec["refocus_off"] = True   # node.refocuser gives its agent no refocus note
                 arms["refocus"] = not rec.get("refocus_off")
+            if cfg.get("feed_ab"):
+                arms["feed"] = rec["feed"]["on"]
             rec["arms"] = dict(arms)    # the hub logs them with the hand-in's context_scored (T211)
     st["tasks"][tid] = rec
     if d["kind"] == "do":

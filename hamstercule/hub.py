@@ -32,7 +32,7 @@ import types
 import traceback
 import uuid
 
-from . import board, engine, library, messages, render, selfupdate
+from . import board, engine, feed, library, messages, render, selfupdate
 from .gitio import (CHAMPION, IDENT, NET, STATE, blob_sizes, git, git_rc, read_blobs, rev,  # noqa: F401
                     scrub_url, strip_workspace)  # (re-exported)
 from .ws import WS, HamError, Workspace, fingerprint
@@ -1040,7 +1040,8 @@ class Hub:
                 continue
             item = str(e.get("task", "")).split(".")[0]
             keep = (everything
-                    or k == "message" and e.get("thread") in threads and actor not in kin
+                    or k == "message" and e.get("thread") in threads and actor != member    # an owner's agents are
+                    # teammates: one must hear the other's notes, if not every step of its tasks
                     or k == "task_open" and e.get("cap") in me.get("roles", [])
                     or k in ABOUT_A_TASK and item in threads and actor not in kin
                     or k == "lease_expired" and actor in kin
@@ -1051,16 +1052,25 @@ class Hub:
         return {"events": out, "next": nxt}
 
     def notes(self, member, tid, since) -> dict:
-        """Notes on the thread of a board task, after the first `since`, leaving out the asker's own."""
+        """Notes on the thread of a board task, after the first `since`, leaving out what that task's own agent
+        wrote. Everybody else's are there: another agent of the same owner is a teammate, one at work on another
+        task of the same node too, and a note this node sent from no task is its person's."""
         item = str(tid).split(".")[0]
         st = board.load(self.ws)
         if item not in st["items"]:
             return {"notes": [], "next": 0}
-        team = self.team()
-        mine = (team["members"].get(member) or {}).get("owner") or member
-        kin = {n for n, m in team["members"].items() if (m.get("owner") or n) == mine} | {member}
         thread = messages.read(self.ws, item)
-        return {"notes": [m for m in thread[since:] if m["from"] not in kin], "next": len(thread)}
+        rec = st["tasks"].get(str(tid)) or {}
+        wait = feed.waiting(self.ws, str(tid), rec) if rec.get("node") == member and rec.get("state") == "leased" else None
+        return {"notes": [m for m in thread[since:] if m["from"] != member or m.get("task") != item],
+                "next": len(thread), **({"feed": wait} if wait else {})}
+
+    def feed(self, member, tid) -> dict:
+        """What waits in the feed of a task this member holds (feed.show). Reading it changes nothing: `on_feed` does."""
+        rec = board.load(self.ws)["tasks"].get(str(tid)) or {}
+        if rec.get("node") != member or rec.get("state") != "leased":
+            return {"text": "", "posts": [], "left": 0, "why": f"{str(tid)[:40]} is not a task this member holds"}
+        return feed.show(self.ws, str(tid), rec)
 
     # ---- envelopes ---------------------------------------------------------
     def apply_safe(self, turn, env, now) -> dict:
@@ -1525,9 +1535,11 @@ class Hub:
                                           "this run: say more in fewer, or wait"}
         self.spend("msg", owner, now)
         urgent = body.get("urgent") is True
-        msg = messages.append(self.ws, thread, node, "note", text, now, owner, urgent=urgent)
+        rec = turn.tasks.get(str(body.get("task"))) or {}       # the task it is sent from: one this member holds
+        item = rec.get("item") if rec.get("node") == node and rec.get("state") == "leased" else None
+        msg = messages.append(self.ws, thread, node, "note", text, now, owner, urgent=urgent, task=item)
         self.ws.event("message", id=msg["id"], node=node, owner=owner, thread=thread, text=text,
-                      **({"urgent": True} if urgent else {}))
+                      **({"urgent": True} if urgent else {}), **({"task": item} if item else {}))
         return {"ok": True, "id": msg["id"], "thread": thread}
 
     def on_beat(self, turn, node, body, now):
@@ -1675,6 +1687,17 @@ class Hub:
         self.ws.event("peer_ask", task=tid, need=need, decision=decision, peer=got["peer"], ids=got["ids"],
                       chars=got["chars"])
         return {"ok": True, "peer": got["peer"], "ids": got["ids"], "text": got["text"]}
+
+    def on_feed(self, turn, node, body, now):
+        """An agent has read posts in its task's feed (`posts`: their numbers, as `feed` gave them)."""
+        tid = body.get("task")
+        rec = turn.tasks.get(tid)
+        if not rec or rec["state"] != "leased" or rec["node"] != node or rec["lease"] != body.get("lease"):
+            return {"ok": False, "error": "you do not hold that task any more"}
+        ids = feed.read(self.ws, tid, rec, body.get("posts"))
+        if ids:
+            self.ws.event("feed_read", task=tid, node=node, ids=ids)
+        return {"ok": True, "read": ids}
 
     def on_approach(self, turn, node, body, now):
         """A prover says which approach it is about to take. The first prover of a round to name one has it."""
@@ -2050,6 +2073,10 @@ class Hub:
         index.parent.mkdir(parents=True, exist_ok=True)
         self.move_refs(turn, index)
         turn.save()
+        try:
+            feed.turn(self.ws, self.events, turn.tasks)
+        except Exception:                       # noqa: BLE001  the feed is a help, never a reason to stop a run
+            traceback.print_exc()
         seen = [{k: v for k, v in turn.rounds.items() if k != "tasks"}, turn.board, turn.team]
         h = hashlib.sha1(json.dumps(seen, sort_keys=True, default=str).encode())
         try:

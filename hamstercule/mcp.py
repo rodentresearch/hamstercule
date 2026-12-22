@@ -20,7 +20,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from . import board, library, messages, render
+from . import board, feed, library, messages, render
 from .gitio import IDENT, STATE, git, git_rc, rev
 from .ws import WS, HamError
 
@@ -85,8 +85,12 @@ TOOLS = [
           "title")),
     ("message_send", "Leave a note on a board task (`to`: its id), or for an owner, `maintainers` or `team`. "
                      "A note changes no task's state and is visible to the whole team. `urgent`: the agent at work "
-                     "on that task should read it now, not after its next tool call.",
-     need(S(to=STR, text=STR, urgent=BOOL, idempotency_key=KEY), "to", "text")),
+                     "on that task should read it now, not after its next tool call. `task`: the task you hold that "
+                     "you send it from.",
+     need(S(to=STR, text=STR, urgent=BOOL, task=STR, idempotency_key=KEY), "to", "text")),
+    ("feed", "What the team posted while you work on a task you hold that may concern it, best first: notes to the "
+             "team, library entries and milestones the hub picked for that task. `task_beat` says when something waits.",
+     need(S(task=STR, peek=BOOL), "task")),
     ("inbox", "What others have written, since you last looked, in the threads that concern you.", S(peek=BOOL)),
     ("library_share", "Share an idea, a paper, an open problem or a finding with every agent on the run. `summary` "
                       "is a few lines on what it is and why it matters; `text` is the body, any length. The hub "
@@ -435,7 +439,17 @@ def tool_task_release(hub, member, task):
 
 def tool_task_beat(hub, member, task, note=""):
     _, rec = _held(hub, member, task)
-    return {"still_yours_until": _send(hub, member, "beat", {"task": task, "lease": rec["lease"], "note": note})["until"]}
+    until = _send(hub, member, "beat", {"task": task, "lease": rec["lease"], "note": note})["until"]
+    wait = feed.waiting(hub.ws, task, rec)
+    return {"still_yours_until": until, **({"feed_waiting": wait["unread"]} if wait else {})}
+
+
+def tool_feed(hub, member, task, peek=False):
+    _, rec = _held(hub, member, task)
+    got = hub.feed(member, task)
+    if got["posts"] and not peek:
+        _send(hub, member, "feed", {"task": task, "lease": rec["lease"], "posts": got["posts"]})
+    return {"feed": got["text"] or got.get("why") or "nothing new in this task's feed", "left": got["left"]}
 
 
 def tool_task_ask(hub, member, task, question):
@@ -468,8 +482,9 @@ def tool_task_post(hub, member, title, body="", kind="do", check=None, after=Non
     return {"task": r["id"], "state": r["state"], "similar_tasks": r.get("similar", []), "note": note}
 
 
-def tool_message_send(hub, member, to, text, urgent=False):
-    r = _send(hub, member, "message", {"to": to, "text": text, **({"urgent": True} if urgent else {})})
+def tool_message_send(hub, member, to, text, urgent=False, task=None):
+    r = _send(hub, member, "message", {"to": to, "text": text, **({"urgent": True} if urgent else {}),
+                                       **({"task": task} if task else {})})
     return {"id": r["id"], "thread": r["thread"]}
 
 

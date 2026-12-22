@@ -98,16 +98,25 @@ def relevance(texts, query) -> list:
     q = set(seed.words(query))
     if n == 1:
         return [len(bags[0] & q) / len(bags[0]) if bags[0] else 0.0]
-    df = {}
+    idf = rarity(bags)
+    return [share_of(b, q, idf) for b in bags]
+
+
+def rarity(bags, least=0) -> dict:
+    """`relevance`'s idf of each word over some texts' sets of words: 1 for a word in one of them, IDF_MIN in all.
+    Fewer than `least` texts count as that many: of a handful, most sharing a word does not make it a common one."""
+    n, df = max(len(bags), least), {}
     for b in bags:
         for w in b:
             df[w] = df.get(w, 0) + 1
-    idf = {w: max(IDF_MIN, math.log(n / k) / math.log(n)) for w, k in df.items()}
-    out = []
-    for b in bags:
-        tot = sum(idf[w] for w in b)
-        out.append(round(sum(idf[w] for w in b & q) / tot, 4) if tot > 0 else 0.0)
-    return out
+    return {w: max(IDF_MIN, math.log(n / k) / math.log(n)) if n > 1 else 1.0 for w, k in df.items()}
+
+
+def share_of(bag, query, idf) -> float:
+    """The idf-weighted share of a text's words that the query holds (`relevance`), both as sets of words. A word
+    `idf` does not know is as rare as can be."""
+    tot = sum(idf.get(w, 1.0) for w in bag)
+    return round(sum(idf.get(w, 1.0) for w in bag & query) / tot, 4) if tot > 0 else 0.0
 
 
 def named(names, files) -> set:
@@ -421,31 +430,37 @@ def rerank(found, files, n) -> list:
 # --------------------------------------------------------------------------- the A/B, for `ham metrics`
 
 
-def ab(ws) -> dict:
+def ab(ws, factor="context") -> dict:
     """The selector's arms: `do` items by the `context` arm of their first task_open, and per agent program and arm
     the first settled attempt of each (as metrics.units counts units): time to first edit, total time, tool calls,
-    and how many were sent back."""
+    and how many were sent back. For another `factor` (the feed's), also how many ended as no change, their work
+    done already by another task, and the seconds from lease to landing."""
     from . import metrics
     ev = [e for e in ws.read_jsonl(ws.p("events.jsonl")) if isinstance(e, dict) and isinstance(e.get("event"), str)]
     arm = {}
     for e in ev:
         a = e.get("arms") if e["event"] == "task_open" else None
-        if isinstance(a, dict) and isinstance(a.get("context"), bool):
-            arm.setdefault(str(e.get("task")).split(".")[0], "on" if a["context"] else "off")
+        if isinstance(a, dict) and isinstance(a.get(factor), bool):
+            arm.setdefault(str(e.get("task")).split(".")[0], "on" if a[factor] else "off")
+    more = factor != "context"
+    settled = ("landed", "sent_back", "no_change") if more else ("landed", "sent_back")
     out = {"opened": {k: sum(v == k for v in arm.values()) for k in ("on", "off")}, "by_program": {}}
     if not arm:
         return out
     runs, seen, groups = metrics.agents(ws, ev)["runs"], set(), {}
     for r in runs:
         if (r.get("kind") != "do" or r.get("item") not in arm or not r.get("started") or r.get("attempt", 1) > 1
-                or r.get("outcome") not in ("landed", "sent_back") or (r.get("program"), r["item"]) in seen):
+                or r.get("outcome") not in settled or (r.get("program"), r["item"]) in seen):
             continue
         seen.add((r.get("program"), r["item"]))
         groups.setdefault(str(r.get("program")), {}).setdefault(arm[r["item"]], []).append(r)
     for prog, by_arm in sorted(groups.items()):
         out["by_program"][prog] = {
             a: {"n": len(rs), "sent_back": sum(r["outcome"] == "sent_back" for r in rs),
-                **{k: _median([r.get(k) for r in rs]) for k in ("first_edit_ms", "elapsed_ms", "calls")}}
+                **{k: _median([r.get(k) for r in rs]) for k in ("first_edit_ms", "elapsed_ms", "calls")},
+                **({"no_change": sum(r["outcome"] == "no_change" for r in rs),
+                    "land_s": _median([ev[r["settled_at"]].get("t", 0) - r["leased_t"] for r in rs
+                                       if r["outcome"] == "landed" and r.get("leased_t")])} if more else {})}
             for a, rs in sorted(by_arm.items())}
     return out
 
@@ -455,17 +470,20 @@ def _median(xs):
     return statistics.median(xs) if xs else None
 
 
-def ab_text(m) -> str:
+def ab_text(m, factor="context") -> str:
     o = m.get("opened") or {}
     if not (o.get("on") or o.get("off")):
         return ""
-    lines = [f"context selector A/B (task_open arms.context): opened on {o.get('on', 0)}, off {o.get('off', 0)}; "
+    name = "context selector" if factor == "context" else factor
+    lines = [f"{name} A/B (task_open arms.{factor}): opened on {o.get('on', 0)}, off {o.get('off', 0)}; "
              "first settled attempt per item:"]
     for prog, arms in (m.get("by_program") or {}).items():
         for a, x in arms.items():
             sec = lambda v: "-" if v is None else f"{v / 1000:.0f}s"
             lines.append(f"  {prog} {a}: n={x['n']}, sent back {x['sent_back']}, first edit {sec(x['first_edit_ms'])}, "
-                         f"total {sec(x['elapsed_ms'])}, calls {x['calls'] if x['calls'] is not None else '-'}")
+                         f"total {sec(x['elapsed_ms'])}, calls {x['calls'] if x['calls'] is not None else '-'}"
+                         + (f", no change {x['no_change']}, landed after "
+                            + ("-" if x["land_s"] is None else f"{x['land_s']:.0f}s") if "land_s" in x else ""))
     return "\n".join(lines)
 
 

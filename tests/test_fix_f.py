@@ -184,8 +184,12 @@ class Hook(Tmp):
             def cursor(self, name, default=None):
                 return default
 
-            def notes(self, tid):
-                return [{"id": "M1", "kind": "note", "from": "bob", "text": "mind the floats", "t": 0, "thread": tid}]
+            NUDGE_GAP = nodemod.Node.NUDGE_GAP
+            nudge = nodemod.Node.nudge
+
+            def heard(self, tid):
+                return {"notes": [{"id": "M1", "kind": "note", "from": "bob", "text": "mind the floats", "t": 0,
+                                   "thread": tid}]}
         patch = unittest.mock.patch.object(nodemod, "Node", FakeNode)
         patch.start()
         self.addCleanup(patch.stop)

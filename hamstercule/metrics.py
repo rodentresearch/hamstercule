@@ -21,7 +21,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import board, gitio, stream
+from . import board, feed, gitio, stream
 from .engine import family, superseded
 from .hub import MEASURE_KINDS, measure
 
@@ -238,10 +238,11 @@ def agents(ws, ev) -> dict:
 
 # The A/B arms of a `do` task (board.issue's task_open `arms`): the seed and the code map are the pre-registered
 # 2x2 (CELLS, the count rule, SRM); the context skill (T182), the context selector (T184) and the refocus notes
-# (T212, drive.Refocus) are each reported as their own on/off comparison beside them, never crossed into more cells.
+# (T212, drive.Refocus) and the feed (feed.py; split by feed.hidden, not by one bit) are each reported as their own
+# on/off comparison beside them, never crossed into more cells.
 # A task_open without an arm's key was not in that arm's experiment: its runs count for the arms they do have.
 CORE_ARMS = ("seed", "map")
-ARMS = CORE_ARMS + ("skill", "context", "refocus")
+ARMS = CORE_ARMS + ("skill", "context", "refocus", "feed")
 ARM_BITS = {"seed": 0, "map": 1, "skill": 2, "context": 3, "refocus": 4}   # board.issue: the bit that turns it off
 CELLS = tuple(f"seed_{s}/map_{m}" for s in ("on", "off") for m in ("on", "off"))
 MIN_SIDE = 5            # units on each side of a factor before its main effect is given
@@ -942,13 +943,14 @@ def historical(live, base) -> dict:
 
 def aa(base) -> dict:
     """The A/A check: baseline units with a first edit, given the arms board.issue would give their task number
-    (bit 0 set: seed off; bit 1 map; bit 2 skill; bit 3 context; bit 4 refocus: ARM_BITS), and each factor's effect
-    on log first edit within difficulty strata. No treatment ran, so an interval that excludes 1 says the bits track task size."""
+    (bit 0 set: seed off; bit 1 map; bit 2 skill; bit 3 context; bit 4 refocus: ARM_BITS; the feed's
+    by feed.hidden), and each factor's effect on log first edit within difficulty strata. No treatment ran, so an interval that excludes 1 says the bits track task size."""
     us = [r for r in base if value(r, "first_edit_ms") is not None]
     num = lambda r: int(re.sub(r"\D", "", r["item"]) or 0)
     out = {"label": AA, "n": len(us)}
-    for f, bit in ARM_BITS.items():
-        e = effect([value(r, "first_edit_ms") for r in us], [not ((num(r) >> bit) & 1) for r in us],
+    for f in ARMS:
+        off = feed.hidden if f == "feed" else lambda n, bit=ARM_BITS[f]: (n >> bit) & 1
+        e = effect([value(r, "first_edit_ms") for r in us], [not off(num(r)) for r in us],
                    [r["difficulty"] for r in us])
         e["excludes_1"] = bool(e["ci"]) and (e["ci"][0] > 1 or e["ci"][1] < 1)
         out[f] = e
@@ -1055,7 +1057,7 @@ CF_NUMS = ("precision", "unused_chars_per_task", "off_task_median", "longest_off
 
 def context_focus(ev, ended=False) -> dict:
     """The "Context and focus" block (T211): every do task's hand-in as its node scored it (`context_scored`,
-    the latest per task and attempt), per ISO week and per A/B arm (context, skill, seed, map, refocus: the event's
+    the latest per task and attempt), per ISO week and per A/B arm (context, skill, seed, map, refocus, feed: the event's
     arms, else its task's latest task_open arms before it). While the A/B window is open (not `ended`) every per-arm
     cell's numbers are masked as AMEND-2 masks the A/B blocks; n stays."""
     opened, rows = {}, {}
@@ -1077,7 +1079,7 @@ def context_focus(ev, ended=False) -> dict:
     for r in rows:
         weeks.setdefault(r["week"], []).append(r)
     by_arm = {}
-    for a in ("context", "skill", "seed", "map", "refocus"):
+    for a in ("context", "skill", "seed", "map", "refocus", "feed"):
         cells = {}
         for r in rows:
             v = r["arms"].get(a)
