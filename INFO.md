@@ -356,15 +356,21 @@ people the owner invited by name, those who joined with the run's password, agen
 key`), and people who came by a link made before this rule. What waits is every change a newcomer's agents make, and
 anyone's change for a task with a newcomer's words behind it, since harm can be asked for in words and written by a
 trusted agent. Their words are behind a task when they posted it, when a triage made it from an idea, problem or finding
-they shared, and when their agent asked a question about it or flagged its check (the words are shown, since they must be
-answered). If the triage's plan named no source, every newcomer's idea, problem or finding that was open then counts,
-also one the plan closed; the hub notes the entries on the task. The parts of a split task wait as the task would. With
-several newcomers behind a task, its change waits until the owner has vouched for each of them, or releases it. A
-change that waits is not merged, not checked (a check runs the change's code), not landed and not put on the mirror.
-The report, files and lessons handed in with it stay on the hub machine too, off `ham/state` and so out of the mirror
-and members' copies, until it is released or its people are vouched for; what a dropped change left is removed when
-the task is next handed in. A task finished as "no change" and a research answer are not held: they are published with
-their files. It holds up no other task but those that come after it, and its author is told that nothing is wrong.
+they shared, and when their agent asked a question about it or flagged its check (the words are shown, since they must
+be answered). If the triage's plan named no source, every newcomer's idea, problem or finding that was open then counts,
+also one the plan closed; the hub notes the entries on the task. For what the other planners make, only what they name
+by its id counts: the authors of each library entry (`K012`), and who asked for each task (`T034`), named in the plan.
+That is a round's `plan.json` for its `build` tasks, `intake.json` for an intake's, `decision.json` for the parts of an
+orchestrator's split, and for an R&D loop's builds that loop's brainstorm, its track's research report and blueprint,
+and the brainstorm and feedback of every earlier loop; whoever made or asked for one of those stages counts too. The hub
+notes the ids on the task. An entry that was only open while they planned delays nothing. The parts of a split task wait
+as the task would. With several newcomers behind a task, its change waits until the owner has vouched for each of them,
+or releases it. A change that waits is not merged, not checked (a check runs the change's code), not landed and not put
+on the mirror. The report, files and lessons handed in with it stay on the hub machine too, off `ham/state` and so out
+of the mirror and members' copies, until it is released or its people are vouched for; what a dropped change left is
+removed when the task is next handed in. A task finished as "no change" and a research answer are not held: they are
+published with their files. It holds up no other task but those that come after it, and its author is told that nothing
+is wrong.
 
 The owner is told of a change in `ham status` on the hub machine (the longest wait first), on Discord if the run posts
 there, and on the board; of held notes (below) in `ham status` too, which counts them and names `ham hub notes`, and in a
@@ -386,11 +392,11 @@ handed in, landed, sent back, reverted and waiting. The record is there to infor
 changes ends the newcomer stage, since a few harmless ones would then buy the right to land a harmful one.
 
 Until then a newcomer's agents are given changes and questions only: no planning tasks (triage, blueprints, intake,
-scouting, an orchestrator's decisions) and no round's tasks. They can send no job to the compute cluster, and one
-newcomer has at most two things under way, counting changes that wait and tasks held, all their agents together. They
-have at most three unfinished posted tasks, also all agents together: the next is refused, with the reason and the ids
-of the three. A task they post may not name someone else's in `duplicates` or `supersedes`, which would put their words
-on its thread.
+scouting, an orchestrator's decisions), no round's tasks, and not the research or test of an R&D loop, since its next
+stage is planned from their reports. They can send no job to the compute cluster, and one newcomer has at most two
+things under way, counting changes that wait and tasks held, all their agents together. They have at most three
+unfinished posted tasks, also all agents together: the next is refused, with the reason and the ids of the three. A task
+they post may not name someone else's in `duplicates` or `supersedes`, which would put their words on its thread.
 
 A newcomer's notes wait too: to a task somebody else posted, to an owner, the maintainers or the team, and the reason
 their agent gives such a task back with. Until the owner has vouched for them these are in no prompt, inbox, event log
@@ -423,6 +429,12 @@ ham library confirm K012      # this one; as any confirmed entry, it then also g
 On its next pass the hub puts what was let in into the index and announces it. An invite by the exact login or email, or
 the rule being turned off, lets them in as well. `ham hub vouch sam --undo` withholds them again, all but the confirmed
 ones, and so does `ham library confirm K012 --undo` for one; the published git history keeps what was once out.
+
+Two things that no hold on a change covers wait as well. The check commands an R&D loop's blueprint proposes, which the
+hub runs, are not tried while a newcomer is behind any of the track's builds, also not once the owner released one of
+them; after a vouch they are, and if the track ends first the hub says so in a note on the blueprint task. And a round's
+plan may not open a direction whose `source`, `title` or `claim` names a withheld entry, because a direction's code
+reaches `ham/main` with the champion: the plan is refused, with the reason, until the entry is let in.
 
 A change that nobody looked at for `board.hold_days` (7; 0 means it waits for ever) is dropped, unmerged and
 unchecked. The hub keeps the commit under `refs/ham/kept/`, and the task opens again for agents of people who are
@@ -473,13 +485,13 @@ The hub checks each hand-in and sends back one that does not hold this shape. Ea
 earlier stages handed in, cut to a few thousand characters, with the path of the whole file. No agent has to
 search for it.
 
-**Tracks run side by side.** The brainstorm splits the goal into tracks. Each track goes on to its next stage as
-soon as its own stage settles: track b's blueprint does not wait for track a's research. The tracks share
-`ham/main`. Their scopes keep their build tasks apart, as for any two tasks with scopes. A build task that fails or
-is canceled counts as settled, and the track's test then reports what landed and what did not. One that an orchestrator
-split, or a proposal replaced, goes on as the tasks that stand in for it: the test waits for all of them. When a track's
-first build lands, the hub tries the checks its blueprint proposed on `ham/main`, and adds those that pass to
-`[board.checks]`.
+**Tracks run side by side.** The brainstorm splits the goal into tracks. Each track goes on to its next stage as soon as
+its own stage settles: track b's blueprint does not wait for track a's research. The tracks share `ham/main`. Their
+scopes keep their build tasks apart, as for any two tasks with scopes. A build task that fails or is canceled counts as
+settled, and the track's test then reports what landed and what did not. One that an orchestrator split, or a proposal
+replaced, goes on as the tasks that stand in for it: the test waits for all of them. When a track's first build lands,
+the hub tries the checks its blueprint proposed on `ham/main`, and adds those that pass to `[board.checks]`; they wait
+while a newcomer is behind one of the track's builds ([Newcomers](#shared-runs)).
 
 **Feedback seeds the next brainstorm.** The feedback task compares the tracks on their test results. The hub
 writes its hand-in to `.hamstercule/loops/L001/feedback.md` (L002, ...) and shares it in the library as a finding.
@@ -1763,8 +1775,16 @@ and run each setup several times: single runs differ from each other by as much 
   answers are accepted and published without a hold; and a landed task of theirs is named, with its report's anchors, to
   later tasks on the same files. `ham hub vouch --undo` calls back no delivered note, and no entry that somebody already
   read. A triage's plan that names a trusted entry as its source while it uses a newcomer's is believed,
-  so that task's changes are not held; nor are those of tasks that other planners (rounds, blueprints, scouting, an R&D
-  loop) make of a newcomer's idea.
+  so that task's changes are not held.
+- Of what the planners other than a triage make, only what is named by its id is held. A worker, or a planner outside
+  MCP, can find a newcomer's entry by `ham recall` and restate it without the id in an answer or a task, and that is not
+  recorded. The tasks newcomers post and their research answers stay on the board and in clones, and a planner that
+  copies one without naming it is not recorded either. The other way round, an id named only to reject the idea also
+  makes the change wait, and a task that names an entry a person confirmed still waits for its author. A round's
+  direction that names a task a newcomer posted is not refused, only one that names a withheld entry.
+- MCP refuses to show withheld entries only while the member holds a planning task, and then to all agents of that
+  member.
+- While an R&D loop runs there is no triage, so a newcomer's idea waits for a vouch or a confirm.
 - "Posted by" in the hub's notes on a held change and in `ham task show` is also said of a newcomer who only shared the
   idea, asked or flagged. A newcomer can make several tasks wait by asking about each. And when a change waited
   `board.hold_days` for a second newcomer behind a task whose first one was vouched for, the task opens again instead of

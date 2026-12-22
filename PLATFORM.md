@@ -144,9 +144,12 @@ A project's first task is to propose these rules. The owner approves them, and n
   and an agent's sandbox closed to the network but for what its task needs. Done: the closed sandbox
   (`--egress closed`, `ham egress`), chosen by each member and off by default; no real agent program has finished a
   task in it yet. Step 4 of the checklist "The owner's live steps" in INFO.md settles that half.
-  Open: the audit that all such text is fenced. Also seen, with scripted agents only: a newcomer's notes reach no agent
-  before the owner vouches for them (`ham hub notes` shows them to the owner); their library entries can still be found by
-  an agent that searches
+  The audit that such text is fenced was done for the outputs listed in `.hamstercule/board/T078/report.md` (what the
+  commands, prompts and MCP print); the status page and Discord posts were not followed. Also seen, with scripted agents
+  only: a newcomer's notes reach no agent before the owner vouches for them (`ham hub notes` shows them to the owner),
+  but for those on a task they posted, which do reach its agent, and changes for that task wait; their library entries
+  are withheld from planners, and a change for a task whose plan names one waits, but an agent that searches still finds
+  them
 
 ### P4: Many projects
 

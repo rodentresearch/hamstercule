@@ -889,11 +889,14 @@ class Hub:
     def barred(self, st, team, node, rec, people=None) -> bool:
         """Is this task not for this node because its person is a newcomer (standing.py)? They are given changes and
         questions only: the answers to the rest (triage, blueprint, steer, scout, intake, a round's drafts) are
-        obeyed, scored or run as commands on the hub. Nor are they given a task whose last change by a newcomer waited
-        in vain, or any while they have `standing.MOST_WAITING` changes and tasks under way."""
+        obeyed, scored or run as commands on the hub, and an R&D loop's research and test, though questions, are what
+        its next stage is planned from (standing.plans). Nor are they given a task whose last change by a newcomer
+        waited in vain, or any while they have `standing.MOST_WAITING` changes and tasks under way."""
         if standing.stage(self, node, team, people) == "trusted":
             return False
         if not (rec.get("role") == "worker" and rec.get("item")):
+            return True
+        if standing.plans(rec, board.descriptor(self.ws, rec["item"])):
             return True
         st = st if "items" in st else board.load(self.ws)       # a round's state has no items
         return bool((st["items"].get(rec["item"]) or {}).get("not_newcomers")) \

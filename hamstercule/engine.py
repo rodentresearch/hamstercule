@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import gate, messages, render
+from .standing import ids_in, named_withheld     # `standing` is a run's standing instructions here
 from .ws import WS, HamError, Workspace
 
 ROUND_PHASES = ["survey", "plan", "literature", "prove", "verify"]
@@ -165,7 +166,7 @@ def check_plan(ws, st, t):
         return errs
     if not isinstance(plan, dict):
         return ["plan.json must be a JSON object"]
-    dirs, have = ws.directions(), known_ids(ws)
+    dirs, have, waits = ws.directions(), known_ids(ws), named_withheld(ws)
     _req(plan, "rationale", str, errs)
     new_ids = set()
     for i, d in enumerate(_list(plan, "directions", errs)):
@@ -176,7 +177,11 @@ def check_plan(ws, st, t):
         did = _req(d, "id", str, errs, w)
         _req(d, "title", str, errs, w)
         _req(d, "claim", str, errs, w)
-        for x in missing(ws, _req(d, "source", str, errs, w), have):
+        for k in ("source", "title", "claim"):      # a direction's code lands with the champion, which nothing holds
+            for x in sorted(ids_in(d.get(k)) & waits):
+                errs.append(f"{w}{k}: {x} is a newcomer's and waits for the run's owner to vouch for them; until then "
+                            "make no direction of it")
+        for x in missing(ws, _req(d, "source", str, errs, w), have | waits):
             errs.append(f"{w}source: {x} is not in this run; name a review, attempt, ledger or library entry it has")
         if did:
             if did in dirs or did in new_ids:

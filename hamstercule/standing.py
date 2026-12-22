@@ -2,12 +2,12 @@
 
 A person who came by a link (`ham hub link`) is a newcomer until the owner vouches for them. A change a newcomer made,
 or that anyone made for a task a newcomer's words are behind (they posted it, shared the idea it was made from, asked
-about it or flagged its check), is not merged, checked or landed until the owner lets that one
-hand-in through (`ham task release`) or vouches for the person (`ham hub vouch`). A newcomer's notes wait too
-(`hold`), and are delivered once their person is trusted (`let_in`). Their library entries are withheld from every
-planner but a triage, from the event stream and from ham/state (`withheld`, `announce`), until then or until a person
-confirms the entry. All of it is done on the hub machine only: no message a member can send reaches `release` or
-`vouch`. No number of landed changes ends the stage, since a few harmless ones would then buy the right to land a
+about it, flagged its check, or are named in the plan it comes from), is not merged, checked or landed until the owner
+lets that one hand-in through (`ham task release`) or vouches for the person (`ham hub vouch`). A newcomer's notes
+wait too (`hold`), and are delivered once their person is trusted (`let_in`). Their library entries are withheld from
+every planner but a triage, from the event stream and from ham/state (`withheld`, `announce`), until then or until a
+person confirms the entry. All of it is done on the hub machine only: no message a member can send reaches `release`
+or `vouch`. No number of landed changes ends the stage, since a few harmless ones would then buy the right to land a
 harmful one.
 
 Worked out from the hub's files (team.json, people.json, the board) each time it is asked, never cached."""
@@ -118,6 +118,15 @@ def plans(rec, d) -> bool:
         rec.get("role") == "worker" and ((d or {}).get("loop") or {}).get("stage") in ("research", "test"))
 
 
+# An entry's or a task's id in a text. Not `\b`: that misses the id in `_K012_`.
+_NAMED = re.compile(r"(?<![A-Za-z0-9])[KT][0-9]{3,}(?![0-9])")
+
+
+def ids_in(text) -> set:
+    """The ids of library entries and board tasks that a text names."""
+    return set(_NAMED.findall(str(text or "")))
+
+
 def kept_from(hub, member) -> set:
     """The ids of the entries this member is not shown now: all that are withheld while it holds a planning task."""
     from . import board
@@ -214,8 +223,8 @@ def record(hub, item, d, nodes) -> bool:
 
 
 def trace(hub, st) -> bool:
-    """Write down whose words are behind the tasks that triages made, and behind the parts of split tasks. Did that
-    change the board? The caller holds the lock and saves `st`.
+    """Write down whose words are behind the tasks that planners made (`planned`: all but triages), and behind the parts
+    of split tasks. Did that change the board? The caller holds the lock and saves `st`.
 
     A task made from a library entry is asked for by the entry's `authors`. When the plan named no source, by every
     newcomer whose idea, problem or finding was open when the triage ran, since any of them may be what it used."""
@@ -252,12 +261,102 @@ def trace(hub, st) -> bool:
                                 f"library entries behind it: {ids}" + (" (it was made from them)." if named else
                                 " (open when a triage made it without naming a source)."), hub.clock())
         triages[i]["traced"] = moved = True
+    moved |= planned(hub, st)
     for i, x in sorted(st["items"].items()):        # board.split gives the parts the poster only
         for part in x.get("split") or []:
             if part in st["items"]:
                 moved |= record(hub, st["items"][part], board.descriptor(ws, part) or {},
                                 askers(x, board.descriptor(ws, i) or {}))
     return moved
+
+
+def _words(ws, path) -> str:
+    """What an agent wrote in a plan's file. Of JSON the strings, unescaped: an id after a line break is `\\nK012` in the
+    file, which reads as another word."""
+    if path.suffix != ".json":
+        return path.read_text(errors="replace") if path.exists() else ""
+    out, todo = [], [ws.read_json(path)]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, dict):
+            todo += [*x, *x.values()]
+        elif isinstance(x, list):
+            todo += x
+        elif isinstance(x, str):
+            out.append(x)
+    return "\n".join(out)
+
+
+# The file in which each stage of an R&D loop hands in what the later ones are planned from.
+_STAGE_FILES = {"brainstorm": "brainstorm.json", "research": "report.md", "blueprint": "blueprint.json",
+                "feedback": "feedback.json"}
+
+
+def planned(hub, st) -> bool:
+    """Write down, once a task, whose words are behind the tasks that the planners other than a triage made: a round, an
+    intake, an orchestrator's split and an R&D loop. They are the authors of each library entry the plan names, who asked
+    for each task it names and, for a loop's build, who made or asked for a stage it was planned from. Only a name
+    counts, not an entry that was merely open: one newcomer's idea would then make every plan wait. Did that change the
+    board? For `trace`, which has seen to the lock and that somebody came by a link."""
+    from . import board, library, messages
+    ws, desc, stages, plans_of = hub.ws, {i: board.descriptor(hub.ws, i) or {} for i in st["items"]}, {}, {}
+    for i, x in st["items"].items():
+        d = desc[i]
+        if d.get("loop"):
+            stages.setdefault(tuple(d["loop"].get(k) for k in ("n", "track", "stage")), []).append(i)
+        if d.get("kind") == "intake":
+            made, f = x.get("made"), ws.p("board", i, "intake.json")
+        elif d.get("kind") == "steer" and x["state"] == "completed":
+            made, f = (st["items"].get(d.get("target")) or {}).get("split"), ws.p("board", i, "decision.json")
+            if made and (ws.read_json(f) or {}).get("action") != "split":       # an earlier answer about that task
+                continue
+        else:
+            continue
+        for t in made or []:
+            plans_of.setdefault(t, []).append(f)
+    todo = []
+    for i, x in st["items"].items():
+        if x.get("planned"):
+            continue
+        files, lo, before = list(plans_of.get(i, [])), desc[i].get("loop") or {}, []
+        if x.get("round"):
+            files.append(ws.p("rounds", x["round"], "plan.json"))
+        if lo.get("stage") == "build":
+            n, track = lo["n"], lo.get("track")
+            before = [j for key in (*((m, None, s) for m in range(1, n) for s in ("brainstorm", "feedback")),
+                                    (n, None, "brainstorm"), (n, track, "research"), (n, track, "blueprint"))
+                      for j in stages.get(key, [])]
+            files += [ws.p("board", j, _STAGE_FILES[desc[j]["loop"]["stage"]]) for j in before]
+        if files:
+            todo.append((i, files, before))
+    if not todo:
+        return False
+    lib, bad = {e["id"]: e for e in library.entries(ws)}, strangers(ws)
+    for i, files, before in sorted(todo, key=lambda x: (len(x[0]), x[0])):      # a task before those that name it
+        behind = {}
+        for k in sorted(ids_in("\n".join(_words(ws, f) for f in files)) - {i}):
+            if k in lib:
+                behind[k] = authors(lib[k])
+            elif k in st["items"]:
+                behind[k] = askers(st["items"][k], desc[k])
+        for j in before:
+            behind[j] = [st["items"][j].get("by"), *askers(st["items"][j], desc[j])]
+        record(hub, st["items"][i], desc[i], [n for who in behind.values() for n in who])
+        ids = ", ".join(k for k, who in behind.items() if not bad.isdisjoint(who))
+        if ids:
+            messages.append(ws, i, "hub", "note", "A change for this task waits for the run's owner. Newcomers' library "
+                            f"entries and tasks behind the plan it was made from: {ids}.", hub.clock())
+        st["items"][i]["planned"] = True
+    return True
+
+
+def behind_any(ws, st, ids) -> bool:
+    """Is a newcomer behind one of these tasks of a plan? Yes too while that is not worked out (`planned`), as in the
+    first pass after the rule was turned on. A released change does not count: its task's plan was not released."""
+    from . import board
+    bad = strangers(ws)
+    return bool(bad) and any(not st["items"][i].get("planned")
+                             or not bad.isdisjoint(askers(st["items"][i], board.descriptor(ws, i) or {})) for i in ids)
 
 
 def verdict(hub, item, d, team=None, people=None) -> str:
