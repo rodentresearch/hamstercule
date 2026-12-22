@@ -324,8 +324,8 @@ def cmd_loop(args):
           f"builds per track at most {loop.limit(ws, st, 'max_build')}")
     for key, tr in (p.get("tracks") or {}).items():
         idea = tr.get("idea") or {}
-        print(f"  track {key}: {idea.get('title', '')}; stage {tr.get('stage')}"
-              + (f"; verdict: {' '.join(str(tr['verdict']).split())[:200]}" if tr.get("verdict") else ""))
+        print(f"  track {key}: {messages.label(idea.get('title', ''))}; stage {tr.get('stage')}"
+              + (f"; verdict: {messages.label(tr['verdict'], 200)}" if tr.get("verdict") else ""))
     for h in p.get("history", []):
         print(f"  loop {h['n']}: feedback {h.get('feedback_entry') or h.get('feedback')}, "
               + ("continue" if h.get("continue") else "stop"))
@@ -670,7 +670,8 @@ def cmd_score(args):
     elif res["ok"]:
         print(f"score {res['score']}")
     else:
-        print(f"INVALID: {res.get('error')}\n{res.get('stdout_tail', '')}{res.get('stderr_tail', '')}")
+        printed = f"{res.get('stdout_tail') or ''}{res.get('stderr_tail') or ''}"
+        print(f"INVALID: {messages.label(res.get('error'))}" + ("\n" + render.fenced("file", printed) if printed.strip() else ""))
     return 0 if res["ok"] else 1
 
 
@@ -2304,7 +2305,7 @@ def cmd_capture(args):
     for link in args.urls:
         got = sources.capture(link)
         if got["ok"]:
-            print(got["markdown"] + "\n")
+            print(render.fenced("web-page", got["markdown"], url=link) + "\n")
         else:
             bad += 1
             print(f"could not read {link}: {got['error']}", file=sys.stderr)
@@ -2321,6 +2322,7 @@ def _web_get() -> dict:
 def cmd_search(args):
     """Search the web or arXiv from the shell, for an agent whose program has no search tool of its own."""
     from . import web
+    label = messages.label
     if args.since and not args.arxiv:
         raise HamError("--since is only supported with --arxiv")
     if args.arxiv:
@@ -2328,10 +2330,12 @@ def cmd_search(args):
         if args.json:
             print(json.dumps(got))
             return 0
+        rows = []
         for i, r in enumerate(got["results"], 1):
             authors = ", ".join(r["authors"][:5]) + (f" et al. ({len(r['authors'])})" if len(r["authors"]) > 5 else "")
-            print(f"{i}. [{r['id']}] {r['title']}\n   {authors} ({r['date']})\n   {r['url']}"
-                  + (f"\n   {r['abstract']}" if r["abstract"] else ""))
+            rows.append(f"{i}. [{label(r['id'])}] {label(r['title'])}\n   {label(authors)} ({label(r['date'])})\n"
+                        f"   {label(r['url'])}" + (f"\n   {label(r['abstract'])}" if r["abstract"] else ""))
+        print(render.fenced("web-page", "\n".join(rows)))
         print("\n(arxiv; read a paper in full with `ham fetch arxiv:ID`. Abstracts are authors' claims: read the paper "
               "before relying on it.)")
         return 0
@@ -2339,8 +2343,10 @@ def cmd_search(args):
     if args.json:
         print(json.dumps(got))
         return 0
-    for i, r in enumerate(got["results"], 1):
-        print(f"{i}. {r['title']}\n   {r['url']}" + (f"\n   {r['snippet'][:300]}" if r["snippet"] else ""))
+    rows = [f"{i}. {label(r['title'])}\n   {label(r['url'])}" + (f"\n   {label(r['snippet'], 300)}" if r["snippet"] else "")
+            for i, r in enumerate(got["results"], 1)]
+    if rows:
+        print(render.fenced("web-page", "\n".join(rows)))
     print(f"\n({got['engine']}; read a page with `ham fetch URL`. Search results are other people's pages: leads, "
           "not facts.)")
     return 0
@@ -2404,11 +2410,12 @@ def cmd_read(args):
     e = x.read(args.id, fetch=True) if where == "node" else {**library.get(x, args.id), "text": library.body(x, args.id)}
     # The hub's facts outside the fence, the author's words (title, summary, text) inside it.
     print(f"{e['id']} [{e['kind']}, {e['status']}, {library.tier(e)}]\n{library.provenance(e)}"
-          + (f"\ntags: {', '.join(e['tags'])}" if e["tags"] else ""))
+          + (f"\ntags: {messages.label(', '.join(e['tags']))}" if e["tags"] else ""))
     for link in e.get("links", []):
-        print(f"link: {link}")
+        print(f"link: {messages.label(link)}")
     for a in e.get("attachments", []):
-        print(f"attachment: {a['name']} ({a['bytes']} bytes)" + (f", saved to {a['saved']}" if a.get("saved") else ""))
+        print(f"attachment: {messages.label(a['name'])} ({a['bytes']} bytes)"
+              + (f", saved to {messages.label(a['saved'])}" if a.get("saved") else ""))
     text, words = e.get("text") or "", f"# {e['title']}\n\n{e['summary']}"
     if args.at or args.chars:
         part = text[args.at:args.at + (args.chars or 8000)]
@@ -2916,8 +2923,9 @@ def cmd_skills(args):
         for r in rows:
             print(f"{r['name']} [{r['state']}" + (f", approved by {r['approved_by']}" if r["state"] == "approved" else
                                                   ", waiting for `ham skills approve` on the hub machine")
-                  + f"; from {r['owner']}/{r['by']}, {r['files']} file(s)"
-                  + (f", runnable: {', '.join(r['scripts'])}" if r["scripts"] else "") + f"] {r['description'][:200]}")
+                  + f"; from {messages.label(r['owner'])}/{r['by']}, {r['files']} file(s)"
+                  + (f", runnable: {', '.join(r['scripts'])}" if r["scripts"] else "")
+                  + f"] {messages.label(r['description'], 200)}")
         if not rows:
             print("no skills proposed or approved on this run; an agent proposes one with `ham skills propose <folder>`")
         return 0
@@ -2949,13 +2957,13 @@ def cmd_skills(args):
             raise HamError(f"no skill named {args.target} is proposed or approved")
         m = e[state]
         o = m.get("origin") or {}
-        print(f"{args.target} [{state}] from {m.get('owner')}'s agent {m.get('by')}"
+        print(f"{args.target} [{state}] from {messages.label(m.get('owner'))}'s agent {m.get('by')}"
               + (f" ({o['agent']})" if o.get("agent") else "") + (f", while holding task {o['task']}" if o.get("task") else "")
               + (f"; runnable files: {', '.join(m['scripts'])}" if m.get("scripts") else "")
               + ("\nWritten by an agent: read all of it before approving. An agent's own skill does not help on "
                  "average; a skill a person checked does." if state == "proposed" else ""))
         for path, text in skills.read(ws, state, args.target).items():
-            print(f"\n===== {path}\n{text}")
+            print("\n" + render.fenced("file", text, path=path))
         return 0
     _hub_only(where, f"`ham skills {a}`")
     import getpass

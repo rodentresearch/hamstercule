@@ -2664,7 +2664,7 @@ class Node:
                 if state in ("placed", "running"):
                     out(f"{jid}: {state} on {job.get('executor')}")
                 elif state == "queued" and job.get("requeued"):     # it found no disk space: it waits, not fails
-                    out(f"{jid}: {job.get('error')}; it waits for another executor or for space, sent once is enough")
+                    out(f"{jid}: {messages.label(job.get('error'))}; it waits for another executor or for space, sent once is enough")
             req = urllib.request.Request(self.cfg["hub"].rstrip("/") + f"/v1/compute/jobs/{jid}/log?since={seen}",
                                          headers={"Authorization": f"Bearer {self.cfg.get('token', '')}"})
             with contextlib.suppress(urllib.error.URLError, OSError):
@@ -2672,7 +2672,7 @@ class Node:
                     data = r.read()
                 if data:
                     seen += len(data)
-                    out(data.decode(errors="replace").rstrip("\n"))
+                    out(render.fenced("file", data.decode(errors="replace").rstrip("\n"), job=jid))
             if state not in compute.LIVE:
                 break
             if until is not None and until():
@@ -2691,7 +2691,7 @@ class Node:
             if not any(r == want or r.startswith(want.rstrip("/") + "/") for r in back):
                 out(f"{jid}: --output {want} did not come back: the job left no such file or folder in its files")
         if job.get("error"):
-            out(f"{jid}: {job['state']}: {job['error']}")
+            out(f"{jid}: {job['state']}: {messages.label(job['error'])}")
         return 124 if job.get("timed_out") else job.get("exit") if isinstance(job.get("exit"), int) else 1
 
     def fetch_job(self, tid, jid, dest=None, out=print) -> int:

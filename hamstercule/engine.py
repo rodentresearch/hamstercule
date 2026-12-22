@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import gate, render
+from . import gate, messages, render
 from .ws import WS, HamError, Workspace
 
 ROUND_PHASES = ["survey", "plan", "literature", "prove", "verify"]
@@ -637,19 +637,20 @@ def reserve(ws, st, tid, label, now) -> tuple:
     if taken:               # refused: whatever this prover had reserved before is still its own
         rec.pop("approach"), rec.pop("approach_t")
         rec.update(was)
-        return False, (f"{taken[0].rsplit('.', 1)[1]} of this round has already taken nearly this approach ({taken[1]!r}). "
-                       "Two provers of one round do not take the same approach: choose another.")
+        return False, (f"{taken[0].rsplit('.', 1)[1]} of this round has already taken nearly this approach "
+                       f"(\"{messages.label(taken[1])}\"). Two provers of one round do not take the same approach: choose another.")
     earlier = [e for e in ws.record() if key(e) not in {slot.get("base"), *(slot.get("also") or [])}]
     twin, fam = nearest(label, earlier), family({"approach": label})
+    named = messages.label(fam)
     if twin:
-        return True, (f"{key(twin)} already tried nearly this: [{twin['approach']}], which ended {twin['status']}"
+        return True, (f"{key(twin)} already tried nearly this: [{messages.label(twin['approach'])}], which ended {twin['status']}"
                       + (f" at gate score {twin['gate_score']}" if twin.get("gate_score") is not None else "")
                       + f".\nIts draft: {twin['draft']}\nChoose another approach. Or keep this one, and say in "
                       "claim.json under `differs` what you change and why that result does not apply to your attempt.")
     same = [key(e) for e in earlier if family(e) == fam]
     return True, ("It is yours: no earlier attempt and no other prover of this round is close to it. "
-                  + (f"Its method family ({fam}) was also used by {', '.join(same[:6])}." if same else
-                     f"Its method family ({fam}) is new to the run."))
+                  + (f"Its method family ({named}) was also used by {', '.join(same[:6])}." if same else
+                     f"Its method family ({named}) is new to the run."))
 
 
 def to_verify(ws, st, r) -> list:
