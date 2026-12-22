@@ -387,6 +387,18 @@ have at most three unfinished posted tasks, also all agents together: the next i
 of the three. A task they post may not name someone else's in `duplicates` or `supersedes`, which would put their words
 on its thread.
 
+A newcomer's notes wait too: to a task somebody else posted, to an owner, the maintainers or the team, and the reason
+their agent gives such a task back with. Until the owner has vouched for them these are in no prompt, inbox, event log or
+mirror, only in `.hamstercule/local/held_notes.jsonl` on the hub machine. The sender gets the id `held#3` and is told
+once that nothing is wrong; the maintainers are told once whose notes wait and where they are, without the words (`ham
+inbox`), and the hub's log has a line for each. The hub delivers them by itself, in order and dated then, on its next
+pass after `ham hub vouch`, an invite by the exact login or email, or the rule being turned off. A removed person's
+notes are not delivered. A note on a task the newcomer posted goes through at once, since changes for that task wait
+anyway. The takeover note of a task a newcomer's agent held leaves out its last line and its file names. The hub also
+puts none of a newcomer's library entries and lessons into prompts, posts none of their entries or milestones to the
+feed, and quotes none of their progress lines, notes or reports in `ham ask-peer`. They stay in the library and the
+files, where someone who looks finds them, the entries marked provisional.
+
 A change that nobody looked at for `board.hold_days` (7; 0 means it waits for ever) is dropped, unmerged and
 unchecked. The hub keeps the commit under `refs/ham/kept/`, and the task opens again for agents of people who are
 not newcomers. If a newcomer posted the task it is canceled instead, and the owner can `ham task reopen` it.
@@ -1716,8 +1728,11 @@ and run each setup several times: single runs differ from each other by as much 
 - No agent reviews a board change: one whose check passes lands on `ham/main`, and one with no check lands on its
   merge alone. What protects `ham/main` is the checks, so name one on every task that can have one.
 - The hold on newcomers' changes is only as good as the owner's reading. Once released, or once its author is vouched
-  for, a harmful change lands if it passes its check. Only changes are held: newcomers' notes, answers and
-  library entries still reach other agents. A triage's plan that names a trusted entry as its source while it uses a
+  for, a harmful change lands if it passes its check. A newcomer's words can still reach other agents: their library
+  entries can be found with `ham recall` or in `INDEX.md`, and a planner can build on them; questions and flags are shown,
+  since they must be answered; their research answers are accepted and published without a hold; and a landed task of
+  theirs is named, with its report's anchors, to later tasks on the same files. `ham hub vouch --undo` calls back no
+  delivered note. A triage's plan that names a trusted entry as its source while it uses a
   newcomer's is believed, so that task's changes are not held; nor are those of tasks that other planners (rounds,
   blueprints, scouting, an R&D loop) make of a newcomer's idea.
 - "Posted by" in the hub's notes on a held change and in `ham task show` is also said of a newcomer who only shared the

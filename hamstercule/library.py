@@ -852,8 +852,12 @@ def tally(ws, ids, helped, now, margin=3) -> list:
 
 
 def pick(ws, text, n) -> list:
-    """The lessons in force that best match a task's words, at most `n`: `recall`, limited to lessons."""
+    """The lessons in force that best match a task's words, at most `n`: `recall`, limited to lessons, without those a
+    newcomer wrote (standing.strangers), who take no place from the others."""
+    from .standing import strangers
     if n <= 0:
         return []
-    hits = recall(ws, text, kind=LESSON, where="library", n=4 * n, with_excerpts=False)
-    return [h["id"] for h in hits if h["status"] == "open"][:n]
+    bad = strangers(ws)
+    theirs = {e["id"] for e in entries(ws) if e.get("by") in bad} if bad else set()
+    hits = recall(ws, text, kind=LESSON, where="library", n=4 * n + len(theirs), with_excerpts=False)
+    return [h["id"] for h in hits if h["status"] == "open" and h["id"] not in theirs][:n]

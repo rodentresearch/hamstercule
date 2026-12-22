@@ -271,18 +271,18 @@ def from_library(ws, item_id, before=None) -> list:
     """Library entries and lessons, with their citation weight; a lesson's usage is its source's prior scaled by
     its tally (helped / hurt). A finding no person confirmed, written while another task was held, is unverified.
     `before` (replay): the entries shared before then, with the status and citation weight they had then; a
-    lesson's tally and an entry's trust are today's."""
-    from . import library
+    lesson's tally and an entry's trust are today's. A newcomer's entries are left out (standing.strangers)."""
+    from . import library, standing
     every = library.entries(ws)
     if before is None:
         w = library.weights(ws, every)
     else:
         every = [_as_of(e, every, before) for e in every if float(e.get("t") or 0) < before]
         w = weights_at(ws, every, before)
-    out = []
+    out, strangers = [], standing.strangers(ws)
     for e in every:
         lesson = e.get("kind") == library.LESSON
-        if lesson and e.get("status") != "open":
+        if e.get("by") in strangers or lesson and e.get("status") != "open":
             continue
         text = f"{e.get('title', '')}. {e.get('summary', '')}"
         if lesson:

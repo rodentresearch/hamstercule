@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 
-from . import context, library, messages
+from . import context, library, messages, standing
 
 KEEP = 100              # latest posts that a task leased late is still scored against
 QUEUE = 20              # posts waiting in one task's feed: past that the least relevant go
@@ -59,8 +59,11 @@ def arm(rec) -> str | None:
     return None if not isinstance(f, dict) else "on" if f.get("on") else "off"
 
 
-def post(ws, n, e) -> dict | None:
-    """What event number `n` posted to the team, or None when it posted nothing."""
+def post(ws, n, e, strangers=None) -> dict | None:
+    """What event number `n` posted to the team, or None when it posted nothing, or is a newcomer's (`strangers`: a
+    caller with many events reads standing.strangers once)."""
+    if e.get("node") in (standing.strangers(ws) if strangers is None else strangers):
+        return None
     k, item = e.get("event"), str(e.get("task") or "").split(".")[0] or None
     out = {"n": n, "t": e.get("t") or 0, "by": e.get("node"), "item": item}
     if k == "message" and e.get("thread") == "team":
@@ -105,7 +108,8 @@ def turn(ws, events, tasks):
     first = "seen" not in d
     log, end = events.tail(-1 if first else d["seen"])      # the first turn starts from here, not from old news
     posts, start = d.get("posts") or {}, end - len(log)
-    new = [p for n, e in enumerate(log, start + 1) if (p := post(ws, n, e))]
+    strangers = standing.strangers(ws)
+    new = [p for n, e in enumerate(log, start + 1) if (p := post(ws, n, e, strangers))]
     posts.update({str(p["n"]): p for p in new})
     had = d.get("tasks") or {}
     feeds = {t: had[t] if (had.get(t) or {}).get("lease") == r["lease"] else

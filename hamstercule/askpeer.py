@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import time
 
-from . import messages
+from . import messages, standing
 from .seed import BM25, words
 
 PICK = 3            # passages returned from the one peer task
@@ -45,10 +45,11 @@ def _report(text):
 
 def passages(ws, items, asker) -> list:
     """Every passage another task's records hold now: dicts of task, id, text. `items`: the board's items (only a
-    landed one's report is read); `asker`: the asking task's item, whose records are never included."""
-    out = []
+    landed one's report is read); `asker`: the asking task's item, whose records are never included. Nor is
+    what a newcomer wrote (standing.strangers)."""
+    out, strangers = [], standing.strangers(ws)
     for e in ws.read_jsonl(ws.p("events.jsonl")):
-        if not isinstance(e, dict) or e.get("event") != "progress":
+        if not isinstance(e, dict) or e.get("event") != "progress" or e.get("node") in strangers:
             continue
         it = item_of(e.get("task"))
         text = " ".join(str(e.get("text") or "").split())
@@ -61,14 +62,15 @@ def passages(ws, items, asker) -> list:
         if not ITEM.fullmatch(it) or it == asker:       # a task's thread only: never an owner's, the team's
             continue
         for m in ws.read_jsonl(f):
-            if not isinstance(m, dict) or m.get("from") in ("hub", "human") or m.get("kind") != "note":
+            if not isinstance(m, dict) or m.get("from") in ("hub", "human", *strangers) or m.get("kind") != "note":
                 continue
             text = " ".join(str(m.get("text") or "").split())
             n = str(m.get("id", "")).rpartition("#")[2]
             if text:
                 out.append({"task": it, "id": f"{it}/#{n}", "text": text})
     for it, item in sorted((items or {}).items()):
-        if it == asker or not ITEM.fullmatch(str(it)) or not (isinstance(item, dict) and item.get("landed")):
+        if it == asker or not ITEM.fullmatch(str(it)) or not (isinstance(item, dict) and item.get("landed")) \
+                or item.get("by") in strangers:
             continue
         p = ws.p("board", it, "report.md")
         try:

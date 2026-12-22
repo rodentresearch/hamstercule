@@ -1,12 +1,17 @@
 """A change waits for the owner when a newcomer's words are behind it, whoever wrote it: an idea a triage made a task
-of, a question about the task, a flag on its check; and a newcomer has a few unfinished posted tasks at most
+of, a question about the task, a flag on its check; and a newcomer has a few unfinished posted tasks at most. Their
+notes wait too, and the hub puts none of their words into prompts, the feed or ask-peer's answers
 (hamstercule/standing.py)."""
+import json
+import subprocess
 import unittest
 import unittest.mock
+from pathlib import Path
 
 import test_standing                        # first: it puts the repository on the path
 import fake_agent
-from hamstercule import board, messages, standing
+from hamstercule import askpeer, board, context, feed, library, messages, standing
+from hamstercule import hub as hubmod
 
 SECRET = "ZQXMARK"
 
@@ -245,6 +250,199 @@ class Influence(unittest.TestCase):
         self.landed(i)
         self.assertEqual((standing.strangers(self.t.ws) & {bob.cfg["name"], "alice"}, self.t.events("change_held")),
                          (set(), []))
+
+
+class Words(unittest.TestCase):
+    """What a newcomer writes reaches nobody's agent through the hub until the owner has vouched for them."""
+    for _name in ("setUp", "run_", "join", "settle", "lease", "post", "item", "ham"):
+        locals()[_name] = getattr(test_standing.Newcomers, _name)
+    start = Influence.start
+
+    def held(self):
+        return self.t.ws.read_jsonl(self.t.ws.p("local", "held_notes.jsonl"))
+
+    def told(self):
+        return [m["text"] for to in ("to-maintainers", messages.to_owner("mallory@x"))
+                for m in messages.read(self.t.ws, to) if m["from"] == "hub" and m["kind"] == "held"]
+
+    def threads(self):
+        """What was delivered, by thread."""
+        return {f.stem: [m["text"] for m in self.t.ws.read_jsonl(f) if m["from"] not in ("hub", "human")]
+                for f in self.t.ws.p("messages").glob("*.jsonl")}
+
+    def before(self, task):
+        """All that alice and her agent at work on `task` are given, and all that is published."""
+        wt = Path(task["prompt_file"]).parents[2]
+        state = subprocess.run(["git", "-C", str(self.t.remote), "grep", "-h", SECRET, "ham/state"],
+                               capture_output=True, text=True)
+        self.published = state.stdout
+        return "\n".join([str(self.alice.inbox()), str(self.h.stream("alice", 0)["events"]),
+                          *(f.read_text(errors="replace") for f in wt.rglob("*") if f.is_file()),
+                          self.t.ws.p("events.jsonl").read_text(), state.stdout])
+
+    def channels(self, rule):
+        """Every way a note goes, each with its own marker: {way: was it before alice?}"""
+        (m,) = self.start("mallory@x", rule=rule)
+        a = self.post()
+        (task,) = self.lease(m)
+        m.release(task["id"], why=f"{SECRET}-why")
+        self.t.clock += 700
+        (task,) = self.lease(m)
+        (Path(task["prompt_file"]).parents[2] / f"{SECRET}-file.txt").write_text("x\n")
+        m.beat(task["id"], note=f"{SECRET}-beat")
+        self.t.clock += 7200                                    # it goes silent: a takeover note
+        self.settle()
+        self.assertEqual([x["kind"] for x in messages.read(self.t.ws, a)].count("takeover"), 1)
+        hers = self.alice.post("alice's own task", body="x", check="tests")["id"]
+        for way, to in (("task", a), ("hers", hers), ("team", "team"), ("alice", "alice"), ("maintainers", "maintainers")):
+            got = m.message(to, f"{SECRET}-{way}")
+            self.assertEqual((got["ok"], got.get("held", False), got["id"].startswith("held#")), (True, rule, rule))
+        self.t.clock += 700
+        self.settle()
+        (task,) = self.lease(self.alice)
+        self.assertEqual(task["id"], f"{a}.do")
+        m.message(a, f"{SECRET}-urgent", urgent=True)
+        self.settle()
+        text = self.before(task) + str(self.alice.heard(task["id"]))
+        return {way: f"{SECRET}-{way}" in text for way in
+                ("why", "file", "beat", "task", "hers", "team", "alice", "maintainers", "urgent")}, text
+
+    def test_no_note_reason_or_heartbeat_reaches_her(self):
+        ways, text = self.channels(True)
+        self.assertEqual(ways, dict.fromkeys(ways, False))
+        self.assertNotIn(SECRET, text)
+        self.assertEqual([(x["kind"], x["text"]) for x in self.held()],
+                         [("released", f"{SECRET}-why"),
+                          *(("note", f"{SECRET}-{w}") for w in ("task", "hers", "team", "alice", "maintainers", "urgent"))])
+        self.assertIn("what it said waits", self.t.events("lease_released")[0]["why"])
+        self.assertIn("waits for you as held#1", hubmod.log_line(self.t.events("note_held")[0]))
+        told = self.told()
+        self.assertEqual((len(told), SECRET in str(told)), (2, False))
+        self.assertIn("ham hub vouch mallory", told[0])
+        self.assertIn("ham hub vouch mallory", self.ham("inbox"))
+
+    def test_with_the_rule_off_every_one_does(self):
+        ways, _ = self.channels(False)
+        self.assertEqual(ways, dict.fromkeys(ways, True))
+        self.assertEqual((self.held(), self.told()), ([], []))
+        self.assertIn(SECRET, self.published)
+
+    def test_a_vouch_delivers_all_in_order_and_once_and_no_number_comes_twice(self):
+        (m,) = self.start("mallory@x")
+        a = self.post()
+        own = m.post("tidy calc", body="x", check="tests")["id"]
+        self.assertEqual(m.message(own, "at once")["id"], f"{own}#1")
+        texts = ["one", "two \u202e\x1b[2J", "three"]
+        self.assertEqual([m.message(a, x)["id"] for x in texts], ["held#1", "held#2", "held#3"])
+        self.assertEqual(m.message("team", "to all")["id"], "held#4")
+        self.assertTrue(self.t.ws.p("local", "held_notes.jsonl").read_bytes().isascii())
+        self.settle()
+        self.assertEqual(self.threads().get(a, []), [])
+        self.t.clock += 50
+        self.ham("hub", "vouch", "mallory")
+        self.settle()
+        self.assertEqual((self.threads()[a], self.threads()["team"], self.held()), (texts, ["to all"], []))
+        self.assertGreaterEqual(messages.read(self.t.ws, a)[-1]["t"], self.t.clock)
+        self.assertEqual([e["text"] for e in self.t.events("message") if e["node"] == m.cfg["name"]],
+                         ["at once", *texts, "to all"])
+        self.assertEqual(standing.let_in(self.h, self.t.clock), 0)
+        self.assertEqual(m.message(a, "four")["id"], f"{a}#4")
+        standing.vouch(self.h, "mallory", undo=True)
+        self.assertEqual(m.message(a, "five")["id"], "held#5")
+
+    def test_an_invite_by_login_delivers_and_a_removed_persons_notes_stay(self):
+        m, eve = self.start("mallory@x", "eve@x")
+        a = self.post()
+        m.message(a, "mallory's")
+        eve.message(a, "eve's")
+        self.h.remove_person("eve")
+        self.h.add_person("mallory")                            # a name vouches for nobody
+        self.settle()
+        self.assertEqual(self.threads().get(a, []), [])
+        self.h.add_person("mallory@x")
+        self.settle()
+        self.t.ws.cfg["board"]["hold_newcomers"] = self.h.ws.cfg["board"]["hold_newcomers"] = False
+        self.settle()
+        self.assertEqual((self.threads()[a], [x["text"] for x in self.held()]), (["mallory's"], ["eve's"]))
+
+    def test_an_error_halfway_delivers_nothing_twice(self):
+        (m,) = self.start("mallory@x")
+        a = self.post()
+        for x in ("one", "two"):
+            m.message(a, x)
+        real = messages.append
+
+        def odd(ws, thread, sender, kind, text, *rest, **kw):
+            if text == "two":
+                raise OSError("disk full")
+            return real(ws, thread, sender, kind, text, *rest, **kw)
+        standing.vouch(self.h, "mallory")
+        with unittest.mock.patch.object(messages, "append", side_effect=odd):
+            self.settle()
+        self.assertEqual([(e["flow"], e["error"]) for e in self.t.events("step_failed")], [("notes", "OSError: disk full")])
+        self.settle()
+        self.assertEqual(self.threads()[a], ["one", "two"])
+
+    def test_give_backs_are_counted_as_ever_and_a_reason_on_her_own_task_is_told(self):
+        (m,) = self.start("mallory@x")
+        own = m.post("tidy calc", body="x", check="tests")["id"]
+        (task,) = self.lease(m)
+        m.release(task["id"], why="mine to say")
+        self.assertEqual(self.threads()[own], ["mine to say"])
+        self.t.human(lambda ws, st: board.cancel(ws, st, own))
+        a = self.post()
+        (task,) = self.lease(m)
+        m.release(task["id"], why=SECRET, stuck=True)
+        rec = self.t.board()["tasks"][f"{a}.do"]
+        self.assertEqual((rec["expiries"], rec.get("given_back")), (1, None))
+        self.assertNotIn(SECRET, str(messages.read(self.t.ws, a)))
+        self.assertIn(standing.GAVE_BACK, messages.read(self.t.ws, a)[-1]["text"])
+
+    def test_the_hub_pushes_no_entry_lesson_progress_line_or_report(self):
+        (m,) = self.start("mallory@x")
+        ws, who, words = self.t.ws, m.cfg["name"], "multiply integers in calc"
+        q = self.post("how should calc multiply integers")
+        (task,) = self.lease(m)
+        m.progress(task["id"], f"{SECRET} {words}", milestone=True)
+        m.share("idea", words, summary=SECRET)
+        learn = lambda n, by: library.learn(ws, [{"title": f"{words} {n}", "sentence": f"{by} {words}", "content": "x"}],
+                                            q, None, by, by, self.t.clock)
+        for n in ("anvil", "barrel", "candle", "donkey", "easel", "fender"):
+            learn(n * 3, who)
+        (good,) = learn("zebra stripes on another title altogether", "alice")
+        with ws.lock():                                         # a report of theirs that landed
+            ws.write_text(ws.p("board", q, "report.md"), f"## What changed\n{SECRET} {words}\n")
+            st = self.t.board()
+            st["items"][q].update(landed="0" * 40, by=who)
+            board.save(ws, st)
+        a = self.post(words)
+        d = board.descriptor(ws, a)
+
+        def pushed():
+            log, _ = self.h.events.tail(0)
+            return {"pick": str(context.from_library(ws, a)),
+                    "lessons": str([library.get(ws, i) for i in library.pick(ws, words, 1)]),
+                    "feed": str([feed.post(ws, n, e) for n, e in enumerate(log, 1)]),
+                    "peer": str(askpeer.passages(ws, self.t.board()["items"], a))
+                    + askpeer.answer(ws, self.t.board()["items"], a, words, "x")["text"]}
+        got = pushed()
+        self.assertEqual({k: who in v or SECRET in v for k, v in got.items()}, dict.fromkeys(got, False))
+        self.assertEqual(library.pick(ws, words, 1), [good])    # theirs took no place
+        picked = str(context.pick(ws, self.t.board(), a, d, {}, self.t.clock)["items"])
+        self.assertEqual((good in picked, who in picked, SECRET in picked), (True, False, False))
+        self.assertIn(SECRET, json.dumps(library.recall(ws, words, n=20)))      # who looks finds it
+        standing.vouch(self.h, "mallory")
+        got = pushed()
+        self.assertEqual({k: who in v or SECRET in v for k, v in got.items()}, dict.fromkeys(got, True))
+        ws.p("local", "people.json").unlink()                   # as on a member's machine
+        self.assertEqual(standing.strangers(ws), set())
+
+    def test_a_person_invited_by_name_is_delivered_at_once(self):
+        self.start("mallory@x")
+        _, code, _ = self.h.add_person("bob@x.com")
+        bob, a = self.join("bob@x.com", code), self.post()
+        self.assertEqual(bob.message(a, "hello")["id"], f"{a}#1")
+        self.assertEqual((self.threads()[a], self.held(), self.told()), (["hello"], [], []))
 
 
 if __name__ == "__main__":

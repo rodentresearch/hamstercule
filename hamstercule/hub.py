@@ -315,6 +315,8 @@ def log_line(e) -> str | None:
         "vouched": f"vouched for {e.get('who')}: their changes are no longer held",
         "unvouched": f"{e.get('who')} is a newcomer again: their changes wait for you",
         "change_held": f"{task} waits for you: {e.get('poster') or who} is a newcomer (ham task show {task})",
+        "note_held": f"a note by {who}, a newcomer, to {e.get('thread')} waits for you as {e.get('id')} "
+                     "(.hamstercule/local/held_notes.jsonl)",
         "change_released": f"{task} was released: {str(e.get('sub'))[:12]} goes to its check",
         "change_unheld": f"{task} no longer waits for you, after {e.get('seconds', 0)}s",
         "change_dropped": f"{task}: the change by {who} waited too long for you and is dropped (ham task show {task})"
@@ -1063,6 +1065,8 @@ class Hub:
         open_ = [f"the reasons the last attempt was sent back: {'; '.join(map(str, x['why'][:4]))}"] if x.get("why") else []
         point = [f"`ham task show {item}` and the notes above" if item else "`record.md` and `ledger.md` in the workspace"]
         lease = lease or rec.get("lease")
+        if rec.get("last_node") in standing.strangers(self.ws):     # its note line and its file names are its words
+            beat = {**(beat or {}), "note": "", "files": []}
         try:
             jobs = self.compute.kept(tid, lease) if lease else []
         except Exception:       # noqa: BLE001  as above: the note goes out without them
@@ -1323,6 +1327,9 @@ class Hub:
         # logged and told, but counted as a give-back with no `why` (T213)
         unexplained = bool(why) and body.get("unexplained") is True
         said = (why and not unexplained) or stuck or refused or blocked
+        if why and standing.holds(self, node, rec.get("item")):     # counted as said, and told once they are trusted
+            standing.hold(self, node, rec.get("item") or tid, "released", why, now)
+            why = standing.GAVE_BACK
         bare = 0
         member = turn.team["members"][node]
         # the node says its agent quit at once (T218): the node's fault, not the task's. It never counts toward
@@ -1594,7 +1601,8 @@ class Hub:
 
     def on_message(self, turn, node, body, now):
         """A note to a task's thread, an owner, the maintainers or the team. It is recorded and shown; it changes
-        no task's state, answers no question and approves nothing, whatever it says."""
+        no task's state, answers no question and approves nothing, whatever it says. A newcomer's waits on the hub
+        until the owner has vouched for them (standing.hold), and is then no longer urgent."""
         text = str(body.get("text") or "").strip()
         if not text:
             return {"ok": False, "error": "a message needs text"}
@@ -1614,6 +1622,9 @@ class Hub:
         urgent = body.get("urgent") is True
         rec = turn.tasks.get(str(body.get("task"))) or {}       # the task it is sent from: one this member holds
         item = rec.get("item") if rec.get("node") == node and rec.get("state") == "leased" else None
+        if standing.holds(self, node, thread):
+            return {"ok": True, "id": standing.hold(self, node, thread, "note", text, now, task=item),
+                    "thread": thread, "held": True}
         msg = messages.append(self.ws, thread, node, "note", text, now, owner, urgent=urgent, task=item)
         self.ws.event("message", id=msg["id"], node=node, owner=owner, thread=thread, text=text,
                       **({"urgent": True} if urgent else {}), **({"task": item} if item else {}))
@@ -2508,7 +2519,11 @@ class Hub:
                     standing.trace(self, st)
                 finally:    # an error there is told below, and costs the board nothing of its step
                     board.save(self.ws, st)
-        for name, step in (("rounds", round_step), ("board", board_step)):
+
+        def notes_step():       # a sweep: a newcomer is trusted by a vouch, an invite by login, or the rule turned off
+            standing.let_in(self, now)
+        # The notes first: a task the board opens in this pass picks its context from them.
+        for name, step in (("rounds", round_step), ("notes", notes_step), ("board", board_step)):
             try:
                 step()
             except Exception as e:              # recorded, and the hub goes on answering: a person can see it

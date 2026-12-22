@@ -3,13 +3,15 @@
 A person who came by a link (`ham hub link`) is a newcomer until the owner vouches for them. A change a newcomer made,
 or that anyone made for a task a newcomer's words are behind (they posted it, shared the idea it was made from, asked
 about it or flagged its check), is not merged, checked or landed until the owner lets that one
-hand-in through (`ham task release`) or vouches for the person (`ham hub vouch`). Both are done on the hub machine
+hand-in through (`ham task release`) or vouches for the person (`ham hub vouch`). A newcomer's notes wait too
+(`hold`), and are delivered once their person is trusted (`let_in`). Both are done on the hub machine
 only: no message a member can send reaches `release` or `vouch`. No number of landed changes ends the stage, since a
 few harmless ones would then buy the right to land a harmful one.
 
 Worked out from the hub's files (team.json, people.json, the board) each time it is asked, never cached."""
 from __future__ import annotations
 
+import json
 import re
 
 from .ws import HamError
@@ -187,6 +189,84 @@ def own(hub, node, item_id) -> bool:
     if not re.fullmatch(r"T\d+", str(item_id)):         # an id as a member sent it, before it is part of a path
         return False
     return (board.descriptor(hub.ws, item_id) or {}).get("posted_by") in agents(hub.team(), node)
+
+
+GAVE_BACK = "a newcomer's agent gave it back; what it said waits for the run's owner"
+
+
+def holds(hub, node, item_id=None) -> bool:
+    """Do this agent's words wait for the owner now? Not those about a task its person posted: its changes wait."""
+    return on(hub) and node in strangers(hub.ws) and not own(hub, node, item_id)
+
+
+def _held(ws):
+    return ws.p("local", "held_notes.jsonl")
+
+
+def _lines(notes) -> str:
+    """As ASCII: an owner prints this file, and raw escapes or U+202E in it would act on their terminal."""
+    return "".join(json.dumps(x) + "\n" for x in notes)
+
+
+def hold(hub, node, thread, kind, text, now, task=None) -> str:
+    """Keep a newcomer's note on the hub machine until they are trusted (`let_in`), and log that, without the words,
+    since the log is published. At the first note of a person that waits, the owner and the sender are told, in the
+    hub's own words. Returns the note's id."""
+    from . import messages
+    ws = hub.ws
+    with ws.lock():
+        notes, last = ws.read_jsonl(_held(ws)), ws.p("local", "held_last.json")
+        n = 1 + max([int((ws.read_json(last) or {}).get("n") or 0), *(int(x["id"][5:]) for x in notes)])
+        ws.write_json(last, {"n": n})           # no number comes twice, also after its note was delivered
+        nid = f"held#{n}"
+        note = {"id": nid, "from": node, "thread": thread, "kind": kind, "text": str(text)[:messages.MAX_CHARS],
+                "t": now, "task": task}
+        ws.write_text(_held(ws), _lines([*notes, note]), mode=0o600)
+        ws.event("note_held", id=nid, node=node, thread=thread)
+        team = hub.team()
+        if not any(x["from"] in agents(team, node) for x in notes):
+            who = (team["members"].get(node) or {}).get("person")
+            for to, said in (
+                    ("to-maintainers",
+                     f"Notes by {node} ({who}), a newcomer, wait for the run's owner: nobody else is shown them. They are "
+                     "in .hamstercule/local/held_notes.jsonl on the hub machine, later ones too. To have them all "
+                     f"delivered, on the hub machine: ham hub vouch {who}"),
+                    (messages.to_owner(messages.owner(team, node)),
+                     "Nothing is wrong. You are new here, so the notes your agents send wait on the hub, and so do the "
+                     "reasons they give a task back with. They are delivered by themselves once the run's owner has "
+                     "vouched for you. Notes on a task you posted are delivered at once.")):
+                m = messages.append(ws, to, "hub", "held", said, now)       # and in the log, where `ham inbox` reads
+                ws.event("message", id=m["id"], node="hub", owner="hub", thread=to, text=said)
+    return nid
+
+
+def let_in(hub, now) -> int:
+    """Deliver, in order, every held note whose author is trusted by now: vouched for, invited by their exact login,
+    or the rule is off. Dated now, since a prompt with picked context leaves out the notes before its pick. A
+    removed person's notes stay, also with the rule off. Returns how many were delivered."""
+    from . import messages
+    ws = hub.ws
+    with ws.lock():
+        notes = ws.read_jsonl(_held(ws))
+        if not notes:
+            return 0
+        team, people, done = hub.team(), hub.people(), set()
+
+        def free(node):
+            who = (team["members"].get(node) or {}).get("person")
+            return stage(hub, node, team, people) == "trusted" and not (people.get(who) or {}).get("removed")
+        try:
+            for x in notes:
+                if free(x["from"]):
+                    owner = messages.owner(team, x["from"])
+                    m = messages.append(ws, x["thread"], x["from"], x["kind"], x["text"], now, owner, task=x.get("task"))
+                    done.add(x["id"])
+                    ws.event("message", id=m["id"], node=x["from"], owner=owner, thread=x["thread"], text=x["text"],
+                             **({"task": x["task"]} if x.get("task") else {}))
+        finally:        # after an error halfway, those delivered are not delivered again
+            if done:
+                ws.write_text(_held(ws), _lines(x for x in notes if x["id"] not in done))
+    return len(done)
 
 
 def no_post(hub, st, node, body) -> str:
