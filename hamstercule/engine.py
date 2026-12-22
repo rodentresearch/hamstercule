@@ -911,7 +911,8 @@ def surprise(ws, st, score) -> dict | None:
 def run_gates(ws, todo):
     """Score candidates with the frozen evaluator, and with the held-out one when there is one. Called without the
     workspace lock: this can take minutes. The results are written together, under the lock, once all are in. One
-    evaluator that crashes does not lose the others' results: theirs are written, and its error is raised after."""
+    evaluator that crashes does not lose the others' results: theirs are written, and its error is raised after. So is
+    a NoVerdict (the machinery failed, not the candidate), unless there is a real crash to raise, which it would hide."""
     if not todo:
         return
     champ = ws.state().get("champion") or {}
@@ -938,9 +939,9 @@ def run_gates(ws, todo):
             ws.event("scored", source=job["source"], ok=bool(res.get("ok")), score=res.get("score"),
                      seconds=res.get("seconds"), **({"final": True} if job.get("final") else {}),
                      **({} if res.get("ok") else {"error": str(res.get("error", ""))[:300]}))
-    crashed = next((x for x in results if isinstance(x, Exception)), None)
-    if crashed:
-        raise crashed
+    raised = [x for x in results if isinstance(x, Exception)]
+    if raised:
+        raise next((x for x in raised if not isinstance(x, gate.NoVerdict)), raised[0])
 
 
 def exit_verify(ws, st):

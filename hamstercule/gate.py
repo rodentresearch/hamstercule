@@ -14,11 +14,16 @@ import threading
 import time
 from pathlib import Path, PurePosixPath
 
-from .ws import WS
+from .ws import WS, HamError
 
 NUM = re.compile(r"[-+]?(?:\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?)")
 SAFE = re.compile(r"[A-Za-z0-9._/+-]+")
 KEEP = 1 << 20          # bytes of the evaluator's stdout (and of its stderr) kept: the score is at the end
+
+
+class NoVerdict(HamError):
+    """The evaluator did not get to run, or its output was lost. It says nothing about the candidate, so nothing is
+    written about it: it stays unscored, and is scored later."""
 
 
 def parse_score(stdout: str, cfg: dict):
@@ -117,7 +122,8 @@ def run_eval(ws, artifact, cmd=None) -> dict:
 
     The artifact's path replaces {artifact} in the command and is in the evaluator's environment as HAM_ARTIFACT;
     `artifact_path` decides which paths are allowed. With a [runner] wrap configured the evaluator runs inside it,
-    as the board's checks do; without one it runs as it is."""
+    as the board's checks do; without one it runs as it is. A NoVerdict from `ws.offload` goes to the caller: a
+    candidate sent elsewhere is never run here instead."""
     cfg, mode = ws.cfg["eval"], ws.cfg["problem"]["mode"]
     template = cmd or cfg["cmd"]
     if not template:
@@ -136,6 +142,9 @@ def run_eval(ws, artifact, cmd=None) -> dict:
         if got is not None:
             res.update(seconds=got.get("seconds"), returncode=got.get("exit"), stdout_tail=got["tail"][-1500:],
                        stderr_tail="", executor=got.get("executor"))
+            if got.get("timed_out"):        # by the executor: a candidate can hang
+                return {**res, "error": f"evaluator timed out after {got['timed_out']}s on "
+                                        f"{got.get('executor') or 'the cluster'}"}
             if got.get("exit") != 0:
                 return {**res, "error": f"evaluator exited {got.get('exit')} on {got.get('executor') or 'the cluster'} "
                                         f"(candidate invalid or evaluator failed)"}

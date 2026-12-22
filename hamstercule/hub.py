@@ -32,13 +32,14 @@ import types
 import traceback
 import uuid
 
-from . import board, engine, feed, githubapp, library, messages, render, selfupdate
+from . import board, engine, feed, gate, githubapp, library, messages, render, selfupdate
 from .gitio import (CHAMPION, IDENT, NET, STATE, blob_sizes, git, git_rc, read_blobs, rev,  # noqa: F401
                     scrub_url, strip_workspace)  # (re-exported)
 from .ws import WS, HamError, Workspace, fingerprint
 
 PROTO = 2    # 2: refs under ham/, workspace published as .hamstercule/
 MALFORMED = "\0malformed"
+SCORE_WAIT = (60, 900)      # seconds before scoring is tried again when it gave no verdict: the first wait, the longest
 
 
 def well_formed(env):
@@ -275,6 +276,8 @@ def log_line(e) -> str | None:
         "scored": (f"{e.get('source')} scored {e.get('score')}" if e.get("ok") else
                    f"{e.get('source')} did not pass the gate: {e.get('error', '')}"[:300])
                   + (" in the run's last evaluation" if e.get("final") else ""),
+        "score_infra": f"could not score: {str(e.get('why', ''))[:300]} (nothing is held against the candidate; tried "
+                       f"again in {e.get('wait')}s, then less often)",
         "phase": f"round {e.get('round')}: {e.get('phase')}",
         "champion": f"new champion: {e.get('source')} at {e.get('score')}" + (f" ({e.get('reason')})" if e.get("reason") else ""),
         "champion_landed": f"the code of {e.get('source')} is on the integration branch ({str(e.get('commit'))[:8]})",
@@ -385,6 +388,7 @@ class Hub:
         self.check_runner = board.run_check     # tests replace it
         self.inline = True                      # do the slow work (merge, check, land) inside handle(); `serve`
         self.busy = threading.Lock()            # turns this off and gives it a thread of its own
+        self.score_at, self.score_wait, self.score_told = 0, SCORE_WAIT[0], set()   # after a NoVerdict: see score()
         self.stop = threading.Event()           # set by shutdown(): the hub's own threads end their loops
         self.threads = []                       # those threads, for shutdown() to wait for
         self.publishing = threading.RLock()     # one commit of ham/state, and one push, at a time
@@ -2410,12 +2414,31 @@ class Hub:
             return False
         try:
             now = self.clock() if now is None else now
-            scored = bool(self.ws.state().get("gates_due"))
-            if scored:                          # the candidates of a finished draft: minutes, sometimes
-                engine.step(self.ws, now=now)
+            scored = self.score(now)
             return board.work(self, now) or self.plan_checks() or scored
         finally:
             self.busy.release()
+
+    def score(self, now) -> bool:
+        """Score the candidates of finished drafts, which can take minutes. Returns whether scoring was tried. When
+        the machinery gave no verdict, the candidates stay unscored and are tried again after a wait that doubles;
+        until then the board's work goes on without them."""
+        due = bool(self.ws.state().get("gates_due"))
+        if due and now < self.score_at:
+            return False
+        try:
+            if due:
+                engine.step(self.ws, now=now)
+        except gate.NoVerdict as e:
+            wait, why = self.score_wait, str(e)
+            self.score_at, self.score_wait = now + wait, min(2 * wait, SCORE_WAIT[1])
+            reason = re.sub(r"\b\d+\b", "#", why)     # the same reason with another count of minutes is not new
+            if reason not in self.score_told:
+                self.score_told.add(reason)
+                self.ws.event("score_infra", why=why[:400], wait=wait)
+        else:
+            self.score_at, self.score_wait, self.score_told = 0, SCORE_WAIT[0], set()
+        return due
 
     # ---- compute -----------------------------------------------------------
     @property
@@ -2531,7 +2554,8 @@ class Hub:
 
     def offload_eval(self, cmd, artifact) -> dict | None:
         """Score a candidate on the cluster when [eval] compute asks for it and there are executors: the
-        project's tracked files and the artifact go as the job's files. None: score it here, as always."""
+        project's tracked files and the artifact go as the job's files. None: score it here, as always. A job the
+        machinery lost raises NoVerdict; one its executor timed out is a result, as a candidate can hang."""
         from . import compute
         e = self.ws.cfg["eval"]
         spec = {"compute": e.get("compute") or "", "vram_gb": float(e.get("vram_gb") or 0), "timeout": int(e["timeout"])}
@@ -2540,6 +2564,8 @@ class Hub:
         files = [f for f in git(self.root, "ls-files", "-z").split("\0") if f and not f.startswith(WS + "/")]
         t0 = time.time()
         got = board.run_remote(self, spec, compute.tar_files(self.root, [*files, artifact]), cmd, "eval")
+        if not got.get("timed_out") and board.infra(got):
+            raise gate.NoVerdict(str(got.get("error") or "") or str(got.get("tail") or "").rstrip().rsplit("\n", 1)[-1])
         return {**got, "seconds": round(time.time() - t0, 1)}
 
     def plan_checks(self) -> bool:
