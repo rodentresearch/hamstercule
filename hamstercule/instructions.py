@@ -29,7 +29,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import codemap, library, skills
+from . import codemap, library, skills, standing
 from .gitio import git, git_rc
 from .messages import label
 from .ws import Workspace
@@ -99,8 +99,9 @@ def _trusted(ws) -> str:
     gone = superseded(led)
     led = [e for e in led if e.get("id") not in gone]
     live = [e for e in library.entries(ws) if e.get("status") != "superseded"]
+    hid = standing.named_withheld(ws) if hasattr(ws, "p") else set()
     lib = [e for e in live if library.tier(e) == "confirmed"]
-    checked = [e for e in live if library.tier(e) == "verified"]
+    checked = [e for e in live if library.tier(e) == "verified" and e["id"] not in hid]
     ok = skills.approved(ws)
     if not (led or lib or checked or ok):
         return ""

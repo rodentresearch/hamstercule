@@ -19,6 +19,7 @@ on the hub. In place of ham/state, one small ref there says that a run publishes
 """
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import functools
 import hashlib
@@ -64,9 +65,9 @@ EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 
 EVERYONE = {"ledger_added", "champion", "halted", "done", "round_closed", "shared", "unclaimed", "loop_done",
-            "check_registered", "setup_registered"}
-ABOUT_A_TASK = {"task_approved", "task_asked", "task_answered", "task_canceled", "task_reopened", "task_reviewed",
-                "task_completed", "task_sent_back", "task_rereview", "task_failed", "submitted", "task_nearby",
+            "check_registered"}
+ABOUT_A_TASK = {"task_approved", "task_asked", "task_answered", "task_canceled", "task_reopened",
+                "task_completed", "task_sent_back", "task_failed", "submitted", "task_nearby",
                 "task_clash", "task_overlap", "task_outside_scope", "task_flagged", "task_superseded",
                 "task_duplicate", "task_deferred", "task_woke", "lease_released",
                 "agent_activity"}
@@ -117,7 +118,7 @@ def check_passed(c) -> dict | None:
             "call": c["call"], "calls_total_at_end": c["calls_total_at_end"],
             "seconds_after": round(max(0.0, min(float(c["seconds_after"]), 10.0 ** 7)), 1),
             "notes": max(0, min(c["notes"], 9)) if num(c.get("notes")) else 0, "note_on": c.get("note_on") is True,
-            "commit": c["commit"].lower() if isinstance(c.get("commit"), str) and CODE_SHA.fullmatch(c["commit"].lower())
+            "commit": c["commit"].lower() if isinstance(c.get("commit"), str) and HEX40.fullmatch(c["commit"].lower())
             else ""}
 
 
@@ -237,7 +238,7 @@ BLOCKED_WAIT = 1800                     # seconds a node whose agent could run n
 GIVE_BACKS = 3                          # unexplained give-backs of a task in a row by one node: then each counts
 QUICK_RELEASES = 5                      # distinct tasks returned in under ten seconds: pause the node
 QUIT_RELEASES = 3                       # give-backs in a row whose agent quit at once (T218): pause the node
-CODE_SHA = re.compile(r"[0-9a-f]{40}")      # a node's reported commit (`code.commit` on register/want/beat/ping)
+CODE_SHA = HEX40                        # a node's reported commit (`code.commit` on register/want/beat/ping)
 CODE_FLUSH = 60                         # seconds: local/node_code.json is rewritten for a record's time no oftener
 CODE_ONLINE = 600                       # a node heard from this recently is online (httpd.ONLINE_MINUTES)
 SEEN_FLUSH = 10                         # seconds between writes of seen.json: a request only notes the time
@@ -266,7 +267,6 @@ def log_line(e) -> str | None:
         "task_failed": f"{task} FAILED: " + "; ".join(map(str, e.get("problems", [])))[:300],
         "task_sent_back": f"{task} sent back: " + "; ".join(map(str, e.get("why", [])))[:300],
         "task_posted": f"{task} posted by {who}" + ("" if e.get("approved") else ", waiting for `ham task approve`"),
-        "task_reviewed": f"{task} reviewed by {who}: {e.get('verdict')}",
         "task_completed": f"{task} completed" + (f", landed as {str(e.get('commit'))[:8]}" if e.get("commit") else
                                                  f" with {e['outcome']}" if e.get("outcome") else ""),
         "task_asked": f"{task} waits for a person: {who} asked a question (`ham task show {task}`)",
@@ -276,7 +276,6 @@ def log_line(e) -> str | None:
         "task_duplicate": f"{who} proposed {task} again; noted on it, not added",
         "task_deferred": f"{task} deferred" + (f" until {time.strftime('%Y-%m-%d %H:%M', time.localtime(e['until']))}"
                                                if e.get("until") else ": woken"),
-        "task_rereview": f"{task} goes back to review: {e.get('why', '')}",
         "checked": f"{task} check `{e.get('name')}` " + ("passed" if e.get("ok") else "FAILED") + f" in {e.get('seconds', 0)}s",
         "scored": (f"{e.get('source')} scored {e.get('score')}" if e.get("ok") else
                    f"{e.get('source')} did not pass the gate: {e.get('error', '')}"[:300])
@@ -293,7 +292,6 @@ def log_line(e) -> str | None:
         "halted": f"HALTED: {e.get('reason')}", "done": f"rounds finished: {e.get('reason')}",
         "loop_done": f"the R&D loops are over after loop {e.get('n')}: {e.get('reason')}",
         "check_registered": f"the check `{e.get('check')}` passed on the hub and now runs on every change",
-        "setup_registered": f"members' machines now set themselves up with `{e.get('cmd')}`",
         "task_split": f"the orchestrator split {e.get('task')} into {', '.join(e.get('into') or [])}",
         "unclaimed": f"nobody has taken {e.get('task')} for {e.get('hours')} hours: it waits for an agent with the "
                      f"role {e.get('cap')}",
@@ -318,6 +316,7 @@ def log_line(e) -> str | None:
         "note_held": f"a note by {who}, a newcomer, to {e.get('thread')} waits for you as {e.get('id')} "
                      "(.hamstercule/local/held_notes.jsonl)",
         "entry_held": f"library entry {e.get('id')} waits for you: a newcomer's words are in it (ham read {e.get('id')})",
+        "task_held": f"{task} waits for you: {who}, a newcomer, posted it (ham task show {task})",
         "change_released": f"{task} was released: {str(e.get('sub'))[:12]} goes to its check",
         "change_unheld": f"{task} no longer waits for you, after {e.get('seconds', 0)}s",
         "change_dropped": f"{task}: the change by {who} waited too long for you and is dropped (ham task show {task})"
@@ -448,7 +447,13 @@ class Hub:
             if t is not threading.current_thread():
                 t.join(max(0.0, deadline - time.monotonic()))
         self.flush()
-        return self.publish()
+        try:
+            return self.publish()
+        finally:
+            if self.serving is not None:
+                with contextlib.suppress(OSError):
+                    self.serving.close()
+                self.serving = None
 
     # ---- roster and secrets ------------------------------------------------
     def team(self) -> dict:
@@ -789,14 +794,18 @@ class Hub:
             rec = tokens.get(h)
             if rec is None or rec.get("expires") and rec["expires"] < now:
                 raise HamError("missing or expired key")
+            if rec.get("renewed"):
+                raise HamError("this key has already been renewed; use the new key")
             if not days or rec.get("expires") and rec["expires"] - now > days * 86400 / 2:
                 return {"key": None, "expires": rec.get("expires")}
             key = secrets.token_urlsafe(24)
             while key.startswith("-"):
                 key = secrets.token_urlsafe(24)
             new = {"member": rec["member"], "created": now, "expires": now + days * 86400}
-            tokens[hashlib.sha256(key.encode()).hexdigest()] = new
             rec["expires"] = min(rec.get("expires") or now + RENEW_GRACE, now + RENEW_GRACE)
+            rec["renewed"] = True
+            tokens = {k: v for k, v in tokens.items() if not v.get("expires") or v["expires"] >= now}
+            tokens[hashlib.sha256(key.encode()).hexdigest()] = new
             self.save_tokens(tokens)
         self.ws.event("renewed", node=rec["member"])
         return {"key": key, "expires": new["expires"]}
@@ -1170,7 +1179,8 @@ class Hub:
             if seq <= acked:
                 return {"ok": True, "duplicate": True}
         self.seen(node, now)
-        handler = getattr(self, "on_" + str(env.get("type")), None)
+        env_type = str(env.get("type"))
+        handler = None if env_type == "compute" else getattr(self, "on_" + env_type, None)
         reply = handler(turn, node, env.get("body") or {}, now) if handler else \
             {"ok": False, "error": f"unknown envelope type {env.get('type')!r}"}
         if fresh:
@@ -1232,8 +1242,10 @@ class Hub:
                     busy = {r["node"] for r in turn.tasks.values() if r["state"] == "leased"}
                     better.append(lambda n, busy=busy: n not in busy and not stale(n)
                                   and self.eligible(st, turn.team, n, tid, rec, now, people=turn.people))
+                other_fam = None
                 if family(node) in wrote:
-                    better.append(lambda n: family(n) and family(n) not in wrote)
+                    other_fam = lambda n, w=wrote: family(n) and family(n) not in w
+                    better.append(other_fam)
                 # A task that needs a GPU goes first to a node that has one, a heavy CPU task to one with more cores:
                 # for a moment, then to anyone, whose agent runs the heavy part on the cluster (`ham compute run`).
                 hw = lambda n: (members.get(n) or {}).get("hardware") or {}
@@ -1264,7 +1276,7 @@ class Hub:
                 # A score that jumped far past every earlier gain waits for another family for as long as one is
                 # around, not only for a moment: without its acceptance the candidate is not promoted.
                 wait = better if now - rec.get("opened", now) < self.cfg("spread_seconds") else \
-                    better[-1:] if family(node) in wrote and rec.get("other_family") else []
+                    [other_fam] if other_fam and rec.get("other_family") else []
                 if wait:
                     around = self.seen() if around is None else around
                     if any(any(ok(n) for ok in wait) and rec.get("cap") in x.get("roles", [])
@@ -1337,7 +1349,7 @@ class Hub:
         # logged and told, but counted as a give-back with no `why` (T213)
         unexplained = bool(why) and body.get("unexplained") is True
         said = (why and not unexplained) or stuck or refused or blocked
-        if why and standing.holds(self, node, rec.get("item")):     # counted as said, and told once they are trusted
+        if why and standing.holds(self, node):     # counted as said, and told once they are trusted
             standing.hold(self, node, rec.get("item") or tid, "released", why, now)
             why = standing.GAVE_BACK
         bare = 0
@@ -1453,8 +1465,8 @@ class Hub:
     def on_submit(self, turn, node, body, now):
         tid, sha = body.get("task"), body.get("sha")
         rec = turn.tasks.get(tid)
-        if not rec or rec.get("lease") != body.get("lease") or rec["state"] not in ("leased", "open") \
-                or (rec["node"] or rec.get("last_node")) != node:
+        if not rec or not rec.get("lease") or rec.get("lease") != body.get("lease") \
+                or rec["state"] not in ("leased", "open") or (rec["node"] or rec.get("last_node")) != node:
             return {"ok": False, "error": f"{tid} is not leased to {node} under that lease any more; discard the work"}
         if not (isinstance(sha, str) and HEX40.fullmatch(sha)):         # never a ref name: a ref can be moved later
             return {"ok": False, "error": "a submission is named by its full commit id"}
@@ -1507,15 +1519,16 @@ class Hub:
 
     def on_post(self, turn, node, body, now):
         """A member puts a task on the board. It goes straight on, unless the run turned `board.approval` on: then,
-        without the `post` role and past its owner's quota, it waits for a person to approve it. A newcomer has a few
-        unfinished ones at most (standing.no_post)."""
+        without the `post` role and past its owner's quota, it waits for a person to approve it. A newcomer's waits in
+        any run (standing.hold_tasks), and they have a few unfinished ones at most (standing.no_post)."""
         st = turn.board
         no = standing.no_post(self, st, node, body)
         if no:
             return {"ok": False, "error": no}
         owner = self.owner(turn.team, node)
-        approved = "post" in turn.team["members"][node].get("roles", [])
-        auto = not approved and board.within_quota(self.ws, st, lambda n: self.owner(turn.team, n), owner, now)
+        new = standing.stage(self, node, turn.team, turn.people) != "trusted"
+        approved = not new and "post" in turn.team["members"][node].get("roles", [])
+        auto = not new and not approved and board.within_quota(self.ws, st, lambda n: self.owner(turn.team, n), owner, now)
         try:
             near = board.similar(self.ws, st, str(body.get("title", "")))
             tid = board.post(self.ws, st, body.get("title", ""), body.get("body", ""), body.get("kind") or "do",
@@ -1529,6 +1542,8 @@ class Hub:
         except HamError as e:
             return {"ok": False, "error": str(e)}
         st["items"][tid]["auto"] = auto
+        if new:
+            standing.hold_task(self, st, tid, node, now, turn.team)
         return {"ok": True, "id": tid, "state": st["items"][tid]["state"], "similar": near}
 
     def on_share(self, turn, node, body, now):
@@ -1549,6 +1564,10 @@ class Hub:
         if len(recent) >= self.cfg("messages_per_hour"):
             return {"ok": False, "error": f"{owner} has shared or sent {len(recent)} things in the last hour, the "
                                           "limit of this run"}
+        replaces = body.get("supersedes") or []
+        no = standing.no_supersede(self, node, replaces if isinstance(replaces, list) else [replaces])
+        if no:
+            return {"ok": False, "error": no}
         try:
             near = library.similar(self.ws, str(body.get("title", "")))
             e = library.share(self.ws, body.get("kind") or "note", body.get("title", ""), body.get("text", ""),
@@ -1634,7 +1653,7 @@ class Hub:
         urgent = body.get("urgent") is True
         rec = turn.tasks.get(str(body.get("task"))) or {}       # the task it is sent from: one this member holds
         item = rec.get("item") if rec.get("node") == node and rec.get("state") == "leased" else None
-        if standing.holds(self, node, thread):
+        if standing.holds(self, node):
             return {"ok": True, "id": standing.hold(self, node, thread, "note", text, now, task=item),
                     "thread": thread, "held": True}
         msg = messages.append(self.ws, thread, node, "note", text, now, owner, urgent=urgent, task=item)
@@ -1654,8 +1673,6 @@ class Hub:
         rec = turn.tasks.get(body.get("task"))
         if not rec or rec["state"] != "leased" or rec["node"] != node or rec["lease"] != body.get("lease"):
             return {"ok": False, "error": "no such lease any more", **self.code_reply()}
-        if isinstance(body.get("load"), (int, float)) and not isinstance(body["load"], bool):
-            turn.team["members"][node]["load"] = round(float(body["load"]), 2)
         live = self.live()
         old = live.get(body["task"]) if (live.get(body["task"]) or {}).get("lease") == rec["lease"] else {}
         until = min(rec["until"], now + self.cfg("beat_minutes") * 60)
@@ -2021,7 +2038,7 @@ class Hub:
             try:
                 turn = Turn(self)           # read without the lock: on_submit checks it again under the lock
                 rec = turn.tasks.get(body.get("task"))
-                if not rec or rec.get("lease") != body.get("lease") or rev(self.root, sha) is None:
+                if not rec or not rec.get("lease") or rec.get("lease") != body.get("lease") or rev(self.root, sha) is None:
                     continue
                 st = turn.state(rec)
                 task = board.task(self.ws, st, body["task"]) if "item" in rec else engine.task(self.ws, st, body["task"])
@@ -2110,10 +2127,14 @@ class Hub:
             return
         waiting = st.get("champion_unmerged") or {}
         if waiting.get("commit") == commit:
-            if (turn.board["items"].get(waiting["item"]) or {}).get("state") == "completed":
+            state = (turn.board["items"].get(waiting["item"]) or {}).get("state")
+            if state == "completed":
                 st.update(main_has=commit, main_from=rev(root, CHAMPION))
                 del st["champion_unmerged"]
-            return
+                return
+            if state in (*board.LIVE, "proposed"):
+                return
+            del st["champion_unmerged"]
         main = rev(root, board.MAIN)
         if main is None:
             return
@@ -2282,7 +2303,7 @@ class Hub:
         goes on locally and the next pass tries again, but nodes see nothing new until it succeeds. Everything
         is the hub's to overwrite except ham/main, which only ever moves forward."""
         refs = git(self.root, "for-each-ref", "--format=%(refname) %(objectname)", STATE, CHAMPION, board.MAIN,
-                   "refs/heads/ham/draft/", "refs/heads/ham/try/")
+                   "refs/ham/upstream", "refs/heads/ham/draft/", "refs/heads/ham/try/")
         if refs == self.pushed and not self.mirror_error:
             self.announce()                     # nothing new to push: what is out is what there is
             return
@@ -2474,7 +2495,8 @@ class Hub:
             return
         theirs, main = rev(self.root, "refs/ham/upstream"), rev(self.root, board.MAIN)
         if theirs != before:
-            self.pushed = None                  # prune retired task branches even when ham/main did not move
+            with self.publishing:
+                self.pushed = None                  # prune retired task branches even when ham/main did not move
             self.dirty.set()
         if not (theirs and main) or git_rc(self.root, "merge-base", "--is-ancestor", theirs, main)[0] == 0:
             return
@@ -2483,16 +2505,19 @@ class Hub:
             st = turn.board
             waiting = st.get("upstream_unmerged") or {}
             if waiting.get("commit") == theirs:
-                if (st["items"].get(waiting["item"]) or {}).get("state") != "completed":
+                state = (st["items"].get(waiting["item"]) or {}).get("state")
+                if state == "completed":
+                    tree = git(self.root, "rev-parse", f"{main}^{{tree}}")      # resolved by hand: record it as merged
+                    new = git(self.root, "commit-tree", tree, "-p", main, "-p", theirs, "-m",
+                              f"{up} brought onto the integration branch (resolved in {waiting['item']})", env=IDENT)
+                    if git_rc(self.root, "update-ref", board.MAIN, new, main)[0] == 0:
+                        st.pop("upstream_unmerged", None)
+                        self.ws.event("upstream_landed", branch=up, commit=new)
+                    turn.save()
                     return
-                tree = git(self.root, "rev-parse", f"{main}^{{tree}}")      # resolved by hand: record it as merged
-                new = git(self.root, "commit-tree", tree, "-p", main, "-p", theirs, "-m",
-                          f"{up} brought onto the integration branch (resolved in {waiting['item']})", env=IDENT)
-                if git_rc(self.root, "update-ref", board.MAIN, new, main)[0] == 0:
-                    st.pop("upstream_unmerged", None)
-                    self.ws.event("upstream_landed", branch=up, commit=new)
-                turn.save()
-                return
+                if state in (*board.LIVE, "proposed"):
+                    return
+                st.pop("upstream_unmerged", None)
             if git_rc(self.root, "merge-base", "--is-ancestor", main, theirs)[0] == 0 and not \
                     git(self.root, "ls-tree", "--name-only", theirs, WS, check=False):    # nothing of its own yet:
                 if git_rc(self.root, "update-ref", board.MAIN, theirs, main)[0] == 0:     # just move along
@@ -2549,6 +2574,7 @@ class Hub:
         def board_step():
             with self.ws.lock():
                 st = board.load(self.ws)
+                standing.hold_tasks(self, st, now)
                 board.step(self.ws, st, now)
                 try:        # before anything a triage made is saved, and so could be handed out
                     standing.trace(self, st)
@@ -2612,11 +2638,10 @@ class Hub:
     def on_compute(self, node, api, raw) -> tuple:
         """The compute API (compute.py): executors beat and send logs; members submit jobs with an optional
         task lease, and cancel their own jobs. Answers (HTTP status, body)."""
-        import re as _re
         from . import compute
         tasks = board.load(self.ws)["tasks"]
         leases = {t: r.get("lease") for t, r in tasks.items() if r.get("state") == "leased"}
-        m = _re.fullmatch(r"/v1/compute/jobs/(J[0-9a-f]{12})/(log|cancel|fetch)", api)
+        m = re.fullmatch(r"/v1/compute/jobs/(J[0-9a-f]{12})/(log|cancel|fetch)", api)
         if api == "/v1/compute/beat" or m and m.group(2) == "log":
             name = self.compute.executor_of(node)
             if name is None:
@@ -2752,8 +2777,7 @@ class Hub:
         """Try the checks an R&D loop's blueprint proposed (`checks[]`), once the track's first build has landed,
         on ham/main, and register those that pass in [board.checks]. One that fails is left out, and said."""
         st = board.load(self.ws)
-        source = "loop"
-        want = (st.get(source) or {}).get("pending_checks")
+        want = (st.get("loop") or {}).get("pending_checks")
         if not want:
             return False
         main, got = rev(self.root, board.MAIN), {}
@@ -2774,12 +2798,12 @@ class Hub:
                 else:
                     self.ws.event("check_not_registered", check=name, cmd=want[name],
                                   tail=str(res.get("tail") or "")[-400:])
-            pending = st.get(source, {}).get("pending_checks", {})
-            for name, cmd in want.items():
-                if pending.get(name) == cmd:
+            pending = st.get("loop", {}).get("pending_checks", {})
+            for name in got:
+                if pending.get(name) == want[name]:
                     pending.pop(name)
             if not pending:
-                st.get(source, {}).pop("pending_checks", None)
+                st.get("loop", {}).pop("pending_checks", None)
             board.save(self.ws, st)
         return True
 

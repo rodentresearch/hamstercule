@@ -294,7 +294,7 @@ class Executor:
                 except (TypeError, ValueError, IndexError):
                     continue
                 now = self.born(pid)
-                if pid <= 1 or pid == os.getpid() or (now is not None and when is not None and now != when):
+                if pid <= 1 or pid == os.getpid() or when is None or (now is not None and now != when):
                     continue
                 try:
                     os.killpg(pid, signal.SIGKILL)
@@ -413,21 +413,27 @@ class Executor:
         runtime, when the runtime does not say where, or when it is the same filesystem."""
         if not self.runtime:
             return None
-        if self.store is None:          # asked once: it does not move while the executor runs
-            self.store = ""
+        with self.mu:
+            store = self.store
+        if store is None:               # asked once: it does not move while the executor runs
             fmt = "{{.DockerRootDir}}" if self.docker else "{{.Store.GraphRoot}}"
+            found = ""
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 got = subprocess.run([self.runtime, "info", "--format", fmt], capture_output=True, text=True,
                                      timeout=60, env=self.env)
-                self.store = got.stdout.strip() if got.returncode == 0 else ""
-        if not self.store:
+                found = got.stdout.strip() if got.returncode == 0 else ""
+            with self.mu:
+                if self.store is None:
+                    self.store = found
+                store = self.store
+        if not store:
             return None
         try:
-            if os.stat(self.store).st_dev == os.stat(self.dir).st_dev:
+            if os.stat(store).st_dev == os.stat(self.dir).st_dev:
                 return None
         except OSError:
             return None
-        return compute.disk_here(self.store)
+        return compute.disk_here(store)
 
     def serve(self, stop=None, every=None) -> int:
         """Serve the runs at the address until `stop`: a `link` for each, started as a run appears there and
@@ -445,7 +451,7 @@ class Executor:
                     self.out(f"serving the compute jobs of {', '.join(hubs)}" if hubs else
                              f"no run at {self.hub} knows this executor's key yet")
             for h in hubs:
-                if h not in links:
+                if h not in links or not links[h][1].is_alive():
                     ends = threading.Event()
                     links[h] = (ends, threading.Thread(target=self.link, args=(h, ends, every), daemon=True))
                     links[h][1].start()
@@ -493,7 +499,8 @@ class Executor:
                 if slots:
                     self.slots = slots
             if slots:
-                subprocess.run([self.tsp, "-S", str(slots)], capture_output=True, timeout=30, env=self.env)
+                with contextlib.suppress(OSError, subprocess.SubprocessError):
+                    subprocess.run([self.tsp, "-S", str(slots)], capture_output=True, timeout=30, env=self.env)
             for jid in reply.get("stop") or []:
                 self.stop(jid, hub)
             for job in reply.get("start") or []:
@@ -535,12 +542,15 @@ class Executor:
             self.out(f"could not move to the hub's code {want[:10]} yet: {why}")
 
     def stop(self, jid, hub=None):
+        proc, kids, container = None, (), None
         with self.mu:
             r = self.running.get(jid)
             if r and (hub is None or r.get("hub") == hub):
                 r["stopped"] = True
                 if r["proc"] is not None:
-                    self.kill(r["proc"], r.get("kids") or (), jid if r.get("container") else None)
+                    proc, kids, container = r["proc"], tuple(r.get("kids") or ()), jid if r.get("container") else None
+        if proc is not None:
+            self.kill(proc, kids, container)
 
     @staticmethod
     def kids(p) -> list:
@@ -549,7 +559,10 @@ class Executor:
         try:
             return [int(x) for x in Path(f"/proc/{p.pid}/task/{p.pid}/children").read_text().split()]
         except (OSError, ValueError):
-            got = subprocess.run(["pgrep", "-P", str(p.pid)], capture_output=True, text=True).stdout.split()
+            try:
+                got = subprocess.run(["pgrep", "-P", str(p.pid)], capture_output=True, text=True, timeout=10).stdout.split()
+            except (OSError, subprocess.SubprocessError):
+                return []
             return [int(x) for x in got if x.isdigit()]
 
     def kill(self, p, kids=(), jid=None):
@@ -593,8 +606,10 @@ class Executor:
         try:
             ids = subprocess.run([self.runtime, "images", "-q", "--no-trunc", "--filter", "label=ham.hash"],
                                  capture_output=True, text=True, timeout=60, env=self.env).stdout.split()
-            got = subprocess.run([self.runtime, "image", "inspect", *dict.fromkeys(ids + sorted(self.pulled))],
-                                 capture_output=True, text=True, timeout=60, env=self.env) if ids or self.pulled else None
+            with self.mu:
+                pulled = sorted(self.pulled)
+            got = subprocess.run([self.runtime, "image", "inspect", *dict.fromkeys(ids + pulled)],
+                                 capture_output=True, text=True, timeout=60, env=self.env) if ids or pulled else None
             infos = json.loads(got.stdout or "[]") if got else []
         except (OSError, subprocess.SubprocessError, ValueError):
             return self.images_seen
@@ -609,7 +624,8 @@ class Executor:
         q = shlex.quote
         if c.get("image"):
             ref = c["image"]
-            self.pulled.add(ref)
+            with self.mu:
+                self.pulled.add(ref)
             make = f"{q(rt)} pull {q(ref)}"
         else:
             df = (wt / c["dockerfile"]).resolve()

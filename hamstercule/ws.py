@@ -203,42 +203,139 @@ def norm_pattern(pat: str) -> str:
     return pat
 
 
-def _pattern(pat):
-    """A glob as a regular expression, with the meaning glob.glob(recursive=True) gives it."""
-    hit = _PATTERNS.get(pat)
-    if hit is not None:
-        return hit
-    norm, out, i = norm_pattern(pat), "", 0
+def _glob_tokens(norm: str) -> list:
+    """Compile a normalized glob into linear-time NFA tokens so crafted patterns cannot trigger regex backtracking."""
+    toks, i = [], 0
     while i < len(norm):
         if norm.startswith("**/", i):
-            out, i = out + "(?:[^/]*/)*", i + 3
+            toks.append(("dstar_slash", None))
+            i += 3
         elif norm.startswith("**", i):
-            out, i = out + ".*", i + 2
+            toks.append(("dstar", None))
+            i += 2
         elif norm[i] == "*":
-            out, i = out + "[^/]*", i + 1
+            toks.append(("star", None))
+            i += 1
         elif norm[i] == "?":
-            out, i = out + "[^/]", i + 1
+            toks.append(("q", None))
+            i += 1
         elif norm[i] == "[" and "]" in norm[i + 2:]:
-            j = norm.index("]", i + 2)              # `[]abc]`: a ] first in the class is one of its characters
+            j = norm.index("]", i + 2)
             body = norm[i + 1:j]
             neg = body[:1] in ("!", "^")
             body = body[1:] if neg else body
-            out, i = out + "[" + ("^" if neg else "") + body.replace("\\", "\\\\") + "]", j + 1
+            try:
+                rx = re.compile("[" + ("^" if neg else "") + body.replace("\\", "\\\\") + "]")
+            except re.error:
+                toks.extend(("lit", ch) for ch in norm[i:j + 1])
+            else:
+                toks.append(("cls", rx))
+            i = j + 1
         else:
-            out, i = out + re.escape(norm[i]), i + 1
-    try:
-        rx = re.compile(out)
-    except re.error:                                # `[z-a]`: no file matches a range that is backwards
-        rx = re.compile(re.escape(norm))
+            toks.append(("lit", norm[i]))
+            i += 1
+    return toks
+
+
+def _glob_match(toks: list, text: str) -> bool:
+    """NFA simulation over `_glob_tokens`: guaranteed O(len(toks) * len(text)), never exponential."""
+    n = len(toks)
+
+    def advance_eps(states: set) -> set:
+        stack = list(states)
+        while stack:
+            s = stack.pop()
+            if isinstance(s, int) and s < n and toks[s][0] in ("dstar_slash", "dstar", "star"):
+                if s + 1 not in states:
+                    states.add(s + 1)
+                    stack.append(s + 1)
+        return states
+
+    states = advance_eps({0})
+    # For `**/`, track an in-segment state `(s, True)` when consuming chars inside a directory segment until `/`.
+    for ch in text:
+        nxt = set()
+        for st in states:
+            if isinstance(st, tuple):
+                s = st[0]
+                if ch == "/":
+                    nxt.add(s)
+                    nxt.add(s + 1)
+                else:
+                    nxt.add((s, True))
+                continue
+            if st >= n:
+                continue
+            kind, arg = toks[st]
+            if kind == "dstar_slash":
+                if ch == "/":
+                    nxt.add(st)
+                    nxt.add(st + 1)
+                else:
+                    nxt.add((st, True))
+            elif kind == "dstar":
+                nxt.add(st)
+            elif kind == "star":
+                if ch != "/":
+                    nxt.add(st)
+            elif kind == "q":
+                if ch != "/":
+                    nxt.add(st + 1)
+            elif kind == "cls":
+                if arg.fullmatch(ch):
+                    nxt.add(st + 1)
+            elif kind == "lit":
+                if len(arg) == 1 and ch == arg:
+                    nxt.add(st + 1)
+        states = advance_eps(nxt)
+        if not states:
+            return False
+    return n in states
+
+
+def _pattern(pat):
+    """A glob matcher with the meaning glob.glob(recursive=True) gives it."""
     with _CACHE:
-        _remember(_PATTERNS, pat, rx)
-    return rx
+        hit = _PATTERNS.get(pat)
+    if hit is not None:
+        return hit
+    norm = norm_pattern(pat)
+    if len(re.findall(r"\*+", norm)) > 1:
+        toks = _glob_tokens(norm)
+        matcher = lambda rel, _t=toks: _glob_match(_t, rel)
+    else:
+        out, i = "", 0
+        while i < len(norm):
+            if norm.startswith("**/", i):
+                out, i = out + "(?:[^/]*/)*", i + 3
+            elif norm.startswith("**", i):
+                out, i = out + ".*", i + 2
+            elif norm[i] == "*":
+                out, i = out + "[^/]*", i + 1
+            elif norm[i] == "?":
+                out, i = out + "[^/]", i + 1
+            elif norm[i] == "[" and "]" in norm[i + 2:]:
+                j = norm.index("]", i + 2)              # `[]abc]`: a ] first in the class is one of its characters
+                body = norm[i + 1:j]
+                neg = body[:1] in ("!", "^")
+                body = body[1:] if neg else body
+                out, i = out + "[" + ("^" if neg else "") + body.replace("\\", "\\\\") + "]", j + 1
+            else:
+                out, i = out + re.escape(norm[i]), i + 1
+        try:
+            rx = re.compile(out)
+        except re.error:                                # `[z-a]`: no file matches a range that is backwards
+            rx = re.compile(re.escape(norm))
+        matcher = rx.fullmatch
+    with _CACHE:
+        _remember(_PATTERNS, pat, matcher)
+    return matcher
 
 
 def globbed(patterns, rel) -> bool:
     """Does any of these globs cover this repo-relative path? `*` and `?` stay inside one path component, `**`
     spans any number of them, so `**/conftest.py` covers a conftest.py at any depth, the top included."""
-    return any(_pattern(pat).fullmatch(rel) for pat in patterns or [])
+    return any(_pattern(pat)(rel) for pat in patterns or [])
 
 
 def fingerprint(path: Path) -> dict:
@@ -441,7 +538,7 @@ class Workspace:
                 except ValueError:
                     pass
         snap = pickle.dumps(out, pickle.HIGHEST_PROTOCOL)
-        if end:
+        if end or start == 0:
             with _CACHE:
                 _remember(_LINES, key, (st.st_ino, start + end, out, snap))
         tail = data[end:]

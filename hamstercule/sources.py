@@ -75,9 +75,15 @@ def _fenced(text) -> str:
     everything after it in the library entry look like code, or like the post."""
     opened = None
     for ln in text.splitlines():
-        m = re.match(r" {0,3}(`{3,}|~{3,})", ln)
-        if m and (opened is None or m.group(1)[0] == opened[0] and len(m.group(1)) >= len(opened)):
-            opened = None if opened else m.group(1)
+        m = re.match(r" {0,3}(`{3,}|~{3,})(.*)$", ln)
+        if not m:
+            continue
+        mark, tail = m.group(1), m.group(2)
+        if opened is None:
+            if not (mark[0] == "`" and "`" in tail):    # CommonMark: backtick info string cannot contain backticks
+                opened = mark
+        elif mark[0] == opened[0] and len(mark) >= len(opened) and not tail.strip():
+            opened = None
     return text + ("\n" + opened if opened else "")
 
 

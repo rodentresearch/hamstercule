@@ -274,7 +274,7 @@ def _parse_python(wt, files) -> tuple:
             elif isinstance(node, ast.ImportFrom):
                 if node.level:
                     up = pkg.split(".") if pkg else []
-                    up = up[:len(up) - (node.level - 1)] if node.level > 1 else up
+                    up = up[:max(0, len(up) - (node.level - 1))] if node.level > 1 else up
                     base = ".".join(up + ([node.module] if node.module else []))
                     exact = by_dot.get(base) if base else None
                 else:
@@ -292,7 +292,7 @@ def _parse_python(wt, files) -> tuple:
                         imported.add(sub)
                         alias_map[a.asname or a.name] = sub
                     elif exact:
-                        sym_map[a.asname or a.name] = exact
+                        sym_map[a.asname or a.name] = (exact, a.name)
         for dst in imported:
             if dst != f:
                 edges.append((f, dst, 2.0, ""))
@@ -306,7 +306,7 @@ def _parse_python(wt, files) -> tuple:
                     bare_attr[node.attr] += 1
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
                 if node.id in sym_map:
-                    qual[(sym_map[node.id], node.id)] += 1
+                    qual[sym_map[node.id]] += 1
                 else:
                     bare_name[node.id] += 1
         for (dst, ident), n in qual.items():

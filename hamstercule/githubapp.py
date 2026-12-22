@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import html
+import http.client
 import http.server
 import json
 import os
@@ -82,11 +83,16 @@ def request(method, path, body=None, bearer=None, raw=False):
                                       + (f": {why}" if why else ""), e.code) from None
             if urllib.parse.urlsplit(to).scheme != urllib.parse.urlsplit(API).scheme:
                 raise GitHubError("GitHub sent a redirect to an address that is not https")
-            with _OPEN(urllib.request.Request(to, headers={"User-Agent": "hamstercule"}), timeout=60) as r:
-                data = r.read(MAX_ANSWER)
+            try:
+                with _OPEN(urllib.request.Request(to, headers={"User-Agent": "hamstercule"}), timeout=60) as r:
+                    data = r.read(MAX_ANSWER)
+            except urllib.error.HTTPError as e2:
+                with e2:
+                    raise GitHubError(f"GitHub answered {e2.code} to redirect for {method} {path.split('?')[0]}",
+                                      e2.code) from None
     except GitHubError:
         raise
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
         raise GitHubError(f"cannot reach GitHub: {getattr(e, 'reason', e)}") from None
     if raw:
         return data
@@ -263,7 +269,7 @@ def create(owner, out=print, host=None, port=0, wait=1800, opened=None) -> dict:
     form = f"{WEB}/organizations/{urllib.parse.quote(owner, safe='')}/settings/apps/new" if kind == "Organization" \
         else f"{WEB}/settings/apps/new"
     host, secret, state = host or listen_on(), secrets.token_urlsafe(16), secrets.token_urlsafe(24)
-    got, done = {}, threading.Event()
+    got, done, convert_lock = {}, threading.Event(), threading.Lock()
 
     class Page(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -288,14 +294,18 @@ def create(owner, out=print, host=None, port=0, wait=1800, opened=None) -> dict:
                     "<script>document.getElementById('f').submit()</script>")))
             elif at.path == f"/{secret}/done" and secrets.compare_digest(asked.get("state", ""), state) \
                     and asked.get("code") and not done.is_set():
-                try:
-                    app = save(request("POST", f"/app-manifests/{urllib.parse.quote(asked['code'], safe='')}/conversions"))
-                except (HamError, KeyError, TypeError) as e:
-                    self.answer(502, _page("That did not work", f"<p>{html.escape(str(e))}</p>"))
-                    return
-                got.update(app)
-                self.answer(302, b"", Location=install_url(app))
-                done.set()
+                with convert_lock:
+                    if done.is_set():
+                        self.answer(404, _page("Nothing here", ""))
+                        return
+                    try:
+                        app = save(request("POST", f"/app-manifests/{urllib.parse.quote(asked['code'], safe='')}/conversions"))
+                    except (HamError, KeyError, TypeError) as e:
+                        self.answer(502, _page("That did not work", f"<p>{html.escape(str(e))}</p>"))
+                        return
+                    got.update(app)
+                    self.answer(302, b"", Location=install_url(app))
+                    done.set()
             else:
                 self.answer(404, _page("Nothing here", ""))
 

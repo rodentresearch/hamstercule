@@ -248,7 +248,7 @@ def rules_in(text, loose=False, polarity=False) -> list:
             if inside and depth > level:            # a subsection of the rules is rules too, and keeps the
                 close_item()                        # section's polarity unless it states its own
                 close_para()
-                neg = name in NEGATIVE or base
+                neg = True if name in NEGATIVE else False if name in RULE_HEADS else base
                 label = len(items) if lab else None
                 continue
             close_section()
@@ -269,7 +269,7 @@ def rules_in(text, loose=False, polarity=False) -> list:
         else:
             close_item()
             close_para()
-            if inside and level == 7 and items:         # a `Must not:` list ends at the first blank line
+            if inside and level == 7 and (items or found):  # a `Must not:` list/paragraph ends at the first blank line
                 close_section()
                 inside = neg = base = False
             elif label is not None and len(items) > label:     # so does one within a section: what follows
@@ -799,7 +799,7 @@ def digest(ws, st) -> str:
         "the hub", quoted=False, checked=True), {**rule(
         "Assign a direction that a ledger dead end excluded, or reword a standing instruction", "the hub",
         quoted=False, checked=True), "not": True}])
-    out += ["", must.replace("this task", "every plan"), "", "## Directions", ""]
+    out += ["", must, "", "## Directions", ""]
     if not dirs:
         out += ["None yet. This plan must open the first directions, each with a source.", ""]
     for did, d in dirs.items():

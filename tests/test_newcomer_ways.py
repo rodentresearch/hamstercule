@@ -83,7 +83,7 @@ class Ways(unittest.TestCase):
         self.assertIn(f"ham/tasks/{a}-add-mul", self.public()[1])
 
         # what alice makes for a task the newcomer posted is kept back too
-        b = m.post("tidy calc", body="add the workflow", check="tests")["id"]
+        b = test_standing.approved(self, m.post("tidy calc", body="add the workflow", check="tests")["id"])
         self.assertEqual(self.hand_in(self.t.nodes["alice"], {b: {"write": {"b.yml": "x\n"}}}), [b])
         self.assertEqual(self.public("b.yml")[1], [])
 
@@ -188,7 +188,7 @@ class Ways(unittest.TestCase):
         a = self.post()
         self.hand_in(m, {a: self.write("bad")})
         sub = self.item(a)["sub"]
-        b = m.post("tidy calc", body="x", check="tests")["id"]
+        b = test_standing.approved(self, m.post("tidy calc", body="x", check="tests")["id"])
         self.hand_in(alice, {b: self.write("b")})
         self.t.clock += 7 * DAY - 60
         self.settle()

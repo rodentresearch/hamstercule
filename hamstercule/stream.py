@@ -983,13 +983,11 @@ def _rules_digest() -> str:
     """The first 16 hex characters of a sha256 over the classifier's tables and the source of its functions: any
     change to a rule changes it. Pinned per CLASSIFIER in the tests."""
     tables = [TOOLS, SHELL_TOOLS, PATH_KEYS, SHELL_MAX, sorted(_READERS), _GREPS, _AWKS, _SEARCHERS, _EDITORS,
-              _RUNNERS, _OTHERS, _STRUCTURAL, _CONTROL, _SHELLS, _GIT, _HAM, _VALUED, _FLOW, _SSH]
-    if "_python_effects" in globals():
-        tables += [HEREDOC_MAX, _PY_OPEN, _PY_PATHS, _PY_FS, _PY_PATH_WRITE, _PY_PATH_MOVE, _PY_PATH_READ,
-                   _PY_PATHISH, _PY_OPAQUE, _PY_OPAQUE_PREFIX]
-    names = ["_classify", "_close", "_scan", "_commands", "_program", "_stage", "_merge", "_keywords", "shell_kinds"]
-    if "_python_effects" in globals():
-        names.append("_python_effects")
+              _RUNNERS, _OTHERS, _STRUCTURAL, _CONTROL, _SHELLS, _GIT, _HAM, _VALUED, _FLOW, _SSH,
+              HEREDOC_MAX, _PY_OPEN, _PY_PATHS, _PY_FS, _PY_PATH_WRITE, _PY_PATH_MOVE, _PY_PATH_READ,
+              _PY_PATHISH, _PY_OPAQUE, _PY_OPAQUE_PREFIX]
+    names = ["_classify", "_close", "_scan", "_commands", "_program", "_stage", "_merge", "_keywords", "shell_kinds",
+             "_python_effects"]
     sources = []
     for name in names:
         try:
@@ -1308,7 +1306,8 @@ class Stream:
                 # Antigravity 1.5 ends a step with neither what it was given nor what came of it: four different
                 # edits of one file would look like one call repeated. With no result there is no loop to tell.
                 if any(x not in (None, "", {}, []) for x in said):
-                    self.step(name, args or (was[1] if was else {}), [*said, state])
+                    self.step(name, digest(args) if args else (was[1] if was else digest({})), [*said, state],
+                              line=was[2] if was else brief(name, args, self.root))
         elif t == "result":
             self.results += 1
             self.status = e.get("status") or self.status

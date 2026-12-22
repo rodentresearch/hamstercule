@@ -246,9 +246,10 @@ def check_plan(ws, st, t):
         _req(b, "body", str, errs, w)
         if b.get("kind", "do") not in ("do", "research"):
             errs.append(f"{w}kind: do (a change to the project) or research (a written answer)")
-        if b.get("direction") is not None and b["direction"] not in dirs and b["direction"] not in new_ids:
+        if b.get("direction") is not None and (not isinstance(b["direction"], str)
+                                             or b["direction"] not in dirs and b["direction"] not in new_ids):
             errs.append(f"{w}direction: unknown direction {b['direction']!r}")
-        if b.get("check") and b["check"] not in ws.cfg["board"]["checks"]:
+        if b.get("check") and (not isinstance(b["check"], str) or b["check"] not in ws.cfg["board"]["checks"]):
             errs.append(f"{w}check: not one of the project's checks ({', '.join(ws.cfg['board']['checks']) or 'none are set'})")
     lit = _list(plan, "literature", errs)
     for i, q in enumerate(lit):
@@ -354,14 +355,13 @@ def check_verdict(ws, st, t):
         return ["the verdict must be a JSON object"]
     verdict = _req(v, "verdict", str, errs, choices=("accept", "reject"))
     _req(v, "summary", str, errs)
-    if t.role == "verifier":
-        reading = (_req(v, "reading", str, errs) or "").strip().lower()
-        if reading and not reading.startswith(("yes", "partly", "no")):
-            errs.append("reading: start with yes, partly or no (does the draft establish the direction's claim as "
-                        "it was meant?), then say why in a sentence")
-        if reading.startswith("no") and verdict == "accept":
-            errs.append("verdict accept contradicts reading no: a draft that establishes something other than the "
-                        "claim it was given is rejected, with what it does establish under `confirmed`")
+    reading = (_req(v, "reading", str, errs) or "").strip().lower()
+    if reading and not reading.startswith(("yes", "partly", "no")):
+        errs.append("reading: start with yes, partly or no (does the draft establish the direction's claim as "
+                    "it was meant?), then say why in a sentence")
+    if reading.startswith("no") and verdict == "accept":
+        errs.append("verdict accept contradicts reading no: a draft that establishes something other than the "
+                    "claim it was given is rejected, with what it does establish under `confirmed`")
     checks = _req(v, "checks", list, errs) or []
     for i, c in enumerate(checks):
         w = f"checks[{i}]."
@@ -389,7 +389,7 @@ def check_verdict(ws, st, t):
                     if x not in ledger_ids:
                         errs.append(f"{w}supersedes: {x} is not in the ledger; name an entry ledger.md lists")
     dirs = ws.directions()
-    for i, f in enumerate(v.get("confirmed") or [] if t.role == "verifier" else []):
+    for i, f in enumerate(v.get("confirmed") or []):
         w = f"confirmed[{i}]."
         if not isinstance(f, dict):
             continue
@@ -1584,6 +1584,7 @@ def set_baseline(ws, artifact) -> dict:
                           "source": "baseline", "round": 0, "previous": (champ or {}).get("score")}
         st.setdefault("baseline", res["score"])
         ws.write_json(ws.p("baseline.json"), res)
+        heldout_file(ws, "baseline").unlink(missing_ok=True)
         ws.save_state(st)
         ws.event("baseline", score=res["score"], artifact=res["artifact"])
     return res

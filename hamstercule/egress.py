@@ -637,7 +637,8 @@ def request(lines) -> tuple:
         raise ValueError("not a request to a proxy")
     host, port = host_port(m[1], 80)
     path = m[2] if m[2].startswith("/") else "/" + m[2]
-    keep = [h for h, n in zip(lines[1:], names) if n[1].lower() not in (b"host", b"connection", b"keep-alive")
+    keep = [h for h, n in zip(lines[1:], names)
+            if n[1].lower() not in (b"host", b"connection", b"keep-alive", b"upgrade")
             and not n[1].lower().startswith(b"proxy-")]
     named = joined(host, port).removesuffix(":80")
     return method, host, port, b"\r\n".join([f"{method} {path} {version}".encode(), f"Host: {named}".encode(),
@@ -707,10 +708,14 @@ def relay(path, forwards, mode, command):
 
     def accept(s, target):
         while True:
+            c = None
             try:
                 c, _ = s.accept()
                 threading.Thread(target=carry, args=(c, target), daemon=True).start()
             except (OSError, RuntimeError):     # out of file descriptors or threads, for now
+                if c is not None:
+                    with contextlib.suppress(OSError):
+                        c.close()
                 time.sleep(0.05)
 
     me = os.getpid()
@@ -723,6 +728,8 @@ def relay(path, forwards, mode, command):
             null = os.open(os.devnull, os.O_RDWR)
             for fd in (0, 1, 2):                # the agent's output ends when the agent does
                 os.dup2(null, fd)
+            if null > 2:
+                os.close(null)
             os.setsid()                         # a signal to the agent's process group is not for this
             for one in listeners[1:]:
                 threading.Thread(target=accept, args=one, daemon=True).start()

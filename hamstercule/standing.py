@@ -2,13 +2,15 @@
 
 A person who came by a link (`ham hub link`) is a newcomer until the owner vouches for them. A change a newcomer made,
 or that anyone made for a task a newcomer's words are behind (they posted it, shared the idea it was made from, asked
-about it, flagged its check, or are named in the plan it comes from), is not merged, checked or landed until the owner
-lets that one hand-in through (`ham task release`) or vouches for the person (`ham hub vouch`). A newcomer's notes
-wait too (`hold`), and are delivered once their person is trusted (`let_in`). Their library entries are withheld from
-every planner but a triage, from the event stream and from ham/state (`withheld`, `announce`), until then or until a
-person confirms the entry. All of it is done on the hub machine only: no message a member can send reaches `release`
-or `vouch`. No number of landed changes ends the stage, since a few harmless ones would then buy the right to land a
-harmful one.
+about it, flagged its check, answered a question it builds on, or are named in the plan it comes from), is not merged,
+checked or landed until the owner lets that one hand-in through (`ham task release`) or vouches for the person (`ham hub
+vouch`). A task a newcomer posts is given to nobody's agent until the owner approves its text (`ham task approve`) or
+vouches (`hold_tasks`): it would be done unattended on somebody else's machine. A newcomer's notes wait too (`hold`),
+also those on their own tasks, which would else change what the owner approved, and are delivered once their person is
+trusted (`let_in`). Their library entries are withheld from every planner but a triage, from the event stream and from
+ham/state (`withheld`, `announce`), until then or until a person confirms the entry. All of it is done on the hub machine
+only: no message a member can send reaches `release` or `vouch`. No number of landed changes ends the stage, since a few
+harmless ones would then buy the right to land a harmful one.
 
 Worked out from the hub's files (team.json, people.json, the board) each time it is asked, never cached."""
 from __future__ import annotations
@@ -262,6 +264,7 @@ def trace(hub, st) -> bool:
                                 " (open when a triage made it without naming a source)."), hub.clock())
         triages[i]["traced"] = moved = True
     moved |= planned(hub, st)
+    moved |= built_on(hub, st)
     for i, x in sorted(st["items"].items()):        # board.split gives the parts the poster only
         for part in x.get("split") or []:
             if part in st["items"]:
@@ -338,7 +341,7 @@ def planned(hub, st) -> bool:
             if k in lib:
                 behind[k] = authors(lib[k])
             elif k in st["items"]:
-                behind[k] = askers(st["items"][k], desc[k])
+                behind[k] = [st["items"][k].get("by"), *askers(st["items"][k], desc[k])]
         for j in before:
             behind[j] = [st["items"][j].get("by"), *askers(st["items"][j], desc[j])]
         record(hub, st["items"][i], desc[i], [n for who in behind.values() for n in who])
@@ -348,6 +351,36 @@ def planned(hub, st) -> bool:
                             f"entries and tasks behind the plan it was made from: {ids}.", hub.clock())
         st["items"][i]["planned"] = True
     return True
+
+
+def built_on(hub, st) -> bool:
+    """Write down whose words are behind the unfinished changes that build on an answer: the tasks such a change waits
+    for, and those its text names, that ended with a report and no landed change. A landed one was let through by the
+    owner. What was asked of the task it waits for or names counts too, so a chain of answers is followed. Asked at each
+    step, since an answer may come at any time before the change. Did that change the board? For `trace`."""
+    from . import board, messages
+    ws, moved, bad = hub.ws, False, strangers(hub.ws)
+    for i, x in sorted(st["items"].items(), key=lambda kv: (len(kv[0]), kv[0])):
+        d = board.descriptor(ws, i) or {}
+        if d.get("kind") not in board.POSTABLE:         # the stages of a loop and the like: `planned` sees to those
+            continue
+        if x["state"] in board.SETTLED and (x["state"] != "completed" or x.get("landed")):
+            continue
+        waits = {board.current(st, t) for t in d.get("deps") or [] if t not in x.get("waived", [])}
+        behind = {}
+        for t in sorted((waits | ids_in(f"{d.get('title')}\n{d.get('body')}")) - {i}):
+            other = st["items"].get(t)
+            if other and other["state"] == "completed" and not other.get("landed"):
+                behind[t] = [other.get("by"), *askers(other, board.descriptor(ws, t) or {})]
+        had = set(askers(x, d))
+        if not record(hub, x, d, [n for who in behind.values() for n in who if n]):
+            continue
+        moved = True
+        ids = ", ".join(t for t, who in behind.items() if not bad.isdisjoint(set(who) - had))
+        if ids and d["kind"] == "do" and x["state"] not in board.SETTLED:
+            messages.append(ws, i, "hub", "note", "A change for this task waits for the run's owner. It builds on what "
+                            f"newcomers answered or asked in: {ids}.", hub.clock())
+    return moved
 
 
 def behind_any(ws, st, ids) -> bool:
@@ -392,20 +425,80 @@ def agents(team, node) -> set:
     return {node} | {n for n, m in team["members"].items() if who and m.get("person") == who}
 
 
-def own(hub, node, item_id) -> bool:
-    """Did this agent's person post that task, with any of their agents?"""
+def hold_tasks(hub, st, now) -> bool:
+    """Keep every task a newcomer posted from being handed out until a person approves it (`let_on`, board.approve) or
+    its poster is trusted: also one posted before the rule was on, or before its poster's vouch was undone. One that is
+    held already at work is left to whoever holds it. Did that change the board? The caller holds the lock and saves
+    `st`; board.step then lets in what is no longer held."""
     from . import board
-    if not re.fullmatch(r"T\d+", str(item_id)):         # an id as a member sent it, before it is part of a path
-        return False
-    return (board.descriptor(hub.ws, item_id) or {}).get("posted_by") in agents(hub.team(), node)
+    team, people, moved = None, None, False
+    for i, x in sorted(st["items"].items()):
+        if not (x["state"] == "proposed" and x.get("held_task") or x["state"] == "open" and not x.get("let_on")):
+            continue
+        by = (board.descriptor(hub.ws, i) or {}).get("posted_by")
+        if by in (None, "human", "hub") and not x.get("held_task"):
+            continue
+        if team is None:
+            team = hub.team() if hasattr(hub, "team") else {}
+            people = hub.people() if hasattr(hub, "people") else {}
+        known = stage(hub, by, team, people)
+        who = (team.get("members", {}).get(by) or {}).get("person")
+        removed = bool((people.get(who) or {}).get("removed"))
+        if x.get("held_task"):
+            if known == "trusted" and not removed:
+                x.pop("held_task")
+                x["why"] = []
+                moved = True
+            continue
+        if known == "trusted" or (st["tasks"].get(f"{i}.do") or {}).get("state") in ("leased", "submitted"):
+            continue
+        hold_task(hub, st, i, by, now, team)
+        moved = True
+    return moved
+
+
+def hold_task(hub, st, item_id, by, now, team=None):
+    """One task begins to wait for the owner: the maintainers are told of it, without its words, and its poster that
+    nothing is wrong. The caller holds the lock and saves `st`."""
+    from . import messages
+    ws, team = hub.ws, hub.team() if team is None else team
+    st["tasks"].pop(f"{item_id}.do", None)
+    st["items"][item_id].update(state="proposed", approved=None, held_task=True)
+    who = (team["members"].get(by) or {}).get("person")
+    ws.event("task_held", task=item_id, by=by)
+    messages.append(ws, item_id, "hub", "held", "Nothing is wrong with this task. A newcomer posted it, so it is given to "
+                    "nobody's agent until the run's owner has read it. It then opens by itself.", now)
+    _tell(ws, "to-maintainers", f"{item_id}, posted by {by} ({who}), a newcomer, waits for the run's owner: it is given to "
+          f"nobody's agent. On the hub machine `ham task show {item_id}` shows it, and `ham task approve {item_id}` or "
+          f"`ham hub vouch {who}` lets it on.", now)
+
+
+def held_tasks(st) -> list:
+    """The ids of the posted tasks that wait for the owner."""
+    return [i for i, x in sorted(st["items"].items()) if x["state"] == "proposed" and x.get("held_task")]
+
+
+def no_supersede(hub, node, ids) -> str:
+    """Why a newcomer's library entry may not replace these, or "". A replaced entry leaves the index while the one that
+    replaces it is withheld, so a stranger could make anything the run knows disappear."""
+    from . import library
+    if node not in strangers(hub.ws):
+        return ""
+    of = agents(hub.team(), node)
+    mine = {e["id"] for e in library.entries(hub.ws) if e.get("by") in of}
+    others = [str(i)[:40] for i in ids if not isinstance(i, str) or i not in mine]
+    return "" if not others else (
+        f"supersedes {', '.join(others)}: until the run's owner vouches for you, an entry of yours may replace only "
+        "your own. Share it as a new entry that links to the other (`--link`) and say what it corrects")
 
 
 GAVE_BACK = "a newcomer's agent gave it back; what it said waits for the run's owner"
 
 
-def holds(hub, node, item_id=None) -> bool:
-    """Do this agent's words wait for the owner now? Not those about a task its person posted: its changes wait."""
-    return on(hub) and node in strangers(hub.ws) and not own(hub, node, item_id)
+def holds(hub, node) -> bool:
+    """Do this agent's words wait for the owner now? Those about a task its person posted too: the owner approves the
+    task as it reads then, and a later note would reach whoever does it."""
+    return on(hub) and node in strangers(hub.ws)
 
 
 def _held(ws):
@@ -443,7 +536,7 @@ def hold(hub, node, thread, kind, text, now, task=None) -> str:
                     (messages.to_owner(messages.owner(team, node)),
                      "Nothing is wrong. You are new here, so the notes your agents send wait on the hub, and so do the "
                      "reasons they give a task back with. They are delivered by themselves once the run's owner has "
-                     "vouched for you. Notes on a task you posted are delivered at once.")):
+                     "vouched for you.")):
                 _tell(ws, to, said, now)
     return nid
 
@@ -494,8 +587,8 @@ def no_post(hub, st, node, body) -> str:
     if node not in strangers(hub.ws):
         return ""
     for k in ("duplicates", "supersedes"):              # both put the proposal's words on that task's thread
-        if body.get(k) and not own(hub, node, body[k]):
-            return f"{k}: until the run's owner vouches for you, you may name only a task you posted; leave it out"
+        if body.get(k):
+            return f"{k}: until the run's owner vouches for you, leave {k} out"
     of = agents(hub.team(), node)
     live = [i for i, x in sorted(st["items"].items()) if x["state"] in (*board.LIVE, "proposed")
             and (board.descriptor(hub.ws, i) or {}).get("posted_by") in of]

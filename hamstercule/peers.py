@@ -39,7 +39,7 @@ def peer_uid(client, server) -> int | None:
         cport, sport = int(client[1]), int(server[1])
     except (TypeError, ValueError, IndexError):
         return None
-    mine = _hex(str(client[0]))
+    mine, ours = _hex(str(client[0])), _hex(str(server[0]))
     for table in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
             with open(table) as f:
@@ -48,10 +48,11 @@ def peer_uid(client, server) -> int | None:
             continue
         for row in rows:
             cols = row.split()
-            if len(cols) < 8:
+            if len(cols) < 8 or cols[3] != "01":            # TCP_ESTABLISHED only: TIME_WAIT sockets report uid 0
                 continue
             local, remote = cols[1].rsplit(":", 1), cols[2].rsplit(":", 1)
-            if int(local[1], 16) == cport and int(remote[1], 16) == sport and local[0] in mine:
+            if (int(local[1], 16) == cport and int(remote[1], 16) == sport
+                    and local[0] in mine and remote[0] in ours):
                 return int(cols[7])
     return None
 
@@ -61,19 +62,26 @@ def tailscaled_uid() -> int | None:
     here or this is not Linux."""
     if _tailscaled and time.monotonic() - _tailscaled[0][0] < 60:
         return _tailscaled[0][1]
-    uid = None
+    found = []
     try:
         for pid in os.listdir("/proc"):
             if pid.isdigit():
                 try:
                     with open(f"/proc/{pid}/comm") as f:
-                        if f.read().strip() == "tailscaled":
-                            uid = os.stat(f"/proc/{pid}").st_uid
-                            break
+                        if f.read().strip() != "tailscaled":
+                            continue
+                    puid = os.stat(f"/proc/{pid}").st_uid
+                    try:
+                        if os.path.basename(os.readlink(f"/proc/{pid}/exe")) != "tailscaled":
+                            continue
+                    except OSError:             # root's /proc/<pid>/exe is unreadable by a non-root hub
+                        pass
+                    found.append(puid)
                 except OSError:
                     continue
     except OSError:
         pass
+    uid = 0 if 0 in found else (found[0] if found else None)
     _tailscaled[:] = [(time.monotonic(), uid)]
     return uid
 

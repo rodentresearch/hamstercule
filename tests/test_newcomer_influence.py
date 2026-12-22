@@ -13,6 +13,7 @@ import fake_agent
 import test_newcomer_ways
 from hamstercule import askpeer, board, context, feed, library, messages, standing
 from hamstercule import hub as hubmod
+from test_standing import approved
 from test_team import sh
 
 SECRET = "ZQXMARK"
@@ -163,7 +164,7 @@ class Influence(unittest.TestCase):
 
     def test_a_newcomers_question_on_another_newcomers_task(self):
         eve, m = self.start("eve@x", "mallory@x")
-        a = eve.post("tidy calc", body="append the line", check="tests")["id"]
+        a = approved(self, eve.post("tidy calc", body="append the line", check="tests")["id"])
         (task,) = self.lease(m)
         self.assertTrue(m.question(task["id"], SECRET)["ok"])
         self.answered(a)
@@ -196,7 +197,7 @@ class Influence(unittest.TestCase):
 
     def test_the_parts_of_a_split_wait_for_everyone_who_asked(self):
         eve, m = self.start("eve@x", "mallory@x")
-        a = eve.post("tidy calc", body="x", check="tests")["id"]
+        a = approved(self, eve.post("tidy calc", body="x", check="tests")["id"])
         (task,) = self.lease(m)
         m.question(task["id"], SECRET)
         parts = [{"title": "write the first half", "check": "tests"}, {"title": "then the other piece"}]
@@ -227,7 +228,7 @@ class Influence(unittest.TestCase):
         self.t.human(lambda ws, st: board.cancel(ws, st, mine[0]))
         self.assertTrue(new(m2)["ok"])
         self.assertFalse(self.raw(m, {"title": "a fourth"})["ok"])
-        self.does(mine[1], {"write": {"u.txt": "u\n"}})
+        self.does(approved(self, mine[1]), {"write": {"u.txt": "u\n"}})
         self.assertFalse(self.raw(m, {"title": "a fourth"})["ok"])                  # it waits: not finished
         self.ham("task", "release", mine[1], "--commit", self.item(mine[1])["sub"])
         self.landed(mine[1])
@@ -333,10 +334,10 @@ class Words(unittest.TestCase):
         (m,) = self.start("mallory@x")
         a = self.post()
         own = m.post("tidy calc", body="x", check="tests")["id"]
-        self.assertEqual(m.message(own, "at once")["id"], f"{own}#1")
+        self.assertEqual(m.message(own, "do more than that")["id"], "held#1")   # the owner approves it as it was posted
         texts = ["one", "two \u202e\x1b[2J", "three"]
-        self.assertEqual([m.message(a, x)["id"] for x in texts], ["held#1", "held#2", "held#3"])
-        self.assertEqual(m.message("team", "to all")["id"], "held#4")
+        self.assertEqual([m.message(a, x)["id"] for x in texts], ["held#2", "held#3", "held#4"])
+        self.assertEqual(m.message("team", "to all")["id"], "held#5")
         self.assertTrue(self.t.ws.p("local", "held_notes.jsonl").read_bytes().isascii())
         self.settle()
         self.assertEqual(self.threads().get(a, []), [])
@@ -346,11 +347,11 @@ class Words(unittest.TestCase):
         self.assertEqual((self.threads()[a], self.threads()["team"], self.held()), (texts, ["to all"], []))
         self.assertGreaterEqual(messages.read(self.t.ws, a)[-1]["t"], self.t.clock)
         self.assertEqual([e["text"] for e in self.t.events("message") if e["node"] == m.cfg["name"]],
-                         ["at once", *texts, "to all"])
+                         ["do more than that", *texts, "to all"])
         self.assertEqual(standing.let_in(self.h, self.t.clock), 0)
         self.assertEqual(m.message(a, "four")["id"], f"{a}#4")
         standing.vouch(self.h, "mallory", undo=True)
-        self.assertEqual(m.message(a, "five")["id"], "held#5")
+        self.assertEqual(m.message(a, "five")["id"], "held#6")
 
     def test_an_invite_by_login_delivers_and_a_removed_persons_notes_stay(self):
         m, eve = self.start("mallory@x", "eve@x")
@@ -420,12 +421,12 @@ class Words(unittest.TestCase):
         self.settle()
         self.assertEqual(self.threads()[a], ["one", "two"])
 
-    def test_give_backs_are_counted_as_ever_and_a_reason_on_her_own_task_is_told(self):
+    def test_give_backs_are_counted_as_ever_and_a_reason_on_her_own_task_waits_too(self):
         (m,) = self.start("mallory@x")
-        own = m.post("tidy calc", body="x", check="tests")["id"]
+        own = approved(self, m.post("tidy calc", body="x", check="tests")["id"])
         (task,) = self.lease(m)
         m.release(task["id"], why="mine to say")
-        self.assertEqual(self.threads()[own], ["mine to say"])
+        self.assertNotIn("mine to say", str(messages.read(self.t.ws, own)))
         self.t.human(lambda ws, st: board.cancel(ws, st, own))
         a = self.post()
         (task,) = self.lease(m)
@@ -550,7 +551,7 @@ class Files(unittest.TestCase):
 
     def test_what_alice_hands_in_for_a_newcomers_task_waits_too(self):
         m = self.start()
-        i = m.post("tidy calc", body="x", check="tests")["id"]
+        i = approved(self, m.post("tidy calc", body="x", check="tests")["id"])
         self.assertEqual(self.hand_in(self.alice, self.brings(i)), [i])
         self.kept_back(i)
         self.ham("task", "release", i, "--commit", self.item(i)["sub"])

@@ -22,8 +22,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import board, compute, engine, invites, library, mcp, messages, render, selfupdate
-from . import peers
+from . import board, compute, engine, invites, library, mcp, messages, peers, render, selfupdate, standing
 from .hub import CODE, log_line
 from .ws import HamError
 
@@ -137,7 +136,6 @@ SECURITY_HEADERS = (("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "
 
 MAX_BODY = 1_000_000
 MAX_PUSH = 2 * 1024 ** 3        # one push of commits to the hub's repository, with team.max_push_mb at 0
-BUSY, BUSY_LOCK = {}, threading.Lock()      # {id(hub): {member: requests being answered}}
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 FINISHED_SHOWN = 10         # finished board tasks the status page lists in full; older ones fold away under them
 
@@ -197,7 +195,7 @@ def status_json(hub) -> dict:
             "board": board.rows(ws, board.load(ws)),
             "directions": list(ws.directions().values()), "ledger": len(ws.ledger()),
             "library": [{**e, "from": library.author(e), "trust": library.tier(e)}
-                        for e in library.entries(ws) if e["status"] == "open"][-20:],
+                        for e in library.entries(ws) if e["status"] == "open" and e["id"] not in standing.withheld(ws)][-20:],
             "attempts": [{k: e.get(k) for k in ("round", "slot", "direction", "status", "gate_score", "node", "champion")}
                          for e in ws.record()[-30:]],
             "loop": loop_line(ws),
@@ -585,6 +583,8 @@ def number(q, key, default, cast=int, lo=None, hi=None):
 
 
 def make_handler(hub):
+    busy, busy_lock = {}, threading.Lock()      # {member: requests being answered}
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         timeout = 120           # a silent or idle connection gives its thread back; long polls wait at most 55 s
@@ -657,8 +657,7 @@ def make_handler(hub):
             """Count this request against its agent's `team.max_requests` open at once, until it is answered
             (handle_one_request lets go). Over it: 429, so that one agent cannot take every thread of the hub."""
             limit = hub.cfg("max_requests")
-            with BUSY_LOCK:
-                busy = BUSY.setdefault(id(hub), {})
+            with busy_lock:
                 if limit and busy.get(member, 0) >= limit:
                     refused = True
                 else:
@@ -677,8 +676,7 @@ def make_handler(hub):
                 super().handle_one_request()
             finally:
                 if self._held is not None:
-                    with BUSY_LOCK:
-                        busy = BUSY.get(id(hub), {})
+                    with busy_lock:
                         busy[self._held] -= 1
                         if busy[self._held] <= 0:
                             del busy[self._held]
@@ -911,14 +909,21 @@ def make_handler(hub):
                             hub.changed.wait(min(1.0, left))
                 if api == "/v1/recall":
                     q = parse_qs(url.query)
-                    return self.reply(200, {"found": library.recall(
+                    n, hid = number(q, "n", 10, int, 1, 50), standing.kept_from(hub, node)
+                    found = [f for f in library.recall(
                         hub.ws, q.get("q", [""])[0], q.get("kind", [None])[0], q.get("where", [None])[0],
-                        number(q, "n", 10, int, 1, 50))})
+                        n + len(hid)) if f["id"] not in hid][:n]
+                    return self.reply(200, {"found": found})
                 if api.startswith("/v1/library/"):
                     e = library.get(hub.ws, api.rsplit("/", 1)[1])
+                    if e["id"] in standing.kept_from(hub, node):
+                        return self.reply(403, {"error": f"{e['id']} is a newcomer's: it is not shown to a member who "
+                                                         "holds a planning task until the run's owner has vouched for "
+                                                         "them or confirmed it. Plan without it"})
                     return self.reply(200, {**e, "text": library.body(hub.ws, e["id"])})
                 if api == "/v1/library":
-                    return self.reply(200, {"entries": library.entries(hub.ws)})
+                    hid = standing.kept_from(hub, node)
+                    return self.reply(200, {"entries": [e for e in library.entries(hub.ws) if e["id"] not in hid]})
                 if api.startswith("/v1/blob/"):
                     try:                        # streamed: an attachment may be as large as a submitted file
                         f = library.blob_path(hub.ws, api.rsplit("/", 1)[1]).open("rb")
@@ -1180,11 +1185,15 @@ def serve(hub, host="127.0.0.1", port=8790, every=None, out=None, trust_headers=
             "Behind `tailscale serve`, listening on 127.0.0.1, start it with `ham hub serve --trust-tailscale-headers` "
             "(or set trust_tailscale_headers = true under [team] in config.toml) and owners are the callers' "
             "Tailscale logins.")
-    elif host not in LOOPBACK:
+    elif hub.trust_identity and host not in LOOPBACK:
         out(f"warning: listening on {host} and believing the Tailscale-User-Login header: anyone who reaches {host} "
             "can send it and log in as any member. Listen on 127.0.0.1 behind `tailscale serve`, or leave "
             "--trust-tailscale-headers off.")
-    server = Server((host, port), make_handler(hub))
+    try:
+        server = Server((host, port), make_handler(hub))
+    except BaseException:
+        hub.shutdown()
+        raise
     stop, serving = threading.Event(), None
     last, restart, follow = "", None, None
     if not local:                       # `ham up` runs agents in this process too: it never replaces itself

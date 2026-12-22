@@ -16,6 +16,13 @@ from hamstercule.ws import HamError
 from test_team import sh
 
 
+def approved(case, item_id):
+    """The owner lets on a task a newcomer posted, on the hub machine; gives its id."""
+    case.t.human(lambda ws, st: board.approve(ws, st, item_id))
+    case.settle()
+    return item_id
+
+
 class Newcomers(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -101,7 +108,7 @@ class Newcomers(unittest.TestCase):
         self.assertEqual(self.hand_in(m, {a: self.evil}), [a])
         b = self.post("another job")
         self.assertEqual(self.hand_in(self.join("mallory2@x"), {b: self.evil}), [b])
-        c = m.post("tidy calc", body="append the line", check="tests")["id"]
+        c = approved(self, m.post("tidy calc", body="append the line", check="tests")["id"])
         self.assertEqual(self.hand_in(self.t.nodes["alice"], {c: self.evil}), [c])
         for i in (a, b, c):
             self.waits(i)
@@ -110,7 +117,7 @@ class Newcomers(unittest.TestCase):
         self.assertIn(f"{m.cfg['name']} is a newcomer", hubmod.log_line(held[0]))
         self.assertIn(f"{m.cfg['name']} is a newcomer", hubmod.log_line(held[2]))      # not alice, who made it
         self.assertEqual([x["kind"] for x in messages.read(self.t.ws, a)].count("held"), 1)
-        told = [x["text"] for x in messages.read(self.t.ws, "to-maintainers") if x["kind"] == "held"]
+        told = [x["text"] for x in messages.read(self.t.ws, "to-maintainers") if x["kind"] == "held" and "unmerged" in x["text"]]
         self.assertEqual([f"ham task show {i}" in x for i, x in zip((a, b, c), told, strict=True)], [True] * 3)
         self.assertIn(f"posted by {m.cfg['name']}", told[2])
         self.assertIn(f"waits for the owner: ham task show {a}", board.text(self.t.ws, self.t.board()))

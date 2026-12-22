@@ -41,8 +41,17 @@ class Private(OSError):
     """An address on this machine or a private network: `ham fetch` does not go there."""
 
 
+_BLOCKED_NETS = (
+    ipaddress.ip_network("64:ff9b::/96"),      # NAT64 well-known prefix (RFC 6052)
+    ipaddress.ip_network("64:ff9b:1::/48"),    # NAT64 local-use prefix (RFC 8215)
+    ipaddress.ip_network("::ffff:0:0:0/96"),   # IPv4-translated addresses (RFC 2765)
+)
+
+
 def allowed(ip) -> bool:
     ip = getattr(ip, "ipv4_mapped", None) or ip
+    if ip.version == 6 and any(ip in net for net in _BLOCKED_NETS):
+        return False
     return ip.is_global and not ip.is_multicast
 
 
@@ -66,9 +75,15 @@ def _guarded_connection(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_
     resolves to a public address for the check and a private one a moment later gets nowhere."""
     host, port = address
     public(host)
+    err = None
     for *_, addr in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
         if allowed(ipaddress.ip_address(addr[0].split("%")[0])):
-            return socket.create_connection((addr[0], port), timeout, source_address)
+            try:
+                return socket.create_connection((addr[0], port), timeout, source_address)
+            except OSError as e:
+                err = e
+    if err is not None:
+        raise err
     raise Private(f"{host} has no public address")
 
 
@@ -425,7 +440,11 @@ def fetch(url, get=None) -> dict:
     aid = arxiv_id(url)
     if aid:
         return _fetch_arxiv(aid, get=get)
-    if urllib.parse.urlsplit(str(url)).scheme.lower() not in ("http", "https") or "://" not in str(url):
+    try:
+        scheme = urllib.parse.urlsplit(str(url)).scheme.lower()
+    except ValueError:
+        raise HamError(f"not a web address: {url}") from None
+    if scheme not in ("http", "https") or "://" not in str(url):
         raise HamError(f"not a web address: {url}")
     status, ctype, body = (get or _fetch_get)(url)
     if status >= 400:
