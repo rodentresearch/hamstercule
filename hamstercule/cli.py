@@ -645,12 +645,15 @@ def _late_notes(args):
     from . import node as nodemod
     try:
         n = nodemod.Node(nodemod.find_node(args.C))
-        notes = n.notes(args.task) if args.task in n.cfg["leases"] else []
+        got = n.heard(args.task) if args.task in n.cfg["leases"] else {}
+        notes, more = got.get("notes"), n.nudge(args.task, got.get("feed"))
     except Exception:
         return
     if notes:
         print("\nNotes that arrived for this task while you worked:")
         _print_messages(notes, "")
+    if more:
+        print(f"\n{more}")
 
 
 def cmd_score(args):
@@ -770,7 +773,7 @@ def cmd_resume(args):
 
 
 def cmd_metrics(args):
-    from . import context, metrics
+    from . import context, feed, metrics
     ws = _ws(args)
     m = metrics.compute(ws)
     try:
@@ -778,6 +781,12 @@ def cmd_metrics(args):
     except Exception as e:                      # noqa: BLE001  never in the way of the rest
         m["context_ab"] = {"error": str(e)[:200]}
     extra = context.ab_text(m["context_ab"]) if "error" not in m["context_ab"] else ""
+    try:
+        ev = ws.read_jsonl(ws.p("events.jsonl"))
+        m["feed"] = {**feed.metrics(ev), "ab": context.ab(ws, "feed")}
+        extra = "\n\n".join(filter(None, (extra, feed.text(m["feed"], context.ab_text(m["feed"]["ab"], "feed")))))
+    except Exception as e:                      # noqa: BLE001  as above
+        m["feed"] = {"error": str(e)[:200]}
     print(json.dumps(m, indent=1) if args.json else metrics.text(m) + (f"\n\n{extra}" if extra else ""))
 
 
@@ -1840,7 +1849,9 @@ def cmd_msg(args):
     if not (args.to and args.text):
         raise HamError('usage: ham msg --to TASK|OWNER|maintainers|team --text "..."')
     if where == "node":
-        reply = x.message(args.to, args.text, urgent=args.urgent)
+        from . import context
+        here = context.task_here(args.C)        # sent by the agent at work in this worktree, or by a person
+        reply = x.message(args.to, args.text, urgent=args.urgent, task=here[0] if here else None)
         if not reply.get("ok"):
             raise HamError(reply.get("error", "the hub refused the message"))
         else:
@@ -2333,13 +2344,7 @@ def cmd_ask_peer(args):
     `ham work ask`."""
     from . import node as nodemod
     n = nodemod.Node(nodemod.find_node(args.C))
-    held = [t for t, l in n.cfg["leases"].items() if l.get("role") == "worker"]
-    if args.task:
-        tid = args.task if args.task in n.cfg["leases"] else next((t for t in held if t.split(".")[0] == args.task), None)
-    else:
-        tid = held[0] if len(held) == 1 else None
-    if not tid:
-        raise HamError(f"name the task you hold with --task ({', '.join(held) or 'this node holds none'})")
+    tid = _held(n, args.task)
     reply = n.send("peer", {"task": tid, "lease": n.cfg["leases"][tid]["lease"], "need": args.need,
                             "known": args.known, "decision": args.decision})
     if not reply.get("ok"):
@@ -2353,8 +2358,29 @@ def cmd_notes(args):
     from . import node as nodemod
     n = nodemod.Node(nodemod.find_node(args.C))
     tasks = [args.task] if args.task else [t for t, l in n.cfg["leases"].items() if l.get("role") == "worker"]
-    notes = [m for t in tasks for m in n.notes(t, peek=args.peek)]
-    _print_messages(notes, "no new notes")
+    got = {t: n.heard(t, peek=args.peek) for t in tasks}
+    _print_messages([m for g in got.values() for m in g["notes"]], "no new notes")
+    for more in filter(None, (n.nudge(t, g.get("feed")) for t, g in got.items())):
+        print(more)
+    return 0
+
+
+def _held(n, name):
+    """The board task this node holds that `name` (T005 or T005.do) means; with no name, the only one."""
+    held = [t for t, l in n.cfg["leases"].items() if l.get("role") == "worker"]
+    tid = (name if name in n.cfg["leases"] else next((t for t in held if t.split(".")[0] == name), None)) if name else \
+        held[0] if len(held) == 1 else None
+    if not tid:
+        raise HamError(f"name the task you hold ({', '.join(held) or 'this node holds none'})")
+    return tid
+
+
+def cmd_feed(args):
+    """An agent reads what the team posted while it works that the hub picked for its task (feed.py)."""
+    from . import node as nodemod
+    n = nodemod.Node(nodemod.find_node(args.C))
+    got = n.feed(_held(n, args.task), peek=args.peek)
+    print(got.get("text") or got.get("why") or "nothing new in this task's feed")
     return 0
 
 
@@ -2545,9 +2571,11 @@ def cmd_hook(args):
         nodemod.write_plain(stamp, "")          # var/ is the agent's to write: never through a link left there
         given = n.cursor(f"steered/{tid}", default=[])      # urgent ones the node has given it already
         given = set(given) if isinstance(given, list) else set()
-        notes = [x for x in n.notes(tid) if x.get("id") not in given]
-        if notes:
-            text = messages.arrived(tid, notes)
+        got = n.heard(tid)
+        notes = [x for x in got["notes"] if x.get("id") not in given]
+        text = "\n\n".join(filter(None, (n.nudge(tid, got.get("feed"), n.NUDGE_GAP),     # first: never cut off below
+                                         messages.arrived(tid, notes) if notes else "")))
+        if text:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": args.event, "additionalContext": text[:9000]}}))
     except Exception:
         pass
@@ -2882,6 +2910,9 @@ def main(argv=None) -> int:
     p = add("notes", cmd_notes, "notes left on the board task(s) this node holds since they were last read")
     p.add_argument("task", nargs="?")
     p.add_argument("--peek", action="store_true")
+    p = add("feed", cmd_feed, "what the team posted while you work that may concern the task you hold")
+    p.add_argument("task", nargs="?", help="T005 or T005.do; needed when this node holds several")
+    p.add_argument("--peek", action="store_true", help="show it and leave it unread")
     p = add("progress", cmd_progress, "tell the team where a task you hold stands (posted to the run's Discord)")
     p.add_argument("task")
     p.add_argument("text", nargs="+", help="what you did, what you found, what is next: a few sentences")

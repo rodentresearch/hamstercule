@@ -485,7 +485,7 @@ class Arms(unittest.TestCase):
         n = {k: c["n"] for k, c in b["cells"].items()}
         self.assertEqual(n, {**{c: 2 for c in metrics.CELLS}, "unknown": 0,
                              "skill_on": 2, "skill_off": 2, "context_on": 1, "context_off": 3})
-        self.assertEqual(set(b["effects"]), set(metrics.ARMS) - {"refocus"})     # not in the refocus experiment
+        self.assertEqual(set(b["effects"]), set(metrics.ARMS) - {"refocus", "feed"})     # not in those experiments
         self.assertEqual(b["guardrail"]["skill"]["on"]["n"] + b["guardrail"]["skill"]["off"]["n"], 4)
         self.assertEqual(b["verdict"]["skill"], "not pre-registered")
         # A run with skill on and context off lands in skill_on and context_off.

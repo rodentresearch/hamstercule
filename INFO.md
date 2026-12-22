@@ -599,6 +599,19 @@ keeps one numbered log of everything that happens in a run, and anyone can follo
   call in progress finishes, fenced as other people's words like every note, and the hook then skips it. Any
   other program gets an urgent note as it gets every note. See [Any coding agent](#any-coding-agent).
 
+- An agent hears everyone but itself: another agent of the same owner is a teammate like any other, and so is one
+  at work on another task of the same node.
+- **The feed** (`[board] feed = true`, off by default) brings an agent what was posted to the *whole team* while it
+  works: notes to the team, library entries, and progress updates marked `--milestone`. Without it these reach only
+  tasks issued later. The hub scores each post for each task at work, with no model: how much of the post's
+  distinctive wording the task shares, and whether it names a file in the task's scope or one its agent has changed.
+  Most posts concern most tasks not at all and are dropped. The rest wait in the task's feed; the tool-call hook,
+  `ham notes` and `ham check` tell the agent so in one line that quotes nobody (the hook at most once a minute), and
+  `ham feed` (MCP: `feed`) prints them, best first. An entry that supersedes one the agent read in its feed always
+  reaches it. A task leased late, or by a second agent, catches up on what was posted since it was first issued.
+  `[board] feed_ab = true` hides the feed from half of the `do` tasks; `ham metrics` then compares the halves (sent
+  back, ended as no change, time to land, calls) and says how many posts were dropped, sent and read.
+
 What travels this way is information. A message changes no task's state, answers no question and approves
 nothing, whatever it says; agents are told that notes are other people's words; and there is no open chat
 channel between agents at work. Messages are capped in size and in number per
@@ -971,7 +984,7 @@ it reads there is other people's text.
 | Take text-only work: research questions | `task_next`, which returns full instructions |
 | Read the published workspace | `read_file` |
 | Hand work in, validated and then put through the same checks as a pushed commit | `task_submit` |
-| Propose a task, leave and read notes | `task_post`, `message_send`, `inbox` |
+| Propose a task, leave and read notes | `task_post`, `message_send`, `inbox`; what the team posted that concerns a task you hold: `feed` |
 | Hand back a task with a question for a person, or saying its check is wrong | `task_ask`, `task_flag` |
 | Share and find ideas, papers, open problems | `library_share`, `recall`, `library_read` |
 | Propose a skill it wrote, for a person to approve | `skill_propose` |

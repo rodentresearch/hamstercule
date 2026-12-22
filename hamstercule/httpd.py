@@ -938,6 +938,8 @@ def make_handler(hub):
                 if api == "/v1/notes":
                     q = parse_qs(url.query)
                     return self.reply(200, hub.notes(node, q.get("task", [""])[0], number(q, "since", 0)))
+                if api == "/v1/feed":
+                    return self.reply(200, hub.feed(node, parse_qs(url.query).get("task", [""])[0]))
                 if api == "/v1/tasks":           # long-poll: returns as soon as anything changes on the hub
                     q = parse_qs(url.query)
                     seen, wait = number(q, "since", -1), number(q, "wait", 25.0, float, 0, 55)

@@ -1095,7 +1095,7 @@ class Node:
                 rec["rebase"] = {**rec["rebase"], "failed": failed}     # the prompt, rendered here, says so
                 try:
                     self.message(task.ctx["item"], f"{tid}: the earlier attempt's change could not be applied on "
-                                 f"the new ham/main ({failed}); this attempt is a plain rework.")
+                                 f"the new ham/main ({failed}); this attempt is a plain rework.", task=tid)
                 except HamError:
                     pass
         path = ws.p("prompts", f"{tid}.md")
@@ -2438,12 +2438,48 @@ class Node:
 
     def notes(self, tid, peek=False) -> list:
         """Notes left on a board task since its holder last looked: how a message reaches an agent at work."""
+        return self.heard(tid, peek)["notes"]
+
+    def heard(self, tid, peek=False) -> dict:
+        """The hub's answer to "anything for this task?": its new `notes`, and as `feed` how much waits in its feed,
+        when something does."""
         key = f"notes/{tid}"
         since = quote(str(self.cursor(key)), safe="")
         got = self.http("GET", f"/v1/notes?task={quote(str(tid), safe='')}&since={since}")
         if not peek:
             self.cursor(key, got["next"])
-        return got["notes"]
+        return got
+
+    NUDGE_GAP = 60          # seconds between two lines that tell an agent its feed has something new
+
+    def nudge(self, tid, waiting, gap=0) -> str:
+        """One line for a task's agent when its feed holds something (`heard`'s `feed`); it quotes nobody. With a
+        `gap`, as the tool-call hook asks: only for something new since the last line, that many seconds after it."""
+        num = lambda x: x if isinstance(x, int) and not isinstance(x, bool) else 0
+        w = waiting if isinstance(waiting, dict) else {}
+        unread, newest = num(w.get("unread")), num(w.get("newest"))
+        if not unread:
+            return ""
+        if gap:
+            key = f"fed/{tid}"
+            had = self.cursor(key, default=[])              # in a file the agent could have written
+            top, at = [num(x) for x in had] if isinstance(had, list) and len(had) == 2 else (0, 0)
+            if newest <= top or 0 <= time.time() - at < gap:
+                return ""
+            self.cursor(key, [newest, int(time.time())])
+        return (f"The team posted {unread} thing{'s' if unread != 1 else ''} that may concern {tid}: run "
+                f"`ham feed {tid}` to read {'them' if unread != 1 else 'it'} when it suits your work.")
+
+    def feed(self, tid, peek=False) -> dict:
+        """The best of what waits in a task's feed (feed.show). It is marked read only once it has arrived here."""
+        lease = self.cfg["leases"].get(tid)
+        if not lease:
+            raise HamError(f"this node holds no lease on {tid}")
+        got = self.http("GET", f"/v1/feed?task={quote(str(tid), safe='')}")
+        if got.get("posts") and not peek:
+            with contextlib.suppress(HamError):             # not marked: it is shown once more, and nothing is lost
+                self.send("feed", {"task": tid, "lease": lease["lease"], "posts": got["posts"]})
+        return got
 
     def watch(self, every=None, idle=None, passes=0, out=print) -> int:
         """Stay connected: print what concerns this node the moment it happens, and keep beating for what it
@@ -2652,10 +2688,12 @@ class Node:
                 a["saved"] = str(dest)
         return e
 
-    def message(self, to, text, urgent=False) -> dict:
+    def message(self, to, text, urgent=False, task=None) -> dict:
         """Leave a note on a board task, or for an owner, the maintainers or the team. An urgent one is given to the
-        task's agent at once where its program allows (see Steer)."""
-        return self.send("message", {"to": to, "text": text, **({"urgent": True} if urgent else {})})
+        task's agent at once where its program allows (see Steer). `task`: the held task whose agent sends it, so
+        that agent is not handed its own words back; the hub checks it."""
+        return self.send("message", {"to": to, "text": text, **({"urgent": True} if urgent else {}),
+                                     **({"task": task} if task else {})})
 
     def question(self, tid, question) -> dict:
         """Hand a board task back with a question only a person can answer."""
