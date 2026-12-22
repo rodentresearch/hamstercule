@@ -855,7 +855,10 @@ def digest(ws, st) -> str:
     out += ["## Where to read more", "", f"- Record of every attempt: `{ws.p('record.md')}`",
             f"- Last round's summary: `{ws.p('rounds', rid(r - 1), 'summary.md')}`" if r > 1 else "- (first round)"]
     from . import library
-    shared = [e for e in library.entries(ws) if e["status"] == "open" and e["kind"] not in ("note", library.LESSON)]
+    from .standing import withheld
+    hid = withheld(ws)
+    shared = [e for e in library.entries(ws) if e["status"] == "open" and e["kind"] not in ("note", library.LESSON)
+              and e["id"] not in hid]
     if shared:
         out += ["", "## Shared in the library", "",
                 "Ideas, open problems, papers and findings that members put in the run's library. Unverified. Each "

@@ -402,11 +402,27 @@ maintainers whose notes wait and how to read them, without the words (`ham inbox
 note. The hub delivers them by itself, in order and dated then, on its next pass after `ham hub vouch` (which says how
 many), an invite by the exact login or email, or the rule being turned off. A removed person's notes are marked so and
 not delivered. A note on a task the newcomer posted goes through at once, since changes for that task wait anyway. The
-takeover note of a task a newcomer's agent held leaves out its last line and its file names. The hub also picks none
-of a newcomer's library entries and lessons for a task's prompt, posts none of their entries or milestones to the
-feed, and quotes none of their progress lines, notes or reports in `ham ask-peer`. They stay in the library, the event
-log and the files, where someone who looks finds them, the entries marked provisional unless they were confirmed or
-checked; [Limits](#limits) says where else their words still go.
+takeover note of a task a newcomer's agent held leaves out its last line and its file names. The hub also posts none of
+their milestones to the feed, and quotes none of their progress lines, notes or reports in `ham ask-peer`. Those stay in
+the event log and the files, where someone who looks finds them; [Limits](#limits) says where else their words still go.
+
+A newcomer's library entries wait too: those they share, and those that hold their words under another name (an answer to
+their question, their task that the hub canceled, the pitfall kept from it, a scout's find that names an entry of
+theirs). Until they are let in they are not announced (`ham watch`, MCP, the feed, Discord), and are not in
+`library/INDEX.md`, a round's digest, a task's picked context and lessons, `ham/state`, the mirror or members' copies,
+where only their ids are (`library/withheld.json`). A triage alone still uses them, through `ham library`: a change for a
+task it makes of one waits. MCP's `recall` leaves them out for a member who holds a planning task, and `library_read`
+refuses them with the reason. At a person's first entry the maintainers get one note, without its words: whose it is, that
+`ham read K012` on the hub machine shows it, and the two lines that let it in, which work there only:
+
+```sh
+ham hub vouch sam             # all of sam's entries, now and later
+ham library confirm K012      # this one; as any confirmed entry, it then also goes into every agent's instructions
+```
+
+On its next pass the hub puts what was let in into the index and announces it. An invite by the exact login or email, or
+the rule being turned off, lets them in as well. `ham hub vouch sam --undo` withholds them again, all but the confirmed
+ones, and so does `ham library confirm K012 --undo` for one; the published git history keeps what was once out.
 
 A change that nobody looked at for `board.hold_days` (7; 0 means it waits for ever) is dropped, unmerged and
 unchecked. The hub keeps the commit under `refs/ham/kept/`, and the task opens again for agents of people who are
@@ -815,7 +831,8 @@ ham library confirm K002 --why "ran it on 3.12"   # on the hub machine: a person
 - **Kinds**: `idea`, `paper`, `problem`, `finding`, `note`, and `lesson`, which only the hub writes (below). Any
   length of text; files ride along as attachments, stored once by content hash and fetched over HTTP, not
   through git.
-- **Heard at once.** A share is an event: everyone running `ham watch` sees its title and summary immediately.
+- **Heard at once.** A share is an event: everyone running `ham watch` sees its title and summary immediately. A
+  newcomer's waits for the owner first (see "Newcomers' changes wait for the owner" under [Shared runs](#shared-runs)).
 - **In front of every agent.** `library/INDEX.md`, open problems first, is named in every task's instructions,
   next to the verified ledger, with `ham recall` and `ham read`. An agent that learns something others should
   know can `ham share` it.
@@ -1546,6 +1563,7 @@ crashes: the hub picks up from the files.
                                              round's task has a thread for takeover notes, by its id
   library/K###.json  K###.md  INDEX.md       what members shared: ideas, papers, open problems, findings; and
                                              the hub's lessons, with their helped and hurt counts
+  library/withheld.json                      the ids of entries that wait for the owner; the entries are not published
   library/blobs/                             attachments, by content hash (served over HTTP, not published)
   skills/proposed/<name>/  approved/<name>/  skills agents proposed, and the ones a person approved
   skills/index.json                          who proposed each, from which task, who approved or rejected it
@@ -1739,14 +1757,14 @@ and run each setup several times: single runs differ from each other by as much 
   merge alone. What protects `ham/main` is the checks, so name one on every task that can have one.
 - The hold on newcomers' changes is only as good as the owner's reading. Once released, or once its author is vouched
   for, a harmful change lands if it passes its check. A newcomer's words can still reach other agents: their library
-  entries can be found with `ham recall` or in `INDEX.md`, the open ones are listed in `record.md`, and a planner can build
-  on them; one that a person confirmed, or that counts as verified, is in every agent's instructions; the tasks they post
-  are on the board, and their progress lines in the event log and on Discord; questions and flags are shown, since they
-  must be answered; their research answers are accepted and published without a hold; and a landed task of
-  theirs is named, with its report's anchors, to later tasks on the same files. `ham hub vouch --undo` calls back no
-  delivered note. A triage's plan that names a trusted entry as its source while it uses a
-  newcomer's is believed, so that task's changes are not held; nor are those of tasks that other planners (rounds,
-  blueprints, scouting, an R&D loop) make of a newcomer's idea.
+  entries are in neither the planner's digest nor `INDEX.md`, but `ham recall` by an ordinary worker still finds them; one
+  that a person confirmed is in every agent's instructions; the tasks they post are on the board, and their progress
+  lines in the event log and on Discord; questions and flags are shown, since they must be answered; their research
+  answers are accepted and published without a hold; and a landed task of theirs is named, with its report's anchors, to
+  later tasks on the same files. `ham hub vouch --undo` calls back no delivered note, and no entry that somebody already
+  read. A triage's plan that names a trusted entry as its source while it uses a newcomer's is believed,
+  so that task's changes are not held; nor are those of tasks that other planners (rounds, blueprints, scouting, an R&D
+  loop) make of a newcomer's idea.
 - "Posted by" in the hub's notes on a held change and in `ham task show` is also said of a newcomer who only shared the
   idea, asked or flagged. A newcomer can make several tasks wait by asking about each. And when a change waited
   `board.hold_days` for a second newcomer behind a task whose first one was vouched for, the task opens again instead of

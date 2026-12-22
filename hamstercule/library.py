@@ -113,7 +113,7 @@ def origin(ws, team, node, task=None, person=False) -> dict:
 
 def share(ws, kind, title, text="", summary="", tags=(), links=(), by="human", owner=None, now=0,
           supersedes=(), attachments=(), origin=None, reviewed_by=None, lesson=False, write_index=True,
-          reviewed_family=None) -> dict:
+          reviewed_family=None, behind=()) -> dict:
     """Add one entry. The summary is what agents see in the index, so it is required to be short; if none is
     given, the first lines of the text stand in for it.
 
@@ -122,7 +122,9 @@ def share(ws, kind, title, text="", summary="", tags=(), links=(), by="human", o
     entries' trust (superseding replaces one, an accepted answer is a new claim, triage makes tasks, `similar`
     only warns), and provisional is the lowest trust there is, so an entry made from others never stands above
     the least trusted of them. `origin` and `reviewed_by` come from the hub's own code, never from a request, and
-    so does `lesson`, the only way a lesson is added."""
+    so do `lesson`, the only way a lesson is added, and `behind`: the agents whose words the entry holds though another
+    name is on it, such as who asked the question it answers. A newcomer's words are withheld (standing.withheld), and
+    the log, which is published, then says only that there is an entry."""
     title, text = " ".join(str(title).split()), str(text)
     if not isinstance(kind, str) or kind not in KINDS and not (lesson and kind == LESSON):
         raise HamError(f"kind is one of {', '.join(KINDS)}")
@@ -158,9 +160,10 @@ def share(ws, kind, title, text="", summary="", tags=(), links=(), by="human", o
             raise HamError(f"attachment {str(a.get('name'))[:80]} was not uploaded")
         sizes.append(f.stat().st_size)
     eid = next_id("K", list(known))
+    behind = [n for n in dict.fromkeys(behind) if n and n not in ("human", "hub", by)]
     entry = {"id": eid, "kind": kind, "title": title, "summary": summary, "tags": tags,
              "links": links, "by": by, "owner": owner or by, "t": now, "status": "open",
-             "chars": len(text), "supersedes": supersedes, "trust": "provisional",
+             "chars": len(text), "supersedes": supersedes, "trust": "provisional", **({"behind": behind} if behind else {}),
              **({"origin": dict(origin)} if origin else {}), **({"reviewed_by": reviewed_by} if reviewed_by else {}),
              **({"reviewed_family": str(reviewed_family)[:40]} if reviewed_family else {}),
              **({"helped": 0, "hurt": 0, "seen": 1} if kind == LESSON else {}),
@@ -174,9 +177,20 @@ def share(ws, kind, title, text="", summary="", tags=(), links=(), by="human", o
         ws.write_json(path(ws, old), known[old])
     if write_index:
         ws.write_text(ws.p("library", "INDEX.md"), index(ws))
-    # A lesson is the hub's bookkeeping after a task, not news: it does not go out to everyone as a share does.
-    ws.event("lesson" if kind == LESSON else "shared", id=eid, what=kind, title=title, summary=summary[:300], node=by)
+    from . import standing
+    if eid in standing.withheld(ws):
+        ws.event("entry_held", id=eid, what=kind, node=by)
+        standing.note_entry(ws, eid)
+    else:
+        heard(ws, entry)
     return entry
+
+
+def heard(ws, e):
+    """Log a new entry for everyone to hear of. A lesson is the hub's bookkeeping after a task, not news: it does not go
+    out to everyone as a share does."""
+    ws.event("lesson" if e["kind"] == LESSON else "shared", id=e["id"], what=e["kind"], title=e["title"],
+             summary=e["summary"][:300], node=e["by"])
 
 
 def norm_tags(tags) -> list:
@@ -437,8 +451,11 @@ def similar(ws, title) -> list:
 
 def index(ws, limit=150, lessons=30) -> str:
     """What every agent is shown: open problems first, then the newest of everything else, one line each, and the
-    lessons in force in a section of their own, the most helpful first. One level: every line leads to an entry."""
-    every = entries(ws)
+    lessons in force in a section of their own, the most helpful first. One level: every line leads to an entry.
+    Entries that wait for the owner are left out (standing.withheld)."""
+    from .standing import withheld
+    hid = withheld(ws)
+    every = [e for e in entries(ws) if e["id"] not in hid]
     live = [e for e in every if e["status"] != "superseded" and e["kind"] != LESSON]
     taught = sorted((e for e in every if e["kind"] == LESSON and e["status"] == "open"),
                     key=lambda e: (e.get("hurt", 0) - e.get("helped", 0), -e["t"]))
@@ -742,13 +759,13 @@ def hub_origin(ws, task) -> dict:
             "commit": rev(ws.root, MAIN) or rev(ws.root, "HEAD")}
 
 
-def learn(ws, items, task, origin, by, owner, now) -> list:
+def learn(ws, items, task, origin, by, owner, now, behind=()) -> list:
     """Keep up to three lessons from one task. A lesson whose title is close to one the library has (`similar`)
     is not added again: the one there counts one more task that came to it. One that names a lesson under
     `amends` gives that one a new sentence, the old one kept beside it: the sentence is then the amender's, so
     the entry says who wrote it now, and its counts start over, since they measured the old sentence. A pitfall
     the hub wrote is never rewritten by an agent: an amendment to one is kept as a lesson of its own that links
-    to it. Returns the ids added, counted or amended."""
+    to it. `behind` goes to `share`, with each lesson added. Returns the ids added, counted or amended."""
     out = []
     for x in items[:3]:
         lessons = {e["id"]: e for e in entries(ws) if e["kind"] == LESSON}
@@ -783,7 +800,7 @@ def learn(ws, items, task, origin, by, owner, now) -> list:
         try:
             e = share(ws, LESSON, x["title"], text=x["content"], summary=x["sentence"],
                       tags=["pitfall"] if x.get("pitfall") else [], links=[task] + ([x["link"]] if x.get("link") else []),
-                      by=by, owner=owner, now=now, origin=origin, lesson=True, write_index=False)
+                      by=by, owner=owner, now=now, origin=origin, lesson=True, write_index=False, behind=behind)
         except HamError:
             continue
         out.append(e["id"])
@@ -852,12 +869,11 @@ def tally(ws, ids, helped, now, margin=3) -> list:
 
 
 def pick(ws, text, n) -> list:
-    """The lessons in force that best match a task's words, at most `n`: `recall`, limited to lessons, without those a
-    newcomer wrote (standing.strangers), who take no place from the others."""
-    from .standing import strangers
+    """The lessons in force that best match a task's words, at most `n`: `recall`, limited to lessons, without those
+    that wait for the owner (standing.withheld), which take no place from the others."""
+    from .standing import withheld
     if n <= 0:
         return []
-    bad = strangers(ws)
-    theirs = {e["id"] for e in entries(ws) if e.get("by") in bad} if bad else set()
+    theirs = withheld(ws)
     hits = recall(ws, text, kind=LESSON, where="library", n=4 * n + len(theirs), with_excerpts=False)
     return [h["id"] for h in hits if h["status"] == "open" and h["id"] not in theirs][:n]

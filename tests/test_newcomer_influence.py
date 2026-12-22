@@ -435,9 +435,12 @@ class Words(unittest.TestCase):
         self.assertNotIn(SECRET, str(messages.read(self.t.ws, a)))
         self.assertIn(standing.GAVE_BACK, messages.read(self.t.ws, a)[-1]["text"])
 
-    def test_the_hub_pushes_no_entry_lesson_progress_line_or_report(self):
+    def pushes(self):
+        """A newcomer's idea, lessons, milestone and landed report, all on the words of a task of the owner's. A function
+        that gives what the hub puts before others of them: {place: text}."""
         (m,) = self.start("mallory@x")
-        ws, who, words = self.t.ws, m.cfg["name"], "multiply integers in calc"
+        self.words = words = "multiply integers in calc"
+        ws, self.who = self.t.ws, m.cfg["name"]
         q = self.post("how should calc multiply integers")
         (task,) = self.lease(m)
         m.progress(task["id"], f"{SECRET} {words}", milestone=True)
@@ -445,34 +448,47 @@ class Words(unittest.TestCase):
         learn = lambda n, by: library.learn(ws, [{"title": f"{words} {n}", "sentence": f"{by} {words}", "content": "x"}],
                                             q, None, by, by, self.t.clock)
         for n in ("anvil", "barrel", "candle", "donkey", "easel", "fender"):
-            learn(n * 3, who)
-        (good,) = learn("zebra stripes on another title altogether", "alice")
+            learn(n * 3, self.who)
+        (self.good,) = learn("zebra stripes on another title altogether", "alice")
         with ws.lock():                                         # a report of theirs that landed
             ws.write_text(ws.p("board", q, "report.md"), f"## What changed\n{SECRET} {words}\n")
             st = self.t.board()
-            st["items"][q].update(landed="0" * 40, by=who)
+            st["items"][q].update(landed="0" * 40, by=self.who)
             board.save(ws, st)
-        a = self.post(words)
-        d = board.descriptor(ws, a)
+        self.a = a = self.post(words)
+        items = lambda: self.t.board()["items"]
+        return {"pick": lambda: str(context.from_library(ws, a)),
+                "lessons": lambda: str([library.get(ws, i) for i in library.pick(ws, words, 1)]),
+                "feed": lambda: str([feed.post(ws, n, e) for n, e in enumerate(self.h.events.tail(0)[0], 1)]),
+                "peer": lambda: str(askpeer.passages(ws, items(), a)) + askpeer.answer(ws, items(), a, words, "x")["text"]}
 
-        def pushed():
-            log, _ = self.h.events.tail(0)
-            return {"pick": str(context.from_library(ws, a)),
-                    "lessons": str([library.get(ws, i) for i in library.pick(ws, words, 1)]),
-                    "feed": str([feed.post(ws, n, e) for n, e in enumerate(log, 1)]),
-                    "peer": str(askpeer.passages(ws, self.t.board()["items"], a))
-                    + askpeer.answer(ws, self.t.board()["items"], a, words, "x")["text"]}
-        got = pushed()
-        self.assertEqual({k: who in v or SECRET in v for k, v in got.items()}, dict.fromkeys(got, False))
-        self.assertEqual(library.pick(ws, words, 1), [good])    # theirs took no place
-        picked = str(context.pick(ws, self.t.board(), a, d, {}, self.t.clock)["items"])
-        self.assertEqual((good in picked, who in picked, SECRET in picked), (True, False, False))
-        self.assertIn(SECRET, json.dumps(library.recall(ws, words, n=20)))      # who looks finds it
+    def pushed_after_a_vouch_only(self, place, meanwhile=lambda: None):
+        got = self.pushes()[place]
+        theirs = lambda: self.who in got() or SECRET in got()
+        self.assertFalse(theirs())
+        meanwhile()
         standing.vouch(self.h, "mallory")
-        got = pushed()
-        self.assertEqual({k: who in v or SECRET in v for k, v in got.items()}, dict.fromkeys(got, True))
-        ws.p("local", "people.json").unlink()                   # as on a member's machine
-        self.assertEqual(standing.strangers(ws), set())
+        self.assertTrue(theirs())
+        self.t.ws.p("local", "people.json").unlink()            # as on a member's machine
+        self.assertEqual(standing.strangers(self.t.ws), set())
+
+    def test_the_hub_picks_none_of_their_entries_or_lessons_for_a_prompt(self):
+        def meanwhile():
+            ws, d = self.t.ws, board.descriptor(self.t.ws, self.a)
+            picked = str(context.pick(ws, self.t.board(), self.a, d, {}, self.t.clock)["items"])
+            self.assertEqual((self.good in picked, self.who in picked, SECRET in picked), (True, False, False))
+            self.assertIn(SECRET, json.dumps(library.recall(ws, self.words, n=20)))         # who looks finds it
+        self.pushed_after_a_vouch_only("pick", meanwhile)
+
+    def test_the_hub_gives_no_lesson_of_theirs_and_they_take_no_place(self):
+        self.pushed_after_a_vouch_only("lessons", lambda: self.assertEqual(
+            library.pick(self.t.ws, self.words, 1), [self.good]))
+
+    def test_the_feed_has_no_entry_or_milestone_of_theirs(self):
+        self.pushed_after_a_vouch_only("feed")
+
+    def test_ask_peer_quotes_no_progress_line_or_report_of_theirs(self):
+        self.pushed_after_a_vouch_only("peer")
 
     def test_a_person_invited_by_name_is_delivered_at_once(self):
         self.start("mallory@x")

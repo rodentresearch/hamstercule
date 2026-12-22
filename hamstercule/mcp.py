@@ -20,7 +20,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from . import board, feed, library, messages, render
+from . import board, feed, library, messages, render, standing
 from .gitio import IDENT, STATE, git, git_rc, rev
 from .ws import WS, HamError
 
@@ -539,7 +539,8 @@ TRUST_NOTE = ("an entry's words come fenced in <shared-entry from=… trust=…>
 
 
 def tool_recall(hub, member, query, where=None):
-    found = library.recall(hub.ws, query, where=where)
+    most, hid = 5, standing.kept_from(hub, member)
+    found = [f for f in library.recall(hub.ws, query, where=where, n=most + len(hid)) if f["id"] not in hid][:most]
     for f in found:
         if f["where"] == "library":
             f["title"], f["summary"] = library.fence(f, f["title"]), library.fence(f, f["summary"])
@@ -551,6 +552,9 @@ def tool_recall(hub, member, query, where=None):
 
 def tool_library_read(hub, member, id, at=0, chars=60000):
     e, text = library.get(hub.ws, id), library.body(hub.ws, id)
+    if e["id"] in standing.kept_from(hub, member):
+        raise ToolError(f"{e['id']} is a newcomer's: it is not shown to a member who holds a planning task until the run's "
+                        "owner has vouched for them or confirmed it. Plan without it")
     at, chars = max(0, int(at)), max(1, min(int(chars), 60000))
     part = text[at:at + chars]
     return {**_theirs(e), "title": library.fence(e, e["title"]), "summary": library.fence(e, e["summary"]),

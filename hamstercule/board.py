@@ -826,6 +826,7 @@ def check_triage(ws, st, t) -> list:
     if len(plan["tasks"]) > cfg["triage_max"]:
         errs.append(f"tasks: at most {cfg['triage_max']} per triage; keep the ones members asked for most clearly")
     known = {e["id"]: e for e in library.entries(ws)}
+    unseen = newcomers.named_withheld(ws) - set(known)      # in the library, though this member's copy leaves them out
     for i, x in enumerate(plan["tasks"]):
         w = f"tasks[{i}]."
         if not isinstance(x, dict) or not isinstance(x.get("title"), str) or not x["title"].strip():
@@ -834,12 +835,15 @@ def check_triage(ws, st, t) -> list:
         errs += proposal(cfg, st, x, w)
         if not isinstance(x.get("after", []), list) or not all(isinstance(a, str) for a in x.get("after", [])):
             errs.append(f"{w}after: a list of task ids")
-        if x.get("source") is not None and (not isinstance(x["source"], str) or x["source"] not in known):
+        if x.get("source") is not None and (not isinstance(x["source"], str) or x["source"] not in {*known, *unseen}):
             errs.append(f"{w}source: no library entry {str(x['source'])[:40]!r}")
     if not isinstance(plan.get("close", []), list):
         errs.append("close: a list of {id, why}")
     for i, x in enumerate(plan.get("close", []) if isinstance(plan.get("close", []), list) else []):
-        e = known.get(x.get("id")) if isinstance(x, dict) and isinstance(x.get("id"), str) else None
+        named = x["id"] if isinstance(x, dict) and isinstance(x.get("id"), str) else None
+        e = known.get(named)
+        if named in unseen:
+            continue
         if e is None:
             errs.append(f"close[{i}].id: no such library entry")
         elif library.closable(e):
@@ -1125,14 +1129,15 @@ MAX_SPLIT = 5
 def give_up(ws, st, item_id, now, why):
     """Cancel a task nobody can move on, with no person in the loop, and keep in the library what was known of it
     (its text and thread), as an open problem a later planner or a person can take up."""
-    d = descriptor(ws, item_id) or {}
+    d, item = descriptor(ws, item_id) or {}, st["items"].get(item_id) or {}
     thread = messages.render(ws, item_id, context=None)
     try:
         library.share(ws, "problem", f"Not done: {d.get('title', item_id)}"[:200],
                       text=f"{item_id} was canceled: {why}.\n\n{d.get('body', '')}\n\n{thread}"[:library.MAX_BODY],
                       summary=f"{item_id} ({d.get('kind')}) was canceled with no person in the loop: {why}.",
                       tags=["canceled"], links=[item_id], by="hub", owner="hub", now=now,
-                      origin=library.hub_origin(ws, f"{item_id}.do"))
+                      origin=library.hub_origin(ws, f"{item_id}.do"),
+                      behind=[*newcomers.askers(item, d), item.get("by")])
     except HamError:
         pass                                    # the task is canceled all the same
     messages.append(ws, item_id, "hub", "note", f"Canceled by the hub: {why}. What was known of it is in the "
@@ -1262,9 +1267,12 @@ def scout_due(ws, st, now) -> str:
 
 
 def shared_links(ws) -> dict:
-    """Every link already in the library, normalised, with the entry it is in."""
-    out = {}
+    """Every link already in the library, normalised, with the entry it is in. Not those of entries that wait for the
+    owner: a member's copy lacks them, and a scout's own find of the same page is not a newcomer's."""
+    out, hid = {}, newcomers.withheld(ws)
     for e in library.entries(ws):
+        if e["id"] in hid:
+            continue
         for link in e.get("links", []):
             out.setdefault(norm_link(link), e["id"])
     return out
@@ -1332,16 +1340,20 @@ def check_scout(ws, st, t) -> list:
 
 def apply_scout(ws, st, item_id, item, rec, t, now):
     """Put what a scout found into the library, under the name of the member whose agent found it. It is
-    unverified material like anything else shared: triage and the planners decide what becomes of it."""
+    unverified material like anything else shared: triage and the planners decide what becomes of it. A find that names
+    an entry that waits for the owner holds its author's words too, and waits as it does."""
     out = ws.read_json(t.outputs["finds"]) or {}
     team = ws.team() or {}
     owner = messages.owner(team, rec["node"])
     came, made = library.origin(ws, team, rec["node"], t.id), []
+    hid = newcomers.withheld(ws)
     for x in out.get("finds", []):
         try:
+            named = library.ID.findall(json.dumps([x.get(k) for k in ("title", "summary", "text", "links", "source")]))
+            behind = [n for k in dict.fromkeys(named) if k in hid for n in newcomers.authors(library.get(ws, k))]
             e = library.share(ws, x.get("kind", "idea"), x["title"], str(x.get("text", "")), x.get("summary", ""),
                               ["scout", *[str(g) for g in x.get("tags", [])][:6]], x.get("links", []),
-                              by=rec["node"], owner=owner, now=now, origin=came)
+                              by=rec["node"], owner=owner, now=now, origin=came, behind=behind)
         except Exception as err:    # one odd find is refused with its reason; it never stops the board
             messages.append(ws, item_id, "hub", "refused", f"{refused(x)}: {err}", now)
             continue
@@ -1972,7 +1984,7 @@ def learned(ws, item_id, item, d, now, landed, outcome="", reason=None):
                       library.origin(ws, team, by, tid), by, owner, now)
     elif reason:
         library.learn(ws, [library.pitfall(d["title"], outcome, reason)], tid, library.hub_origin(ws, tid), "hub",
-                      "hub", now)
+                      "hub", now, behind=[*newcomers.askers(item, d), item.get("by")])
 
 
 def bounce(ws, st, item_id, item, now):
@@ -2003,7 +2015,8 @@ def keep_answer(ws, item_id, item, d, now, lead="Answer to", tags=("answer",)):
         entry = library.share(ws, "finding", d["title"], text=text[:library.MAX_BODY],
                               summary=f"{lead} {item_id}. {said}"[:600],
                               links=[item_id], by=by, owner=messages.owner(team, by),
-                              now=now, tags=list(tags), origin=library.origin(ws, team, by, f"{item_id}.do"))
+                              now=now, tags=list(tags), origin=library.origin(ws, team, by, f"{item_id}.do"),
+                              behind=newcomers.askers(item, d))
         item["finding"] = entry["id"]
     except HamError:
         pass                # the answer is still on the board

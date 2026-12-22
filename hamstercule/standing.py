@@ -4,9 +4,11 @@ A person who came by a link (`ham hub link`) is a newcomer until the owner vouch
 or that anyone made for a task a newcomer's words are behind (they posted it, shared the idea it was made from, asked
 about it or flagged its check), is not merged, checked or landed until the owner lets that one
 hand-in through (`ham task release`) or vouches for the person (`ham hub vouch`). A newcomer's notes wait too
-(`hold`), and are delivered once their person is trusted (`let_in`). Both are done on the hub machine
-only: no message a member can send reaches `release` or `vouch`. No number of landed changes ends the stage, since a
-few harmless ones would then buy the right to land a harmful one.
+(`hold`), and are delivered once their person is trusted (`let_in`). Their library entries are withheld from every
+planner but a triage, from the event stream and from ham/state (`withheld`, `announce`), until then or until a person
+confirms the entry. All of it is done on the hub machine only: no message a member can send reaches `release` or
+`vouch`. No number of landed changes ends the stage, since a few harmless ones would then buy the right to land a
+harmful one.
 
 Worked out from the hub's files (team.json, people.json, the board) each time it is asked, never cached."""
 from __future__ import annotations
@@ -72,6 +74,114 @@ def strangers(ws) -> set:
             if m.get("person") and person_stage(people.get(m["person"]) or {}) != "trusted"}
 
 
+def authors(e) -> list:
+    """The agents whose words a library entry holds: who shared it, and those behind it (`library.share`)."""
+    return [e.get("by"), *(e.get("behind") or [])]
+
+
+def _from_strangers(ws) -> list:
+    """[(entry, the newcomers it comes from)]. With no newcomer the library is not read."""
+    from . import library
+    bad = strangers(ws)
+    return [(e, who) for e in library.entries(ws) if (who := bad.intersection(authors(e)))] if bad else []
+
+
+def from_strangers(ws) -> dict:
+    """{entry id: the newcomers it comes from}: they shared it, or it holds their words under another name (an answer
+    to their question, their canceled task)."""
+    return {e["id"]: who for e, who in _from_strangers(ws)}
+
+
+def withheld(ws) -> set:
+    """The ids of the library entries that wait for the owner: a newcomer's, but for those a person confirmed."""
+    from . import library
+    return {e["id"] for e, _ in _from_strangers(ws) if library.trust(e) != "confirmed"}
+
+
+def named_withheld(ws) -> set:
+    """The same ids on any machine. A member's has no list of people and no copy of these entries: there they are what
+    the hub last published (`announce`). The hub machine never reads that file, which is stale until its next sweep."""
+    if ws.p("local", "people.json").exists():
+        return withheld(ws)
+    ids = ws.read_json(ws.p("library", "withheld.json"), [])
+    return {i for i in ids if isinstance(i, str)} if isinstance(ids, list) else set()
+
+
+# Roles whose answer becomes tasks or directions. Not a triage's (`steward`): what it makes is traced, and waits.
+PLANNERS = {"planner", "reviewer", "brainstormer", "architect", "analyst", "scout", "intake", "orchestrator"}
+
+
+def plans(rec, d) -> bool:
+    """Is this lease one whose answer becomes tasks? `d`: the board task's descriptor, None for a round's. An R&D loop's
+    research and test are done by workers, and its next stage is planned from their reports."""
+    return rec.get("role") in PLANNERS or (
+        rec.get("role") == "worker" and ((d or {}).get("loop") or {}).get("stage") in ("research", "test"))
+
+
+def kept_from(hub, member) -> set:
+    """The ids of the entries this member is not shown now: all that are withheld while it holds a planning task."""
+    from . import board
+    hid = withheld(hub.ws)
+    held = [r for r in hub.ws.tasks().values() if r.get("node") == member and r["state"] == "leased"] if hid else []
+    return hid if any(plans(r, board.descriptor(hub.ws, r["item"]) if r.get("item") else None) for r in held) else set()
+
+
+def _tell(ws, to, said, now):
+    """The hub's own words about something held, on a thread and in the log, where `ham inbox` reads."""
+    from . import messages
+    m = messages.append(ws, to, "hub", "held", said, now)
+    ws.event("message", id=m["id"], node="hub", owner="hub", thread=to, text=said)
+
+
+def _announced(ws) -> dict:
+    """What `announce` did last: the `ids` withheld then, the people the maintainers were `told` of, and the entries
+    shared since (`new`)."""
+    return {"ids": [], "told": [], "new": [], **(ws.read_json(ws.p("local", "withheld.json")) or {})}
+
+
+def note_entry(ws, entry_id):
+    """An entry was withheld as it was shared: `announce` knows of it, also if its author is trusted before the next
+    sweep. The caller holds the lock."""
+    was = _announced(ws)
+    ws.write_json(ws.p("local", "withheld.json"), {**was, "new": [*was["new"], entry_id]})
+
+
+def announce(hub, now):
+    """When what is withheld changed: publish the ids, write the index again, tell the maintainers of each person whose
+    entry is withheld for the first time, and announce the entries that were let in. Its own state is saved last, so
+    that an error halfway is done again."""
+    from . import library
+    ws = hub.ws
+    with ws.lock():
+        was, ids = _announced(ws), sorted(withheld(ws))
+        if ids == was["ids"] and not was["new"]:
+            return
+        ws.write_json(ws.p("library", "withheld.json"), ids)
+        ws.write_text(ws.p("library", "INDEX.md"), library.index(ws))
+        told = list(was["told"])
+        if ids:
+            team, people, whose = hub.team(), hub.people(), from_strangers(ws)
+            for i in ids:
+                for node in sorted(whose[i]):
+                    who = team["members"][node]["person"]
+                    if who in told:
+                        continue
+                    told.append(who)
+                    gone = (people.get(who) or {}).get("removed")
+                    _tell(ws, "to-maintainers",
+                          f"Library entry {i} holds words of {node} ({who}), " + ("who was removed from the run" if gone
+                          else "a newcomer") + ". It waits for the run's owner, and so will others of theirs: only a triage "
+                          "uses them, and a change for a task it makes of one waits too. On the hub machine "
+                          f"`ham read {i}` shows it, and these let it in: "
+                          + ("" if gone else f"ham hub vouch {who} (all of theirs, now and later) or ")
+                          + f"ham library confirm {i} (this one)", now)
+        ws.event("entries_withheld", ids=ids)           # also what makes the hub publish the files above
+        for e in library.entries(ws):
+            if e["id"] in {*was["ids"], *was["new"]} - set(ids) and e["status"] == "open" and e["kind"] != library.LESSON:
+                library.heard(ws, e)
+        ws.write_json(ws.p("local", "withheld.json"), {"ids": ids, "told": told, "new": []})
+
+
 def poster(item, d):
     """Who asked for a change: whoever asked for it later, if a task was taken over so, else the task's poster."""
     return item.get("asked_by_node") or d.get("posted_by")
@@ -107,7 +217,7 @@ def trace(hub, st) -> bool:
     """Write down whose words are behind the tasks that triages made, and behind the parts of split tasks. Did that
     change the board? The caller holds the lock and saves `st`.
 
-    A task made from a library entry is asked for by the entry's author. When the plan named no source, by every
+    A task made from a library entry is asked for by the entry's `authors`. When the plan named no source, by every
     newcomer whose idea, problem or finding was open when the triage ran, since any of them may be what it used."""
     from . import board, library, messages
     if not on(hub) or not any(p.get("hold") for p in hub.people().values()):
@@ -135,8 +245,8 @@ def trace(hub, st) -> bool:
                 continue
             named = [e for e in every if t in takers(e)]
             behind = named or open_then
-            record(hub, item, d, [e["by"] for e in behind])
-            ids = ", ".join(e["id"] for e in behind if e["by"] in bad)
+            record(hub, item, d, [n for e in behind for n in authors(e)])
+            ids = ", ".join(e["id"] for e in behind if not bad.isdisjoint(authors(e)))
             if ids:
                 messages.append(ws, t, "hub", "note", f"A change for this task waits for the run's owner. Newcomers' "
                                 f"library entries behind it: {ids}" + (" (it was made from them)." if named else
@@ -235,8 +345,7 @@ def hold(hub, node, thread, kind, text, now, task=None) -> str:
                      "Nothing is wrong. You are new here, so the notes your agents send wait on the hub, and so do the "
                      "reasons they give a task back with. They are delivered by themselves once the run's owner has "
                      "vouched for you. Notes on a task you posted are delivered at once.")):
-                m = messages.append(ws, to, "hub", "held", said, now)       # and in the log, where `ham inbox` reads
-                ws.event("message", id=m["id"], node="hub", owner="hub", thread=to, text=said)
+                _tell(ws, to, said, now)
     return nid
 
 
@@ -350,14 +459,15 @@ def held_back(hub, st, refs, events) -> set:
 
 
 def private(hub, st) -> list:
-    """The folders (`board/T###`: report, files, lessons) of changes the owner has not let through, which stay off
-    ham/state. Whose files a folder holds is what `Hub.on_submit` wrote down (`brought`): the item's `by` and `sub` are
-    older until the board takes a hand-in up, and stay so when its report is refused. The caller holds the lock."""
+    """What stays off ham/state: the files of each library entry that is withheld, and the folders (`board/T###`:
+    report, files, lessons) of changes the owner has not let through. Whose files a folder holds is what
+    `Hub.on_submit` wrote down (`brought`): the item's `by` and `sub` are older until the board takes a hand-in up, and
+    stay so when its report is refused. The caller holds the lock."""
     from . import board
     bad = strangers(hub.ws) if on(hub) else ()
     if not bad:
         return []
-    out = []
+    out = [f"library/{i}.{ext}" for i in sorted(withheld(hub.ws)) for ext in ("json", "md")]
     for i, x in sorted(st["items"].items()):
         d = board.descriptor(hub.ws, i) or {}
         last = x.get("brought") or x

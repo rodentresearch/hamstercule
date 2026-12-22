@@ -317,6 +317,7 @@ def log_line(e) -> str | None:
         "change_held": f"{task} waits for you: {e.get('poster') or who} is a newcomer (ham task show {task})",
         "note_held": f"a note by {who}, a newcomer, to {e.get('thread')} waits for you as {e.get('id')} "
                      "(.hamstercule/local/held_notes.jsonl)",
+        "entry_held": f"library entry {e.get('id')} waits for you: a newcomer's words are in it (ham read {e.get('id')})",
         "change_released": f"{task} was released: {str(e.get('sub'))[:12]} goes to its check",
         "change_unheld": f"{task} no longer waits for you, after {e.get('seconds', 0)}s",
         "change_dropped": f"{task}: the change by {who} waited too long for you and is dropped (ham task show {task})"
@@ -1079,8 +1080,10 @@ class Hub:
     def stream(self, member, since, kinds=None, everything=False) -> dict:
         """Events after number `since` that concern this member: notes on their threads, what happened to tasks
         they have a part in, work that opened for their roles, and what everyone should hear. `next` is the
-        number to ask from next time. Everything in a run is visible to its members; this is about relevance."""
+        number to ask from next time. Everything in a run is visible to its members; this is about relevance. Only a library
+        entry that waits for the owner is never told of, also when it was logged before it did (standing.withheld)."""
         log, nxt = self.events.tail(since)
+        hid = None                          # worked out only when an entry was shared: every waiting agent asks this
         if since < 0 or not log:            # nothing new: the common answer to a waiting agent, and the cheap one
             return {"events": [], "next": nxt}
         team = self.team()
@@ -1094,6 +1097,10 @@ class Hub:
             k, actor = e.get("event"), e.get("node") or e.get("by")
             if kinds and k not in kinds:
                 continue
+            if k in ("shared", "lesson"):
+                hid = standing.withheld(self.ws) if hid is None else hid
+                if e.get("id") in hid:
+                    continue
             item = str(e.get("task", "")).split(".")[0]
             keep = (everything
                     or k == "message" and e.get("thread") in threads and actor != member    # an owner's agents are
@@ -2205,15 +2212,19 @@ class Hub:
         """Commit the workspace to ham/state. The index is kept between calls, so only what changed is hashed.
         One commit at a time (the publish lock), and the ref moves only from the parent the commit was made on:
         anything else that moved it meanwhile is never overwritten, and the commit is made again on top of it.
-        What came with a change that waits for the run's owner is left out until it is let through (standing.private)."""
+        What came with a change that waits for the run's owner is left out until it is let through, and a library entry
+        that waits too, also one that was out before (standing.private)."""
         index = self.ws.p("local", "index.state")
         index.parent.mkdir(parents=True, exist_ok=True)
         env = {"GIT_INDEX_FILE": str(index), **IDENT}
         with self.publishing:
             with self.ws.lock():        # git adds files one by one: without the lock, a step between two of them
-                unpublished = (*UNPUBLISHED, *standing.private(self, board.load(self.ws)))      # as the files are now
+                private = standing.private(self, board.load(self.ws))                           # as the files are now
+                unpublished = (*UNPUBLISHED, *private)
                 git(self.root, "add", "-f", "-A", "--", WS,     # publishes a new `gen` beside the board it replaced
                     *[f":(exclude){WS}/{x}" for x in unpublished], ":(exclude)*.tmp", env=env)
+                if back := [f"{WS}/{x}" for x in private if x.startswith("library/")]:
+                    git(self.root, "rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", *back, env=env)
                 tree = git(self.root, "write-tree", env=env)
                 label = f"gen {self.gen}: " + "; ".join(turn.labels().values())
             for _ in range(3):
@@ -2543,6 +2554,7 @@ class Hub:
 
         def notes_step():       # a sweep: a newcomer is trusted by a vouch, an invite by login, or the rule turned off
             standing.let_in(self, now)
+            standing.announce(self, now)
         # The notes first: a task the board opens in this pass picks its context from them.
         for name, step in (("rounds", round_step), ("notes", notes_step), ("board", board_step)):
             try:
