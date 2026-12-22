@@ -1,0 +1,498 @@
+"""Publishing as a GitHub App (githubapp.py) and checks in GitHub Actions (actions.py), against a stand-in GitHub:
+an API that checks each signature and token, with a real git repository behind it that runs what is dispatched."""
+from __future__ import annotations
+
+import base64
+import http.server
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import unittest.mock
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent), str(HERE)]
+
+from hamstercule import actions, board, githubapp, hubs  # noqa: E402
+from hamstercule import hub as hubmod  # noqa: E402
+from hamstercule.ws import HamError  # noqa: E402
+from test_board import MUL, BoardTeam  # noqa: E402
+from test_team import sh  # noqa: E402
+
+REPO = "acme/app"
+
+
+def no_shell(cmd, *a, real=subprocess.Popen, **kw):
+    """In place of the hub's Popen: git runs, a check's command does not."""
+    if kw.get("shell"):
+        raise AssertionError("a check ran on the hub")
+    return real(cmd, *a, **kw)
+
+
+ID = {"GIT_AUTHOR_NAME": "p", "GIT_AUTHOR_EMAIL": "p@x", "GIT_COMMITTER_NAME": "p", "GIT_COMMITTER_EMAIL": "p@x"}
+
+
+class GitHub:
+    """What the hub asks of api.github.com, and a runner that runs a dispatched check for real."""
+
+    def __init__(self, tmp, pem):
+        self.tmp, self.bare, self.pem = Path(tmp), Path(tmp) / "github.git", pem
+        sh(self.tmp, "init", "-q", "--bare", str(self.bare))
+        self.on = True                      # is the App installed on the repository?
+        self.calls, self.runs, self.pulls, self.minted, self.leaked = [], {}, [], 0, []
+        self.fail = None                    # a step that fails before the check
+        self.conclude = None                # what a run ends as instead of running
+        self.hang = False
+        self.life = 3600
+        hub = self
+
+        class Api(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def say(self, code, data=None, **headers):
+                body = data if isinstance(data, bytes) else json.dumps(data).encode() if data is not None else b""
+                self.send_response(code)
+                for k, v in {"Content-Length": str(len(body)), **headers}.items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def answer(self):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"null")
+                hub.calls.append((self.command, self.path, body))
+                hub.answer(self, self.command, self.path.split("?")[0], body, self.headers.get("Authorization") or "")
+            do_GET = do_POST = answer
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Api)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def signed(self, auth) -> bool:
+        """Is this a JWT the App's key signed, for now and for no longer than GitHub takes?"""
+        head, claims, sig = auth.removeprefix("Bearer ").split(".")
+        raw = lambda s: base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+        (self.tmp / "sig").write_bytes(raw(sig))
+        pub = subprocess.run(["openssl", "pkey", "-in", str(self.pem), "-pubout", "-out", str(self.tmp / "pub")])
+        ok = subprocess.run(["openssl", "dgst", "-sha256", "-verify", str(self.tmp / "pub"), "-signature",
+                             str(self.tmp / "sig")], input=f"{head}.{claims}".encode(), capture_output=True)
+        c = json.loads(raw(claims))
+        return pub.returncode == ok.returncode == 0 and c["iss"] == "42" and c["iat"] <= time.time() < c["exp"] \
+            and c["exp"] - time.time() <= 600
+
+    def answer(self, h, method, path, body, auth):
+        if path.startswith("/blob/"):
+            if auth:
+                self.leaked.append(path)
+            return h.say(200, self.runs[int(path.split("/")[2])]["log"].encode())
+        if path.startswith("/users/"):
+            return h.say(200, {"type": "Organization" if path.endswith("acme") else "User"})
+        if path == "/app-manifests/thecode/conversions":
+            return h.say(201, {"id": 42, "slug": "hamstercule-acme", "owner": {"login": "acme"},
+                               "pem": self.pem.read_text(), "client_secret": "never kept"})
+        if path in (f"/repos/{REPO}/installation", "/app/installations") or path.startswith("/app/installations/"):
+            if not self.signed(auth):
+                return h.say(401, {"message": "bad signature"})
+            if path == "/app/installations":
+                return h.say(200, [{"id": 7, "account": {"login": "acme"}}] if self.on else [])
+            if not self.on:
+                return h.say(404, {"message": "Not Found"})
+            if method == "GET":
+                return h.say(200, {"id": 7})
+            self.minted += 1
+            ends = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + self.life))
+            return h.say(201, {"token": f"ghs_{self.minted}", "expires_at": ends})
+        if auth != f"Bearer ghs_{self.minted}":
+            return h.say(401, {"message": "Bad credentials"})
+        path = path.removeprefix(f"/repos/{REPO}")
+        if path == "":
+            return h.say(200, {"default_branch": "main"})
+        if path == f"/contents/{actions.PATH}":
+            got = subprocess.run(["git", "show", f"main:{actions.PATH}"], cwd=self.bare, capture_output=True)
+            return h.say(200, {"content": base64.encodebytes(got.stdout).decode()}) if got.returncode == 0 \
+                else h.say(404, {"message": "Not Found"})
+        if path == "/pulls":
+            if method == "POST":
+                self.pulls.append({**body, "html_url": "https://github.com/acme/app/pull/1"})
+                return h.say(201, self.pulls[-1])
+            return h.say(200, self.pulls)
+        if path.endswith("/dispatches"):
+            n = len(self.runs) + 1
+            self.runs[n] = self.work(n, body)
+            return h.say(200, {"workflow_run_id": n})
+        m = re.fullmatch(r"/actions/runs/(\d+)(/jobs|/cancel)?", path)
+        if m and m[2] == "/cancel":
+            self.runs[int(m[1])]["canceled"] = True
+            return h.say(202, {})
+        if m:
+            r = self.runs[int(m[1])]
+            return h.say(200, {"jobs": [r["job"]]} if m[2] else {"status": "queued" if self.hang else "completed"})
+        m = re.fullmatch(r"/actions/jobs/(\d+)/logs", path)
+        if m:
+            return h.say(302, None, Location=f"{self.url}/blob/{m[1]}")
+        h.say(404, {"message": f"nothing at {path}"})
+
+    def work(self, n, body) -> dict:
+        """The runner: a fresh checkout of the commit, the command, and GitHub's own words around its output."""
+        said, inputs, tree = [], body["inputs"], self.tmp / f"runner{n}"
+        steps = [("Set up job", "success"), ("Get the change", "success")]
+        result = self.conclude or "success"
+        if self.fail:
+            steps = [(k, "failure" if k == self.fail else c) for k, c in steps if k != self.fail] + [(self.fail, "failure")]
+            result = "failure"
+        elif not self.conclude:
+            sh(self.tmp, "clone", "-q", "-n", str(self.bare), str(tree))
+            sh(tree, "fetch", "-q", "origin", inputs["commit"])
+            sh(tree, "checkout", "-q", inputs["commit"])
+            p = subprocess.run(["timeout", inputs["seconds"], "sh", "-c", inputs["command"]], cwd=tree,
+                               capture_output=True, text=True)
+            said = (p.stdout + p.stderr).splitlines()
+            steps.append((actions.STEP, "failure" if p.returncode else "success"))
+            result = "failure" if p.returncode else "success"
+            if p.returncode:
+                said.append(f"##[error]Process completed with exit code {p.returncode}.")
+        said.append("Post job cleanup.")
+        return {"inputs": inputs, "ref": body["ref"], "refs": self.refs(),
+                "log": "\n".join(f"2026-12-22T10:00:00.1234567Z {ln}" for ln in said),
+                "job": {"id": n, "conclusion": result, "html_url": f"https://github.com/acme/app/actions/runs/{n}",
+                        "created_at": "2026-12-22T10:00:00Z", "started_at": "2026-12-22T10:00:04Z",
+                        "completed_at": "2026-12-22T10:00:11Z",
+                        "steps": [{"name": k, "conclusion": c} for k, c in steps]}}
+
+    def refs(self) -> list:
+        return sh(self.bare, "for-each-ref", "--format=%(refname)").split()
+
+
+class Platform(unittest.TestCase):
+    pem = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.keys = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.keys.cleanup)
+        cls.pem = Path(cls.keys.name) / "app.pem"
+        subprocess.run(["openssl", "genrsa", "-traditional", "-out", str(cls.pem), "2048"], check=True, capture_output=True)
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = Path(d.name)
+        (self.tmp / "gh").mkdir()
+        self.gh = GitHub(self.tmp / "gh", self.pem)
+        self.addCleanup(self.gh.close)
+        for p in (unittest.mock.patch.dict(os.environ, {"HAM_CONFIG_DIR": str(self.tmp / "config")}),
+                  unittest.mock.patch.object(githubapp, "API", self.gh.url),
+                  unittest.mock.patch.object(actions, "POLL", 0.02)):
+            p.start()
+            self.addCleanup(p.stop)
+        githubapp._TOKENS.clear()
+
+    def app(self):
+        return githubapp.save({"id": 42, "slug": "hamstercule-acme", "owner": {"login": "acme"},
+                               "pem": self.pem.read_text()})
+
+    def team(self, mirror=True, workflow=True, **kw):
+        """A run whose project is on the stand-in GitHub. git is sent there by an address rewrite."""
+        (self.tmp / "t").mkdir()
+        t = BoardTeam(str(self.tmp / "t"), **kw)
+        self.addCleanup(t.close)
+        root = t.hub.root
+        sh(root, "config", f"url.{self.gh.bare}.insteadOf", f"https://github.com/{REPO}.git")
+        sh(root, "remote", "add", "github", f"git@github.com:{REPO}.git")
+        sh(root, "push", "-q", str(self.gh.bare), "main:main")
+        if workflow:
+            self.commit({actions.PATH: actions.template()})
+        if mirror:
+            hubmod.set_mirror(root, "github", out=lambda *a: None)
+        return t
+
+    def commit(self, files, branch="main") -> str:
+        """A person's push to the project's branch on GitHub."""
+        with tempfile.TemporaryDirectory(dir=self.tmp) as d:
+            sh(Path(d), "clone", "-q", "-b", branch, str(self.gh.bare), "c")
+            c = Path(d) / "c"
+            for name, text in files.items():
+                (c / name).parent.mkdir(parents=True, exist_ok=True)
+                (c / name).write_text(text)
+            sh(c, "add", "-A")
+            subprocess.run(["git", "commit", "-qm", "by hand"], cwd=c, check=True, env={**os.environ, **ID})
+            sh(c, "push", "-q", "origin", branch)
+            return sh(c, "rev-parse", "HEAD")
+
+    def on_github(self, t):
+        with t.hub.ws.lock():
+            team = t.hub.team()
+            team["check_on"] = "github"
+            t.hub.save_team(team)
+
+
+class App(Platform):
+    def test_the_key_is_private_and_a_token_is_for_one_repository_and_used_again(self):
+        self.assertFalse(githubapp.installed(REPO))                 # no App here: GitHub is not even asked
+        self.assertEqual(self.gh.calls, [])
+        self.app()
+        self.assertEqual(os.stat(githubapp.key_path()).st_mode & 0o777, 0o600)
+        self.assertTrue(githubapp.installed(REPO))
+        self.assertEqual(githubapp.token("Acme/App".lower()), "ghs_1")
+        asked = [c for c in self.gh.calls if c[0] == "POST"]
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(asked[0][2], {"repositories": ["app"], "permissions": githubapp.PERMISSIONS})
+        self.assertNotIn("workflows", githubapp.PERMISSIONS)
+
+    def test_a_token_about_to_end_or_taken_back_is_replaced(self):
+        self.app()
+        self.gh.life = 60
+        self.assertNotEqual(githubapp.token(REPO), githubapp.token(REPO))
+        self.gh.life = 3600
+        githubapp.token(REPO)
+        self.gh.minted += 1                                         # GitHub no longer takes the one held here
+        self.assertEqual(githubapp.call(REPO, "GET", "")["default_branch"], "main")
+
+    def test_not_installed_is_a_no_and_a_github_that_is_away_is_not(self):
+        self.app()
+        self.gh.on = False
+        self.assertFalse(githubapp.installed(REPO))
+        with unittest.mock.patch.object(githubapp, "API", "http://127.0.0.1:9"), \
+                self.assertRaisesRegex(HamError, "cannot reach GitHub"):
+            githubapp.installed(REPO)
+
+    def test_git_gets_the_token_in_its_environment_and_no_login_of_a_person(self):
+        self.app()
+        self.team(mirror=False)
+        env = githubapp.auth_env(REPO)
+        pairs = [(env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"]) for i in range(int(env["GIT_CONFIG_COUNT"]))]
+        self.assertIn(("credential.helper", ""), pairs)
+        self.assertEqual(pairs[-1][0], "http.https://github.com/.extraHeader")
+        self.assertEqual(base64.b64decode(pairs[-1][1].split()[-1]).decode(), "x-access-token:ghs_1")
+
+    def test_the_app_is_made_with_the_persons_browser(self):
+        seen = {}
+
+        def get(url):
+            class Stay(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, *a, **kw):
+                    return None
+            try:
+                with urllib.request.build_opener(Stay).open(url, timeout=10) as r:
+                    return r.status, r.read().decode(), r.headers
+            except urllib.error.HTTPError as e:
+                with e:
+                    return e.code, e.read().decode(), e.headers
+
+        def person(address):
+            root = address.rsplit("/", 1)[0]
+            seen["guess"] = get(root + "/")[0]
+            page = get(address)[1]
+            seen["form"] = re.search(r"action='([^']+)'", page)[1]
+            seen["manifest"] = json.loads(re.search(r'name=manifest value="([^"]+)"', page)[1].replace("&quot;", '"'))
+            state = seen["form"].split("state=")[1]
+            seen["forged"] = get(f"{address}/done?code=thecode&state=other")[0]
+            seen["back"] = get(f"{address}/done?code=thecode&state={state}")
+
+        app = githubapp.create("acme", out=lambda *a: None, host="127.0.0.1", opened=person, wait=10)
+        self.assertEqual((seen["guess"], seen["forged"], seen["back"][0]), (404, 404, 302))
+        self.assertEqual(seen["back"][2]["Location"], "https://github.com/apps/hamstercule-acme/installations/new")
+        self.assertTrue(seen["form"].startswith("https://github.com/organizations/acme/settings/apps/new?state="))
+        self.assertEqual(seen["manifest"]["default_permissions"], githubapp.PERMISSIONS)
+        self.assertFalse(seen["manifest"]["hook_attributes"]["active"])
+        self.assertEqual(githubapp.load(), app)
+        self.assertNotIn("never kept", (githubapp.folder() / "github-app.json").read_text())
+        lines = []
+        self.assertEqual(githubapp.command(None, out=lines.append), 0)      # there is one: said, not made again
+        self.assertIn("installed for acme", lines[0])
+
+    def test_hub_new_clones_as_the_app(self):
+        self.app()
+        self.team(mirror=False)
+        conf = self.tmp / "gitconfig"
+        conf.write_text(f'[url "{self.gh.bare}"]\n\tinsteadOf = https://github.com/{REPO}.git\n')
+        with unittest.mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(conf)}), \
+                unittest.mock.patch.object(hubs.shutil, "which", lambda x, real=shutil.which: None if x == "gh" else real(x)):
+            hubs.clone(REPO, self.tmp / "cloned")
+        self.assertTrue((self.tmp / "cloned" / "calc.py").exists())
+        self.assertNotIn("ghs_", (self.tmp / "cloned" / ".git" / "config").read_text())
+
+
+class Publishing(Platform):
+    def test_only_landed_work_is_published_and_the_pull_request_is_opened(self):
+        self.app()
+        t = self.team()
+        self.assertTrue(t.hub.team()["github_app"])
+        good, bad = t.post("add mul", check="tests"), t.post("break it", check="tests")
+        t.go({"worker": {good: {"append": {"calc.py": MUL}}, bad: {"write": {"BROKEN": "x"}}}},
+             until=lambda st: st["items"][good]["state"] == "completed" and st["items"][bad]["attempt"] > 1)
+        t.hub.push()
+        self.assertEqual(t.hub.mirror_error, "")
+        self.assertIn("def mul", sh(self.gh.bare, "show", "ham/main:calc.py"))
+        self.assertTrue(sh(t.hub.root, "for-each-ref", "refs/heads/ham/try/"))      # the hub has the failed attempt
+        self.assertEqual([r for r in self.gh.refs() if re.search(r"tasks|try|draft|sub", r)], [])
+        t.hub.track_upstream()
+        self.assertTrue(self.gh.pulls)
+        self.assertEqual((self.gh.pulls[0]["head"], self.gh.pulls[0]["base"]), ("ham/main", "main"))
+        self.assertEqual(t.hub.team()["pr_url"], "https://github.com/acme/app/pull/1")
+
+    def test_with_the_app_gone_nothing_is_published_with_another_login(self):
+        self.app()
+        t = self.team()
+        self.gh.on = False
+        githubapp._TOKENS.clear()
+        before = sh(self.gh.bare, "for-each-ref")
+        a = t.post("add mul", check="tests")
+        t.go({"worker": {a: {"append": {"calc.py": MUL}}}})
+        t.hub.push()
+        self.assertIn("404", t.hub.mirror_error)
+        self.assertEqual(sh(self.gh.bare, "for-each-ref"), before)
+        self.assertIn("def mul", t.main())                          # the run itself goes on
+
+    def test_a_run_without_the_app_publishes_as_before(self):
+        t = self.team(mirror=False)
+        sh(t.hub.root, "remote", "set-url", "github", str(self.gh.bare))
+        hubmod.set_mirror(t.hub.root, "github", out=lambda *a: None)
+        self.assertNotIn("github_app", t.hub.team())
+        a = t.post("add mul", check="tests")
+        t.go({"worker": {a: {"append": {"calc.py": MUL}}}})
+        t.hub.push()
+        self.assertTrue([r for r in self.gh.refs() if r.startswith("refs/heads/ham/tasks/")])
+        self.assertEqual(self.gh.calls, [])
+
+    def test_an_agent_cannot_change_a_workflow_and_a_persons_change_comes_in(self):
+        self.app()
+        t = self.team()
+        a = t.post("add ci", check="tests")
+        with self.assertRaisesRegex(AssertionError, "ci.yml: agents may not change workflows"):     # refused at hand-in
+            t.go({"worker": {a: {"write": {".github/workflows/ci.yml": "on: push\n"}, "append": {"calc.py": MUL}}}})
+        self.assertNotIn("ci.yml", sh(t.hub.root, "ls-tree", "-r", "--name-only", board.MAIN))
+        root = t.hub.root
+        self.commit({".github/workflows/ci.yml": "on: pull_request\n"})
+        t.hub._upstream_at = 0
+        t.hub.track_upstream()
+        theirs = sh(root, "rev-parse", "refs/ham/upstream")
+        self.assertIn("ci.yml", sh(root, "ls-tree", "-r", "--name-only", board.MAIN))
+        old = sh(root, "rev-parse", f"{theirs}^")
+        self.assertEqual(githubapp.workflow_edits(root, old, theirs, theirs), [])           # taken in from GitHub
+        self.assertEqual(githubapp.workflow_edits(root, old, theirs, None), [".github/workflows/ci.yml"])
+        self.assertEqual(githubapp.workflow_edits(root, theirs, old, theirs), [".github/workflows/ci.yml"])     # taken out
+
+
+class Checks(Platform):
+    def test_a_check_runs_on_github_and_never_on_the_hub(self):
+        self.app()
+        t = self.team()
+        self.on_github(t)
+        a = t.post("add mul", check="tests")
+        with unittest.mock.patch.object(board.subprocess, "Popen", no_shell):
+            st = t.go({"worker": {a: {"append": {"calc.py": MUL}}}})
+        self.assertEqual(st["items"][a]["state"], "completed")
+        run = self.gh.runs[1]
+        self.assertEqual(run["ref"], actions.BRANCH)
+        self.assertEqual((run["inputs"]["name"], run["inputs"]["command"]), ("tests", "python3 check.py"))
+        cand = run["inputs"]["commit"]
+        self.assertIn(f"refs/ham/check/{cand}", run["refs"])                    # there to be fetched, on no branch
+        self.assertEqual([r for r in run["refs"] if r.startswith("refs/heads/") and
+                          sh(self.gh.bare, "rev-parse", r) == cand and r != "refs/heads/ham/main"], [])
+        self.assertFalse([r for r in self.gh.refs() if "/check/" in r])         # and gone afterwards
+        self.assertEqual(sh(self.gh.bare, "ls-tree", "-r", "--name-only", actions.BRANCH), actions.PATH)
+        self.assertEqual(sh(self.gh.bare, "rev-list", "--count", actions.BRANCH), "1")
+        chk = t.ws.read_json(t.ws.p("board", a, "check.1.json"))
+        self.assertEqual((chk["ok"], chk["seconds"], chk["queued"]), (True, 7.0, 4.0))
+        self.assertEqual(self.gh.leaked, [])                                    # a log is fetched without the token
+
+    def result(self, t, cmd="exit 0", timeout=20):
+        return actions.run(t.hub, "tests", sh(t.hub.root, "rev-parse", board.MAIN), cmd, timeout)
+
+    def test_a_failure_carries_its_exit_code_and_its_last_words(self):
+        self.app()
+        t = self.team()
+        got = self.result(t, "echo the sum is wrong; exit 3")
+        self.assertEqual((got["ok"], got["exit"], got["tail"]), (False, 3, "the sum is wrong"))
+        self.assertEqual(board.infra(got), "")
+        got = self.result(t, "sleep 5", timeout=1)
+        self.assertEqual((got["ok"], got["exit"], got["timed_out"]), (False, None, 1))
+        self.assertEqual(board.infra(got), "")
+        self.gh.fail = "Install"                                    # a step of the project's own: the change's doing
+        got = self.result(t)
+        self.assertEqual((got["exit"], board.infra(got)), (1, ""))
+        self.assertIn("'Install'", got["tail"])
+
+    def test_what_github_could_not_run_is_no_verdict_and_the_change_waits(self):
+        self.app()
+        t = self.team()
+        for attr, value in (("fail", "Get the change"), ("conclude", "cancelled")):
+            setattr(self.gh, attr, value)
+            self.assertEqual(board.infra(self.result(t)), actions.NOT_RUN, attr)
+            setattr(self.gh, attr, None)
+        self.on_github(t)
+        self.gh.conclude = "cancelled"
+        a = t.post("add mul", check="tests")
+        with unittest.mock.patch.object(board.subprocess, "Popen", no_shell):
+            st = t.go({"worker": {a: {"append": {"calc.py": MUL}}}},
+                      until=lambda st: st["items"][a]["state"] == "checking")
+            self.assertEqual((st["items"][a]["state"], st["items"][a]["attempt"]), ("checking", 1))
+            self.gh.conclude = None
+            t.hub.cycle(now=t.clock)
+        self.assertEqual(t.board()["items"][a]["state"], "completed")
+
+    def test_a_run_that_never_starts_is_canceled(self):
+        self.app()
+        t = self.team()
+        self.gh.hang = True
+        with unittest.mock.patch.object(actions, "QUEUE", 0):
+            got = self.result(t, timeout=0.2)
+        self.assertEqual(board.infra(got), actions.NOT_RUN)
+        self.assertTrue(self.gh.runs[1]["canceled"])
+        t.hub.stop.set()                                            # the hub stops: no verdict either way
+        self.assertEqual((self.result(t)["ok"], self.gh.runs[2]["canceled"]), (None, True))
+        t.hub.stop.clear()
+
+    def test_a_workflow_that_could_leak_is_refused(self):
+        self.assertEqual(actions.unfit(actions.template()), "")
+        t = actions.template()
+        for text, why in ((t + "        env: {K: '${{ secrets.KEY }}'}\n", "a secret"),
+                          (t + "    secrets: inherit\n", "a secret"),
+                          (t.replace("contents: read", "contents: write"), "to write"),
+                          (t.replace("  contents: read", "  id-token: write"), "to write"),
+                          (t.replace("permissions:\n  contents: read\n", ""), "limit its token"),
+                          (t.replace("name: Run the check", "name: Other"), "no step named")):
+            self.assertIn(why, actions.unfit(text))
+
+    def test_turning_it_on_asks_for_the_workflow_then_tries_it(self):
+        self.app()
+        t = self.team(workflow=False)
+        lines = []
+        self.assertEqual(actions.turn_on(t.hub, lines.append), 1)
+        self.assertIn(f"https://github.com/{REPO}/new/main?filename=", lines[0])
+        self.assertNotIn("check_on", t.hub.team())
+        self.commit({actions.PATH: actions.template()})
+        self.gh.conclude = "cancelled"
+        self.assertEqual(actions.turn_on(t.hub, lines.append), 1)
+        self.assertNotIn("check_on", t.hub.team())
+        self.gh.conclude = None
+        self.assertEqual(actions.turn_on(t.hub, lines.append), 0)
+        self.assertEqual(t.hub.team()["check_on"], "github")
+        actions.switch(t.hub, "hub")
+        self.assertNotIn("check_on", t.hub.team())
+
+    def test_without_the_app_it_cannot_be_turned_on(self):
+        t = self.team(mirror=False)
+        with self.assertRaisesRegex(HamError, "ham hub app"):
+            actions.turn_on(t.hub, lambda *a: None)
+        self.on_github(t)
+        self.assertEqual(board.infra(board.run_check(t.hub, "tests", sh(t.hub.root, "rev-parse", board.MAIN))),
+                         actions.NOT_RUN)
+
+
+if __name__ == "__main__":
+    unittest.main()

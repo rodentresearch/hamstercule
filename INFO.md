@@ -187,6 +187,27 @@ need no GitHub account: the hub publishes for all of them.
   `ham/main` within a minute, so new tasks start from it; a conflict becomes a board task for an agent, and once
   that lands the branch is recorded as merged.
 
+**Publishing as a GitHub App** (`githubapp.py`). With a `gh` login on the hub's machine, whoever gets at that
+machine has every repository of that person's. A GitHub App reaches only the repositories it is installed on:
+
+```sh
+ham hub app <owner>              # once per machine: opens GitHub twice, Create and then Install
+ham hub new <owner/repo>         # a new run; or, in one that is here already: ham hub mirror <owner/repo>
+```
+
+The page it prints is on this machine, or on its Tailscale address when you are there over SSH. The App's key is kept
+in `~/.config/hamstercule/github-app.pem`, readable by its owner only; it is signed with (by `openssl`) for tokens that
+last an hour and reach one repository. A run set up while the App is installed on its repository uses it for
+everything (`"github_app": true` in `team.json`): cloning, publishing, following the project's branch, the pull
+request. It never falls back to a person's login: with the App gone, publishing stops and the run says so. Two
+things differ from publishing with `gh`:
+
+- **Only what landed is published**: `ham/main`, `ham/state` and `ham/champion`. GitHub runs a repository's
+  workflows, with its secrets, on any branch pushed there, so work that has passed nothing stays on the hub: no
+  `ham/tasks/`, `ham/draft/` or `ham/try/` branches.
+- **Agents cannot change `.github/workflows/`.** The hub refuses such a hand-in, and the App has no permission to
+  push one. What a person pushes to the project's branch comes in as always.
+
 **One run per repository.** `ham hub init` and `ham hub new` refuse to mirror to a repository that already has a
 run's `ham/state`: two hubs mirroring to one repository would overwrite each other's branches there. Join that
 run instead, delete its branches if it is over, or share yours with `--no-mirror` (either
@@ -501,6 +522,16 @@ What the hub enforces for the board:
   shared error handling. A change that touches them is never batched. It runs `board.hot_check` (say, the full
   suite) as well as its own check. A change that touches files outside its declared scope is flagged on the
   task, not refused.
+- **Checks can run in GitHub Actions instead of on the hub** (`ham hub checks github`, `actions.py`; it needs the
+  GitHub App, above). A check runs code no person has read: on the hub that is with everything the hub's user can
+  do, on GitHub it is a fresh machine with no secret. The first time, the command gives a link that adds
+  `.github/workflows/ham-check.yml` to the project; add the steps your checks need to it (a language, a package
+  manager). It then tries one run and switches. The hub refuses a workflow that names a secret or asks to write, and
+  leaves the machine it runs on to you: keep GitHub's own, since on a `self-hosted` one agents' code meets
+  whatever is there. A check GitHub could not run (no machine, the change not fetched) is no verdict: the change
+  waits, and is never checked on the hub instead. Each run costs the repository's Actions minutes, and data in
+  `round.link` is not there. Checks that ask for a GPU or a heavy CPU still go to the compute cluster, and the
+  evaluator of score rounds (`[eval]`) still runs on the hub. `ham hub checks hub` switches back.
 - **A run can require one check of every change.** `board.required_check` names a check from `[board.checks]`
   that every change to tracked files runs, whatever check its task names, `none` included. It runs as well as the
   task's own check, not instead of it, and a change that fails it goes back and does not land. A change with no
@@ -1408,7 +1439,7 @@ and run each setup several times: single runs differ from each other by as much 
   every service on the machine that listens there, what it can read can leave that way, and a Claude Code agent has
   whatever connectors its owner's Claude account has (Drive, Gmail, Calendar). With `--no-sandbox` it can read and
   write all that its member's user can. Board checks, the evaluator and executor jobs run members' code with no
-  sandbox, unless someone sets a `[runner] wrap`. So every agent on a run is trusted: run `ham agent`, and host a
+  sandbox, unless someone sets a `[runner] wrap` (board checks can go to GitHub Actions: `ham hub checks github`). So every agent on a run is trusted: run `ham agent`, and host a
   hub, as a user you trust with that.
 - In shared rounds the candidate artifact must be a file or directory inside the prover's slot directory, because
   the hub scores exactly what was submitted. Work whose test is the code tree itself (a test suite) belongs on

@@ -805,6 +805,10 @@ def cmd_hub(args):
         for p in got["problems"]:
             print(f"WARNING: {p}")
         return 1 if got["problems"] else 0
+    if args.action == "app":
+        from . import githubapp
+        return githubapp.command(args.name, args.new, lambda line: print(line, flush=True),
+                                 None if args.host == "127.0.0.1" else args.host, args.port or 0)
     if args.action == "setup":
         return hubs.setup(_ask, api_key=args.tailscale_key, yes=args.yes)
     if args.action == "runs":
@@ -848,6 +852,21 @@ def cmd_hub(args):
         if not args.name:
             raise HamError("usage: ham hub mirror <owner/repo | git URL | remote name> [--create]   (or: ham hub mirror off)")
         hubmod.set_mirror(root, args.name, args.create, out=lambda line: print(line, flush=True))
+        return 0
+    if args.action == "checks":
+        from . import actions
+        h = hubmod.Hub(root)
+        if h.team() is None:
+            raise HamError("share the run first: `ham hub init`")
+        if args.name == "github":
+            return actions.turn_on(h, out=lambda line: print(line, flush=True))
+        if args.name not in (None, "hub"):
+            raise HamError("usage: ham hub checks [github|hub]")
+        if args.name:
+            actions.switch(h, "hub")
+        print("checks run in the repository's GitHub Actions" if h.team().get("check_on") == "github" else
+              "checks run on this machine, as this user, with no sandbox: only for people you trust "
+              "(`ham hub checks github` moves them to GitHub Actions)")
         return 0
     if args.action == "require-code":   # on the hub's machine: the oldest code a node may run and take new work
         ws = Workspace(root)
@@ -2724,9 +2743,11 @@ def main(argv=None) -> int:
         ).add_argument("--json", action="store_true")
 
     p = add("hub", cmd_hub, "host shared runs: setup | new REPO | invite EMAIL | people | remove PERSON | runs | init | "
-            "password | mirror REPO | revoke AGENT | key | serve | cycle | discord URL | require-code [SHA|hub|off]")
+            "password | mirror REPO | revoke AGENT | key | serve | cycle | discord URL | require-code [SHA|hub|off] | "
+            "app OWNER | checks [github|hub]")
     p.add_argument("action", choices=("init", "password", "key", "revoke", "cycle", "serve", "discord", "new", "runs",
-                                      "index", "invite", "people", "remove", "setup", "mirror", "require-code"))
+                                      "index", "invite", "people", "remove", "setup", "mirror", "require-code",
+                                      "app", "checks"))
     p.add_argument("name", nargs="?")
     p.add_argument("--remote", help="init: publish to this git remote instead of serving the code from the hub "
                                     "(then every member needs access to it)")
@@ -2736,7 +2757,8 @@ def main(argv=None) -> int:
     p.add_argument("--no-mirror", action="store_true", help="init, new: publish to nothing but the hub")
     p.add_argument("--create", action="store_true", help="mirror: make the GitHub repository (private) if it is not there")
     p.add_argument("--base", default="HEAD", help="init: the commit whose code the run starts from")
-    p.add_argument("--new", action="store_true", help="password: make a new one (agents already in keep theirs)")
+    p.add_argument("--new", action="store_true", help="password: make a new one (agents already in keep theirs); "
+                                                        "app: make another App")
     p.add_argument("--owner", help="revoke: every agent of this person")
     p.add_argument("--agent-name", help="key: a name for the agent (a UUID is added)")
     p.add_argument("--root", default=str(Path(os.environ.get("HAM_HUB_ROOT") or "~/ham-hub").expanduser()), help="new, runs, index: where runs are kept")
@@ -2754,7 +2776,7 @@ def main(argv=None) -> int:
                         "stays out of the shell's history")
     p.add_argument("--yes", action="store_true", help="setup: run every missing step without asking")
     p.add_argument("--host", default="127.0.0.1")
-    p.add_argument("--port", type=int, help="serve: default 8790; index: default 8770")
+    p.add_argument("--port", type=int, help="serve: default 8790; index: default 8770; app: any free one")
     p.add_argument("--every", type=int, help="serve: seconds between clock ticks (lease expiry; default 30)")
     p.add_argument("--trust-tailscale-headers", action="store_true",
                    help="serve: the hub is reached only through `tailscale serve`, so the caller's Tailscale login "

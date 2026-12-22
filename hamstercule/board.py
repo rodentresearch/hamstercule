@@ -2253,11 +2253,15 @@ STOPPED = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)     # what stops a hub,
 
 def run_check(hub, name, commit) -> dict:
     """Run a named check on a commit, in a throwaway checkout outside the hub's repository: as it is, or inside
-    the [runner] wrap when one is set."""
+    the [runner] wrap when one is set. With `ham hub checks github`, in the repository's GitHub Actions (actions.py)."""
     ws = hub.ws
     spec, wrap = check_spec(ws, name), ws.cfg["runner"]["wrap"]
     cmd = spec["cmd"]
     res = {"name": name, "cmd": cmd, "commit": commit, "ok": None}
+    team = getattr(hub, "team", None)
+    if team and (team() or {}).get("check_on") == "github" and not offloaded(hub, spec):
+        from . import actions
+        return {**res, **actions.run(hub, name, commit, cmd, spec["timeout"])}
     if offloaded(hub, spec):                # on an executor of the cluster
         tar = subprocess.run(["git", "archive", "--format=tar.gz", commit], cwd=hub.root, capture_output=True,
                              check=True).stdout
@@ -2430,9 +2434,10 @@ def sent_back(item, by="", most=10) -> str:
 
 # What a cluster job's error says when the check's machinery failed, not the change: the executor restarted or went
 # silent, the hub waited past the job's time with no word from it, the job vanished, or the cluster could not take
-# it (compute.py and run_remote write these). A check the executor itself timed out is not here: a change can hang.
+# it, or GitHub Actions did not run it (compute.py, run_remote and actions.py write these). A check the executor
+# itself timed out is not here: a change can hang.
 INFRA = ("no longer runs it", "went silent", "it ran past its time", "the job is gone", "not run on the cluster",
-         "has not been heard from")
+         "not run on GitHub Actions", "has not been heard from")
 
 
 def infra(check) -> str:

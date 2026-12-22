@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse
 
+from . import githubapp
 from .service import HAM                    # this checkout's `ham`: the services run it, wherever it is kept
 from .ws import WS, HamError
 
@@ -254,12 +255,17 @@ def install_service(unit, instance=None, settings=()) -> str:
 
 
 def clone(repo, dest, branch=None):
-    """A GitHub `owner/name` through gh (it has the login), or any git URL."""
-    if re.fullmatch(r"\w[\w.-]*/[\w.-]+", repo) and shutil.which("gh"):
+    """A GitHub `owner/name`, as the GitHub App where it is installed or through gh (it has the login), or any git URL."""
+    env = None
+    if githubapp.short(repo) and githubapp.installed(repo):
+        cmd = ["git", "clone", "-q", *(["--branch", branch] if branch else []), "--",
+               f"{githubapp.WEB}/{repo}.git", str(dest)]
+        env = {**os.environ, **githubapp.auth_env(repo)}
+    elif githubapp.short(repo) and shutil.which("gh"):
         cmd = ["gh", "repo", "clone", repo, str(dest), "--", "-q", *(["--branch", branch] if branch else [])]
     else:                               # `--`: a "repository" that starts with a dash is not an option to git
         cmd = ["git", "clone", "-q", *(["--branch", branch] if branch else []), "--", repo, str(dest)]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, env=env)
     if p.returncode:
         raise HamError(f"could not clone {repo}: {(p.stderr or p.stdout).strip()[-300:]}")
 
@@ -338,7 +344,7 @@ def new(repo, name=None, root=ROOT, branch=None, discord=None, service=True, pub
     mirror = "origin" if mirror and hubmod.git(dest, "remote", "get-url", "origin", check=False) else None
     try:
         if mirror:                      # before anything is set up: a refused run leaves nothing behind
-            hubmod.mirror_free(dest, mirror)
+            hubmod.mirror_free(dest, mirror, githubapp.installed(githubapp.remote_repo(dest, mirror)))
         adoptmod.adopt(dest, name=name, out=lambda line: out(f"  {line}"))
         h = hubmod.init(dest, None, "HEAD", mirror)
     except HamError:
@@ -551,9 +557,10 @@ def setup_steps() -> list:
         ("Tailscale installed", have_ts, ["sh", "-c", "curl -fsSL https://tailscale.com/install.sh | sh"]),
         ("Tailscale signed in", running, ["sudo", "tailscale", "up"]),
         ("`tailscale serve` allowed without sudo", operator, ["sudo", "tailscale", "set", f"--operator={user}"]),
-        ("GitHub CLI installed", bool(shutil.which("gh")), "install gh: https://github.com/cli/cli#installation"),
-        ("GitHub CLI signed in", bool(shutil.which("gh")) and _run(["gh", "auth", "status"])[0] == 0,
-         ["gh", "auth", "login"]),
+        *([("GitHub App, to publish as", True, "")] if githubapp.load() else [
+            ("GitHub CLI installed", bool(shutil.which("gh")), "install gh: https://github.com/cli/cli#installation"),
+            ("GitHub CLI signed in (or, with no login of yours kept here: `ham hub app <owner>`)",
+             bool(shutil.which("gh")) and _run(["gh", "auth", "status"])[0] == 0, ["gh", "auth", "login"])]),
         ("hubs keep running after you log out", linger, ["sudo", "loginctl", "enable-linger", user]),
         ("Tailscale's API, so invites share this machine", tailscale.configured() and not tailscale.expired(),
          "credentials"),
