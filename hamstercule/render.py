@@ -151,9 +151,9 @@ def prompt(ws, st, t, errors) -> str:
         "outputs": "\n".join(f"- `{p}`" for p in t.outputs.values()),
         "slot": slot.get("slot", ""), "slot_dir": ws.abs(slot["dir"]) if slot else "",
         "work": ws.abs(slot["work"]) if slot else "",
-        "note": messages.defuse(slot.get("note") or "(none)"),
-        "direction_id": d.get("id", ""), "direction_title": label(d.get("title")),
-        "direction_claim": messages.defuse(d.get("claim", "")),
+        "note": label(slot.get("note")) or "(none)",
+        "direction_id": label(d.get("id")), "direction_title": label(d.get("title")),
+        "direction_claim": label(d.get("claim")),
         "max_provers": ws.cfg["round"]["provers"], "max_entries": ws.cfg["round"]["max_ledger_entries"],
         "protected": ", ".join(ws.cfg["eval"]["protected"]) or "(none listed)",
     }
@@ -453,7 +453,7 @@ def other_code(ws) -> str:
            "code outside their own directories, and your worktree does not have those changes. Each one has a "
            "checkout of the whole project as that draft left it:", ""]
     for name, t in sorted(trees.items()):
-        files = ", ".join(f"`{c.split(' ', 1)[1]}` ({word.get(c[0], 'changed')})" for c in t["changed"])
+        files = ", ".join(f"`{label(c.split(' ', 1)[1], code=True)}` ({word.get(c[0], 'changed')})" for c in t["changed"])
         more = f" and {t['more']} more" if t.get("more") else ""
         out.append(f"- {name.replace('-', '/')}: {files}{more}. Its tree: `{ws.p('trees', name)}`")
     out += ["", "A file one of these drafts names is in its tree. It is not missing, and its absence from your "
@@ -498,8 +498,9 @@ def shown(ws, st, source, said=False) -> str:
     out = str((ws.read_json(gate_file, {}) or {}).get("stdout_tail") or "").strip() if said else ""
     if out:
         out = out[-1200:]       # a fence longer than any run of backticks in the output: it cannot close it early
-        fence = "`" * max(3, 1 + max((len(r) for r in re.findall(r"`+", out)), default=0))
-        line += (f"\n\nThe evaluator's output on {source}, exactly as the harness captured it:\n\n{fence}\n{out}\n{fence}")
+        ticks = "`" * max(3, 1 + max((len(r) for r in re.findall(r"`+", out)), default=0))
+        line += "\n\n" + fenced("file", f"The evaluator's output on {source}, exactly as the harness captured it:\n\n"
+                                f"{ticks}\n{out}\n{ticks}")
     return line
 
 
@@ -602,7 +603,7 @@ def _verifier(ws, st, t, v):
                           "often a way round the evaluator than a better method: before you accept, find out where "
                           "the gain comes from, and look in particular for the special-casing described below.")
     else:
-        gate_text = (f"The harness ran the frozen evaluator on the candidate and it FAILED: {g.get('error')}. "
+        gate_text = (f"The harness ran the frozen evaluator on the candidate and it FAILED: {label(g.get('error'))}. "
                      "The candidate cannot be accepted; still check the claims, because sound fragments are kept.")
     return {"lens": t.ctx["lens"], "gate": gate_text, "draft": d / "draft.md", "claim": d / "claim.json"}
 
@@ -646,7 +647,7 @@ def _reviewer(ws, st, t, v):
                      "reported to do, the relevant theory and bounds, and the techniques that top results use."),
         "targeted": "Answer one targeted question that current attempts are stuck on.",
     }.get(e["kind"], f"Survey the problem from the '{e['kind']}' angle.")
-    q = messages.defuse(e["question"] + (f"\n\nWhy it is being asked: {e['why']}" if e.get("why") else ""))
+    q = label(e["question"]) + (f"\n\nWhy it is being asked: {label(e['why'])}" if e.get("why") else "")
     if e.get("direction"):
         d = ws.directions().get(e["direction"], {})
         q += f"\n\nIt concerns direction {e['direction']}: {label(d.get('title'))}: {label(d.get('claim'))}"
@@ -744,12 +745,12 @@ def ledger_md(ws) -> str:
                  f"- Origin: {e['origin']}, verified by {e['verified_by']}"]
         v = e.get("verifier")
         if v or e.get("produced_by"):
-            made = ", ".join(sorted({w["owner"] for w in e.get("produced_by", [])})) or "unrecorded"
-            lines.append(f"- Produced by {made}; verified by {v['owner'] if v else 'unrecorded'}"
+            made = ", ".join(sorted({label(w["owner"]) for w in e.get("produced_by", [])})) or "unrecorded"
+            lines.append(f"- Produced by {made}; verified by {label(v['owner']) if v else 'unrecorded'}"
                          + (" (a self-check: nobody independent was available)" if v and v.get("self_check") else ""))
         if "independent" in e:      # how many of its checkers answer to someone other than its producers
             lines.append(f"- Independent checkers it passed: {e['independent']}"
-                         + (f" (model families: {', '.join(e['families'])})" if e.get("families") else "")
+                         + (f" (model families: {label(', '.join(e['families']))})" if e.get("families") else "")
                          + ("" if e["independent"] else ". Everyone who checked it answers to the owner who produced "
                             "it: treat it as a lead until someone else has checked it"))
         if e.get("excludes"):
@@ -850,7 +851,7 @@ def digest(ws, st) -> str:
     out += ["", "## Standing instructions in force", "",
             "Each has an id. You add an instruction or retire one by its id; none is ever reworded.", ""]
     for role in ("prover", "verifier"):
-        out += [f"### {role}", "", ws.standing(role), ""]
+        out += [f"### {role}", "", fenced("file", ws.standing(role)), ""]
     out += ["## Where to read more", "", f"- Record of every attempt: `{ws.p('record.md')}`",
             f"- Last round's summary: `{ws.p('rounds', rid(r - 1), 'summary.md')}`" if r > 1 else "- (first round)"]
     from . import library

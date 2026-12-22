@@ -55,6 +55,7 @@ LABELS = {
     "feed.line": {"file"},
     "AGENTS.md": {"ledger", "ledgercond", "owner"},
     "ledger.md": {"ledger", "ledgercond", "evidence"},
+    "ledger.md: who made and checked an entry": {"owner", "family"},
     "ham recall": {"title", "oldtitle", "body", "owner"},
     "ham recall --where ledger": {"ledger"},
     "ham read": {"owner"},
@@ -65,7 +66,10 @@ LABELS = {
     "ham loop": {"idea", "loopverdict"},
     "ham approach": {"approach"},
     "mcp news": {"note", "teamnote", "libtitle", "libsummary"},
-    "rounds prompt: prover": {"dirtitle", "approach", "objection", "standing"},
+    "rounds prompt: prover": {"dirid", "dirtitle", "dirclaim", "scopenote", "approach", "objection", "standing"},
+    "rounds prompt: verifier": {"dirid", "dirclaim", "artifact"},
+    "rounds prompt: reviewer": {"litquestion", "litwhy"},
+    "rounds prompt: code not in the worktree": {"file"},
     "rounds prompt: writer": {"approach"},
     "planner digest, with an attempt": {"oldtitle", "owner", "ledger", "dirtitle", "dirclaim", "dirsource", "approach",
                                         "summary", "objection"},
@@ -75,6 +79,9 @@ LABELS = {
 # What other files still leave open: {output: ({faults}, why)}. An entry whose fault is gone fails too: take it out.
 # A label in one of the hub's own rules is not a fault `judge` can see: that the Must list only counts a task's scope,
 # whose paths stand in <task-text>, is asserted by itself below.
+# Two things stay as they are on purpose, and are no gap to reopen. render.rules puts standing instructions and a slot's
+# note in a round's Must list: they are the plan's instructions, quoted with their source, and binding a prover is what
+# they are for. Titles, owners and file names stay labels: a fence round each would hide the table they stand in.
 OPEN = {
     "ham notes": ({"fence", "tag", "line"}, "cli.py _print_messages"),
     "ham inbox": ({"fence", "tag", "line"}, "cli.py _print_messages"),
@@ -83,14 +90,6 @@ OPEN = {
     "ham library": ({"fence", "tag"}, "cli.py cmd_library"),
     "ham watch": ({"fence", "tag"}, "node.py describe"),
     "ham msg": ({"fence", "tag"}, "messages.py address: the refusal lists owners' names"),
-    "ledger.md: who made and checked an entry": ({"fence", "tag", "line"}, "render.py ledger_md: owners, model families"),
-    "rounds prompt: code not in the worktree": ({"fence", "tag", "line"}, "render.py other_code: file names"),
-    "rounds prompt: prover": ({"fence", "tag", "line"}, "render.py shown: the evaluator's output; prompts/prover.md: "
-                                                        "direction_id as it comes; claim and note defused but in no fence"),
-    "planner digest, with an attempt": ({"fence", "tag", "line"}, "render.py digest: standing instructions, by ws.standing"),
-    "rounds prompt: verifier": ({"fence", "tag", "line"}, "render.py _verifier: the gate's error; prompts/verifier.md: "
-                                                          "direction_id as it comes; claim defused but in no fence"),
-    "rounds prompt: reviewer": ({"fence", "line"}, "prompts/reviewer.md: question, defused but in no fence"),
 }
 
 # What the story follows under another name than its own: {tool, command, envelope or placeholder: the output}. A tool
@@ -101,6 +100,7 @@ FOLLOWS = {
     "on_message": "ham inbox", "on_share": "ham read", "on_post": "mcp task_show", "on_ask": "steer prompt",
     "on_progress": "ask-peer, a progress note", "on_peer": "mcp ask_peer", "on_skill": "ham skills",
     "on_approach": "ham approach", "on_compute": "mcp compute_job",
+    "on_register": "ledger.md: who made and checked an entry",                  # a node names its model family
     "{{title}}": "worker prompt", "{{body}}": "worker prompt", "{{thread}}": "worker prompt",
     "{{closing}}": "worker prompt", "{{rework}}": "rework prompt",
     "{{target_title}}": "steer prompt", "{{target_body}}": "steer prompt", "{{target_thread}}": "steer prompt",
@@ -135,7 +135,6 @@ PLAIN = {
     "cmd_copy": "the answer of the caller's own copy to the caller's prompt",
     "cmd_guide": "prints only the harness's words",
     # envelopes
-    "on_register": "in OPEN: ledger.md: who made and checked an entry",         # a node names its model family
     "on_flag": "in OPEN: ham task list",                # the reason is one of a row's flags, and a note
     "on_release": "in OPEN: ham watch",                 # its `why` is in the event, and a note
     "on_beat": "in OPEN: ham notes",                    # its note and files go into the hub's takeover and overlap notes
