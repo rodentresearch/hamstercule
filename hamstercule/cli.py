@@ -534,7 +534,8 @@ def cmd_up(args):
         if not source:                              # the code a hub serves itself, or a shared one (`ham hub init`)
             raise HamError(f"this run publishes to the git remote {remote!r}, which this clone does not have: add it "
                            f"(`git remote add {remote} <url>`), or run `ham up` in the hub's own clone")
-        git(ws.root, "clone", "-q", "--no-checkout", source, str(clone))
+        # --no-local: sent as a pack, so a push or repack in a local source meanwhile cannot break the clone
+        git(ws.root, "clone", "-q", "--no-local", "--no-checkout", source, str(clone))
         git(clone, "checkout", "-q", "--detach", "origin/ham/main")
     for link in ws.cfg["round"]["link"]:            # untracked data the project's tasks read: the same files
         try:

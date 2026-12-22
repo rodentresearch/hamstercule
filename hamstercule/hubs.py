@@ -264,7 +264,8 @@ def clone(repo, dest, branch=None):
     elif githubapp.short(repo) and shutil.which("gh"):
         cmd = ["gh", "repo", "clone", repo, str(dest), "--", "-q", *(["--branch", branch] if branch else [])]
     else:                               # `--`: a "repository" that starts with a dash is not an option to git
-        cmd = ["git", "clone", "-q", *(["--branch", branch] if branch else []), "--", repo, str(dest)]
+        # --no-local: a local path is sent as a pack, so a push or repack there meanwhile cannot break the clone
+        cmd = ["git", "clone", "-q", "--no-local", *(["--branch", branch] if branch else []), "--", repo, str(dest)]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, env=env)
     if p.returncode:
         raise HamError(f"could not clone {repo}: {(p.stderr or p.stdout).strip()[-300:]}")
