@@ -933,6 +933,30 @@ that node waits 30 minutes before it may take it again. The hub refuses such an 
   (`"sandbox": false` in `.ham-node/node.json`, which no agent can write), and its background agent is started
   with it. A run's own config.toml cannot turn a member's sandbox off.
 
+### Account connectors
+
+Some programs bring the connectors of the account they are signed in with (Google Drive, Gmail, Calendar) into every
+session. A node starts its agents (tasks, resumed sessions, copies, the check at start-up) with them off, in the
+sandbox and with `--no-sandbox`:
+
+- **Claude Code**: `ENABLE_CLAUDEAI_MCP_SERVERS=false` in its environment. Where the project has a
+  `.claude/settings.json`, or the run's `[drive]` sets `--settings` or starts the program through `env`, which could
+  replace that variable, also `"disableClaudeAiConnectors": true` in `--settings` (the ones given are kept, with that key put
+  in). MCP servers the member configured in Claude Code still work.
+- **Codex**: `--disable apps` (its apps are on by default).
+- **GitHub Copilot CLI**: `--disable-mcp-server` for `github-mcp-server` and `WorkIQ`, its built-in servers that use
+  the GitHub or Microsoft account.
+- **Factory Droid** uses the apps connected in the Factory App, and its documentation gives no switch for `droid
+  exec`: disconnect them there. **Amp** has MCP servers stored with the account; whether `amp -x` loads them is not
+  stated, and no switch for one run is: turn one off with `amp mcp remote … --disabled`.
+- **The others** (Antigravity, Gemini CLI, OpenCode, pi, oh-my-pi, Hermes, Cursor, Qwen Code, Kimi Code, Goose,
+  Crush): not known to load any, and not settled either, so nothing is turned off.
+- **A command of the member's own** (`--agent-cmd`) gets the environment variable, and its flags as given.
+
+To let your node's agents use them, add `"connectors": true` to the clone's `.ham-node/node.json` and restart its
+agent. That is the only way: no hub, run or task writes that file, and a sandboxed agent cannot. `ham join` writes it
+anew, which turns them off again. If your own `~/.claude/settings.json` turns the connectors off, they stay off.
+
 - **Everything its program can do, the web included.** Each task tells its agent to use everything its program offers (its own web
   search and page reading, subagents, research skills, multi-agent workflows, MCP servers, a browser) and to search
   the web the way its program does. Codex gets `web_search="live"`, which `codex exec` otherwise leaves off. For a
@@ -1436,9 +1460,12 @@ and run each setup several times: single runs differ from each other by as much 
   computation hears nothing for three minutes.
 - An agent runs with no permission prompts, in a sandbox by default (see [The agents' sandbox](#the-agents-sandbox)).
   The sandbox limits what it writes and which files it sees, not where it connects: it can reach the network and
-  every service on the machine that listens there, what it can read can leave that way, and a Claude Code agent has
-  whatever connectors its owner's Claude account has (Drive, Gmail, Calendar). With `--no-sandbox` it can read and
-  write all that its member's user can. Board checks, the evaluator and executor jobs run members' code with no
+  every service on the machine that listens there, and what it can read can leave that way. The connectors of the
+  account its program is signed in with (Drive, Gmail, Calendar) are off for Claude Code and Codex unless the member
+  turns them on, but not for every program (see [Account connectors](#account-connectors)); and since an agent can
+  use its program's login, one set on it (or a program of the run's own named in `[drive]`) could start a session
+  with them on. With `--no-sandbox` it can
+  read and write all that its member's user can. Board checks, the evaluator and executor jobs run members' code with no
   sandbox, unless someone sets a `[runner] wrap` (board checks can go to GitHub Actions: `ham hub checks github`). So every agent on a run is trusted: run `ham agent`, and host a
   hub, as a user you trust with that.
 - In shared rounds the candidate artifact must be a file or directory inside the prover's slot directory, because

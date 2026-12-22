@@ -56,6 +56,7 @@ class Harness:
     unset: tuple = ()               # `-c key=value` settings of its own sandbox, which the bypass turns off
     efforts: dict = field(default_factory=dict)     # the task's effort -> the program's word for it; empty: none
     env: dict = field(default_factory=dict)         # set for every agent it runs
+    offline: tuple = ()             # flags that keep out its account's connectors (see `connectors_off`)
     custom: bool = False            # a command of the member's own (--agent-cmd), whatever it is named
     state: tuple = ()
     read: tuple = ()                # directories under the home directory it reads and must not change
@@ -106,6 +107,9 @@ HARNESSES = {h.name: h for h in (
             resume=("exec", "--json", "--skip-git-repo-check", "{args}", "resume", "{session}", "--", "{prompt}"),
             model=("-m", "{}"), effort=("-c", 'model_reasoning_effort="{}"'),
             args=("-c", 'web_search="live"'),     # headless, it does not search the web unless told to
+            # The ChatGPT account's apps (connectors): on by default (its configuration reference, 2026-12).
+            # `--disable` holds over `--enable apps` and `-c features.apps=true` (tried with 0.179.0).
+            offline=("--disable", "apps"),
             bypass=("--dangerously-bypass-approvals-and-sandbox",), strip=("--sandbox", "-s"), unset=("sandbox_",),
             drop=("--approve-for-me", "--not-so-yolo"),     # refused together with the bypass flag
             state=("$CODEX_HOME|~/.codex",),
@@ -180,6 +184,9 @@ HARNESSES = {h.name: h for h in (
             run=("-p", "{prompt}", "--output-format", "json", "--no-ask-user", "{args}"), model=("--model", "{}"),
             effort=("--effort", "{}"), efforts=CLAUDE_EFFORTS,
             bypass=("--allow-all", "--no-sandbox"), drop=("--sandbox",),     # a flag with no value
+            # Its servers that use the account it is signed in with (its command reference, 2026-12): GitHub's, on by
+            # default, and Microsoft 365's, on once the member enabled it.
+            offline=("--disable-mcp-server", "github-mcp-server", "--disable-mcp-server", "WorkIQ"),
             state=("$COPILOT_HOME|~/.copilot",), read=("~/.agents",),
             passes=("GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"),
             guarded=("settings.json", "mcp-config.json", "lsp-config.json", "permissions-config.json", "providers.json",
@@ -704,7 +711,64 @@ def agent_env(h: Harness, root, sandboxed=False) -> dict:
         prefixes = ENV_PREFIXES + clouds + tuple(w[:-1] for w in extra if w.endswith("*") and len(w) > 1)
         env = {k: v for k, v in env.items() if k in names or k.startswith(prefixes) and k not in ENV_SECRETS}
         env["TMPDIR"] = "/tmp"          # the sandbox's own; the node's may be a directory it cannot see
+    # For every program, not only Claude Code: a command of the member's own may start it too.
+    env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "true" if connectors_on(root) else "false"
     return {**env, **h.env, "HAM_ROOT": str(root)}      # `ham` finds the task from anywhere
+
+
+def connectors_on(root) -> bool:
+    """Did the member of the node that `root` belongs to (a task's worktree, or the start-up check's directory, both
+    in its .ham-node/) let its agents use the connectors of the account their program is signed in with? Only
+    `"connectors": true` in its node.json says so: nothing a hub, a run or a task sends is written there, and a
+    sandboxed agent cannot write it. Outside a node, or when it cannot be read: no."""
+    d = next((p for p in Path(root).resolve().parents if p.name == ".ham-node"), None)
+    try:
+        who = json.loads((d / "node.json").read_text()) if d else None
+    except (OSError, ValueError):
+        return False
+    return isinstance(who, dict) and who.get("connectors") is True
+
+
+def connectors_off(h: Harness, base, args, root) -> tuple[list, list]:
+    """The program and flags to run with, its account's connectors kept out unless the member let them in
+    (`connectors_on`). Claude Code has its variable for that (`agent_env`), but the `env` of a `--settings` replaces it,
+    and so do the project's own settings files, for what the session starts, and a program line that starts with
+    `env`. Its setting `disableClaudeAiConnectors` holds from any scope once true: where one of those is there, it
+    is given too. Only the last `--settings` counts, so one given already is put into it. MCP servers the member
+    configured stay."""
+    base, args = list(base), list(args)
+    if h.custom or connectors_on(root):
+        return base, args
+    if h.name != "claude":
+        return base, args + list(h.offline)
+    given = None
+    for words in (base, args):
+        i = 0
+        while i < len(words):
+            w = str(words[i])
+            if w == "--settings" and i + 1 < len(words):
+                given = str(words[i + 1])
+                del words[i:i + 2]
+            elif w.startswith("--settings="):
+                given = w.split("=", 1)[1]
+                del words[i]
+            else:
+                i += 1
+    env = Path(base[0]).name == "env" or any("ENABLE_CLAUDEAI_MCP_SERVERS" in str(w) for w in base)
+    if given is None and not env and not any(
+            os.path.lexists(Path(root) / ".claude" / f) for f in ("settings.json", "settings.local.json")):
+        return base, args               # nothing here can replace the variable
+    try:
+        text = given if given is None or given.lstrip().startswith("{") else \
+            (Path(root) / os.path.expanduser(given)).read_text()
+        mine = json.loads(text) if text is not None else {}
+        if not isinstance(mine, dict):
+            raise ValueError("not a JSON object")
+    except (OSError, ValueError) as e:
+        raise HamError(f"cannot read the settings given to Claude Code with --settings ({given[:200]}): {e}") from e
+    if isinstance(mine.get("env"), dict):
+        mine["env"] = {k: v for k, v in mine["env"].items() if k != "ENABLE_CLAUDEAI_MCP_SERVERS"}
+    return base, [*args, "--settings", json.dumps({**mine, "disableClaudeAiConnectors": True})]
 
 
 def mcp_commands(h: Harness) -> list:
@@ -829,6 +893,7 @@ def probe_commands(h: Harness, base, args, box=None, where=None, timeout=PROBE_T
     why) when it cannot be told (its account is out of usage). Antigravity in a sandbox it could not write its
     helper in ran no command at all, and wrote answers that said so (T163)."""
     word = uuid.uuid4().hex
+    base, args = connectors_off(h, base, args, where or tempfile.gettempdir())
     d = Path(tempfile.mkdtemp(prefix="ham-probe-", dir=where))
     target = d / "probe.txt"
     cmd = command(h, base, args, PROBE.format(cmd=f"printf %s {word} > {shlex.quote(str(target))}"))
@@ -1269,6 +1334,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     base, args = flags(ws, h)
     args = trusted(args, h)
     refuse_root(h, args)
+    base, args = connectors_off(h, base, args, ws.root)
     copy = cache = scratch = None
     if box is not None:
         keep = box.get("host") or (box["write"][0] if box.get("write") else None)

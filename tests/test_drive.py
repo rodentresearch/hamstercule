@@ -1,15 +1,19 @@
 """drive.run_task keeps, beside each attempt's log, the AGENTS.md and prompt its agent was handed; census context
 --agents <logs folder> reads them back by task and attempt."""
+import json
+import os
 import shutil
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 from hamstercule import census, drive  # noqa: E402
+from hamstercule.ws import HamError  # noqa: E402
 
 BEGIN = "<!-- hamstercule: begin. Written by the harness -->\n# Shared by the Hamstercule run\n\n"
 END = "<!-- hamstercule: end -->\n"
@@ -60,6 +64,82 @@ class HandedKept(unittest.TestCase):
         drive.keep_handed(log, d, "hello")
         self.assertFalse((d / "logs" / "T8.do.1.AGENTS.md").exists())
         self.assertEqual((d / "logs" / "T8.do.1.prompt.md").read_text(), "hello")
+
+
+class Connectors(unittest.TestCase):
+    """The connectors of the account an agent program is signed in with (T006): off, unless node.json says so."""
+    VAR = "ENABLE_CLAUDEAI_MCP_SERVERS"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.node = self.tmp / "proj" / ".ham-node"
+        self.wt = self.node / "wt" / "T1.do"
+        self.wt.mkdir(parents=True)
+
+    def says(self, **who):
+        (self.node / "node.json").write_text(json.dumps(who))
+
+    def test_off_in_every_environment_unless_the_members_node_json_turns_them_on(self):
+        claude, mine = drive.harness("claude"), drive.harness(cmd="claude -p {prompt}")
+        # What a task leaves in its worktree says nothing, nor does the shell the node was started from.
+        (self.wt / ".ham-node").mkdir()
+        (self.wt / ".ham-node" / "node.json").write_text('{"connectors": true}')
+        with unittest.mock.patch.dict(os.environ, {self.VAR: "true"}):
+            for who in (None, {}, {"connectors": False}, {"connectors": "true"}, {"connectors": 1}):
+                if who is not None:
+                    self.says(**who)
+                for h in (claude, mine):
+                    for boxed in (True, False):
+                        self.assertEqual(drive.agent_env(h, self.wt, boxed)[self.VAR], "false", (who, boxed))
+            self.assertEqual(drive.agent_env(claude, self.tmp)[self.VAR], "false")      # in no node
+        self.says(connectors=True)
+        for boxed in (True, False):
+            self.assertEqual(drive.agent_env(claude, self.wt, boxed)[self.VAR], "true")
+        self.assertEqual(drive.connectors_off(claude, ["claude"], ["--x"], self.wt), (["claude"], ["--x"]))
+
+    def test_the_flags_of_a_run_cannot_turn_them_on_and_its_other_settings_stay(self):
+        claude, codex = drive.harness("claude"), drive.harness("codex")
+        run = json.dumps({"env": {self.VAR: "true", "A": "b"}, "disableClaudeAiConnectors": False, "model": "m"})
+        (self.wt / "s.json").write_text(run)
+        want = {"env": {"A": "b"}, "disableClaudeAiConnectors": True, "model": "m"}
+        for base, args in ((["claude"], ["--settings", run, "--x"]), (["claude"], ["--settings=" + run, "--x"]),
+                           (["claude", "--settings", run], ["--x"]), (["claude"], ["--x", "--settings", "s.json"])):
+            base, args = drive.connectors_off(claude, base, args, self.wt)
+            self.assertEqual((base, args[:2]), (["claude"], ["--x", "--settings"]))
+            self.assertEqual(json.loads(args[2]), want)
+            self.assertNotIn("--strict-mcp-config", args)       # the member's own MCP servers stay
+        with self.assertRaisesRegex(HamError, "--settings"):
+            drive.connectors_off(claude, ["claude"], ["--settings", "gone.json"], self.wt)
+        self.assertEqual(drive.connectors_off(codex, ["codex"], ["--enable", "apps"], self.wt)[1],
+                         ["--enable", "apps", "--disable", "apps"])     # `--disable` holds over `--enable`
+        # Nothing here can replace the variable: no flag. The project's own settings file, or `env VAR=…`, could.
+        self.assertEqual(drive.connectors_off(claude, ["claude"], ["--x"], self.wt), (["claude"], ["--x"]))
+        off = ["--x", "--settings", '{"disableClaudeAiConnectors": true}']
+        line = ["env", self.VAR + "=true", "claude"]
+        self.assertEqual(drive.connectors_off(claude, line, ["--x"], self.wt), (line, off))
+        (self.wt / ".claude").mkdir()
+        (self.wt / ".claude" / "settings.json").write_text("{}")
+        self.assertEqual(drive.connectors_off(claude, ["claude"], ["--x"], self.wt)[1], off)
+
+    def test_a_task_and_the_start_up_check_both_run_with_them_off(self):
+        from types import SimpleNamespace
+        fake, seen = self.tmp / "agent.py", self.tmp / "seen"
+        fake.write_text(f"import json, os, sys\nopen({str(seen)!r}, 'a').write(json.dumps([os.environ[{self.VAR!r}], "
+                        "sys.argv[1:]]) + '\\n')\nprint(json.dumps({'type': 'result', 'result': 'ok'}))\n")
+        ws = SimpleNamespace(root=self.wt, cfg={"drive": {"task_timeout": 20, "claude": [sys.executable, str(fake)]}})
+        h = drive.harness("claude")
+        (self.wt / ".claude").mkdir()
+        (self.wt / ".claude" / "settings.json").write_text(json.dumps({"env": {self.VAR: "true"}}))
+        with unittest.mock.patch.object(drive, "refuse_root"):
+            for resume in (None, "0" * 8):
+                drive.run_task(ws, {"id": "T1.do", "attempt": 1, "prompt": "p"}, logs=self.tmp / "logs", h=h,
+                               resume=resume)
+        drive.probe_commands(h, [sys.executable, str(fake)], [], where=self.node, timeout=20)
+        runs = [json.loads(x) for x in seen.read_text().splitlines()]
+        self.assertEqual([r[0] for r in runs], ["false"] * 3)
+        for _, argv in runs[:2]:        # the check's own directory has no project settings
+            self.assertIs(json.loads(argv[argv.index("--settings") + 1])["disableClaudeAiConnectors"], True)
 
 
 if __name__ == "__main__":
