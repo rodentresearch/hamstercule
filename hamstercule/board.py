@@ -27,6 +27,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -2210,6 +2211,14 @@ def offloaded(hub, spec) -> bool:
         and bool(compute.inventory(hub.ws)["executors"])
 
 
+def place(hub, spec) -> str:
+    """Where a check runs: on the "cluster", in the repository's "github" Actions, or on the "hub" itself."""
+    if offloaded(hub, spec):
+        return "cluster"
+    team = getattr(hub, "team", None)
+    return "github" if team and (team() or {}).get("check_on") == "github" else "hub"
+
+
 def run_remote(hub, spec, tar, cmd, priority) -> dict:
     """Run one command on the cluster for the hub itself and wait for it: {"ok", "exit", "tail", "executor"}."""
     from . import library
@@ -2249,6 +2258,7 @@ def check_gist(check) -> dict:
 
 
 STOPPED = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)     # what stops a hub, and the checks it is running
+_WORKTREES = threading.Lock()   # one `git worktree` command at a time: side by side they trip over each other's entries
 
 
 def run_check(hub, name, commit) -> dict:
@@ -2258,11 +2268,11 @@ def run_check(hub, name, commit) -> dict:
     spec, wrap = check_spec(ws, name), ws.cfg["runner"]["wrap"]
     cmd = spec["cmd"]
     res = {"name": name, "cmd": cmd, "commit": commit, "ok": None}
-    team = getattr(hub, "team", None)
-    if team and (team() or {}).get("check_on") == "github" and not offloaded(hub, spec):
+    where = place(hub, spec)
+    if where == "github":
         from . import actions
         return {**res, **actions.run(hub, name, commit, cmd, spec["timeout"])}
-    if offloaded(hub, spec):                # on an executor of the cluster
+    if where == "cluster":                  # on an executor of the cluster
         tar = subprocess.run(["git", "archive", "--format=tar.gz", commit], cwd=hub.root, capture_output=True,
                              check=True).stdout
         t0 = time.time()
@@ -2276,7 +2286,8 @@ def run_check(hub, name, commit) -> dict:
     tree = tmp / "tree"
     t0 = time.time()
     try:
-        git(hub.root, "worktree", "add", "-q", "--detach", str(tree), commit)
+        with _WORKTREES:
+            git(hub.root, "worktree", "add", "-q", "--detach", str(tree), commit)
         for link in ws.cfg["round"]["link"]:
             linked(hub.root, tree, link)
         (tmp / "home").mkdir()
@@ -2301,9 +2312,11 @@ def run_check(hub, name, commit) -> dict:
                 res.update(ok=False, exit=None, timed_out=spec["timeout"])
             res["tail"] = tail(log, 3000)
     finally:
-        git(hub.root, "worktree", "remove", "--force", str(tree), check=False)
+        with _WORKTREES:
+            git(hub.root, "worktree", "remove", "--force", str(tree), check=False)
         shutil.rmtree(tmp, ignore_errors=True)
-        git(hub.root, "worktree", "prune", check=False)
+        with _WORKTREES:
+            git(hub.root, "worktree", "prune", check=False)
     return {**res, "seconds": round(time.time() - t0, 1)}
 
 
@@ -2347,6 +2360,27 @@ def linked(root, tree, link) -> bool:
     return True
 
 
+_MERGED: dict = {}      # (repository, tree, parent, message) -> the commit made of them, oldest first
+_MERGED_LOCK = threading.Lock()
+
+
+def merged_commit(root, tree, parent, message) -> str:
+    """The commit of `tree` on `parent`: the one made before from the same three while git still has it, since a
+    new one would differ by its date alone, and what was checked on the old one would be lost."""
+    key = (str(root), tree, parent, message)
+    with _MERGED_LOCK:
+        cand = _MERGED.get(key)
+    if cand and git_rc(root, "cat-file", "-e", cand)[0] == 0:
+        return cand
+    cand = git(root, "commit-tree", tree, "-p", parent, "-m", message, env=IDENT)
+    with _MERGED_LOCK:
+        _MERGED.pop(key, None)
+        _MERGED[key] = cand
+        if len(_MERGED) > 1024:
+            _MERGED.pop(next(iter(_MERGED)))
+    return cand
+
+
 def merge(hub, item_id, item, d, main, index):
     """The item's change on top of `main`, as one commit. Returns (commit, code, problems, why): `why` names what
     kind of problem it is (nothing, conflict, there, scan, weakened), for what a send-back counts as, or `unchanged` for a
@@ -2375,8 +2409,8 @@ def merge(hub, item_id, item, d, main, index):
         return None, code, [f"git could not merge it onto the integration branch: {(err or out)[-300:]}"], "conflict"
     if lines[0] == git(root, "rev-parse", f"{main}^{{tree}}"):
         return None, code, ["merged onto the integration branch it changes nothing: the change is already there"], "there"
-    cand = git(root, "commit-tree", lines[0], "-p", main, "-m",
-               f"{item_id}: {d['title']}\n\nby {item.get('by')}, attempt {item['attempt']}", env=IDENT)
+    cand = merged_commit(root, lines[0], main,
+                         f"{item_id}: {d['title']}\n\nby {item.get('by')}, attempt {item['attempt']}")
     problems, _ = hub.scan(main, cand, set(), [], True, item_id)
     return (None if problems else cand), code, problems, "scan" if problems else None
 
@@ -2449,16 +2483,68 @@ def infra(check) -> str:
     return next((s for s in INFRA if s in said), "")
 
 
+_PASSED: dict = {}      # result_key -> a check's result: a pass is kept while the hub runs, oldest dropped first,
+_FAILED: dict = {}      # a failure only for the landing pass it was found in (work clears it)
+_RESULTS_LOCK = threading.Lock()
+
+
+def result_key(hub, name, commit) -> tuple:
+    """What a check's result holds for: this commit, never another with the same tree, since a check may read git
+    history; and the command and the place it runs in as they are now."""
+    spec = check_spec(hub.ws, name)
+    return str(hub.root), name, spec["cmd"], place(hub, spec), commit
+
+
+def keep_result(key, res) -> None:
+    """Keep a verdict for the next time this commit is checked; what is no verdict is never kept."""
+    if res.get("ok") is None or res.get("interrupted") or infra(res):
+        return
+    kept = {k: v for k, v in res.items() if k != "log"}     # a whole cluster log would stay in memory
+    with _RESULTS_LOCK:
+        if not res["ok"]:
+            _FAILED[key] = kept
+            return
+        _PASSED.pop(key, None)
+        _PASSED[key] = kept
+        if len(_PASSED) > 256:
+            _PASSED.pop(next(iter(_PASSED)))
+
+
+def ran(hub, name, commit, res, reused=False) -> None:
+    hub.ws.event("check_ran", name=name, commit=commit, ok=res.get("ok"), seconds=res.get("seconds"), reused=reused)
+
+
+def run_once(hub, name, commit) -> dict:
+    """One run of the check runner, with its event."""
+    res = hub.check_runner(hub, name, commit)
+    ran(hub, name, commit, res)
+    return res
+
+
 def checked(hub, name, commit, tasks=()) -> dict:
+    """A check's result on a commit: the one it already has (a copy, marked `reused`), else a run's."""
+    key = result_key(hub, name, commit)
+    with _RESULTS_LOCK:
+        known = _PASSED.get(key) or _FAILED.get(key)
+    if known:
+        ran(hub, name, commit, known, reused=True)
+        return {**known, "reused": True}
+    res = run_checked(hub, name, commit, tasks)
+    if result_key(hub, name, commit) == key:    # its command was not edited while it ran
+        keep_result(key, res)
+    return res
+
+
+def run_checked(hub, name, commit, tasks) -> dict:
     """Run a check; one that failed for its machinery (infra) is run once more on the same tree. Two such failures
     in a row are no verdict: the result has ok None and `infra`, and the changes wait for the next landing pass."""
-    res = hub.check_runner(hub, name, commit)
+    res = run_once(hub, name, commit)
     why = infra(res)
     if not why:
         return res
     hub.ws.event("check_infra", tasks=list(tasks), name=name, commit=commit, why=why,
                  executor=res.get("executor"), rerun=True)
-    again = hub.check_runner(hub, name, commit)
+    again = run_once(hub, name, commit)
     twice = infra(again)
     if not twice:
         return {**again, "reran": why}
@@ -2467,7 +2553,7 @@ def checked(hub, name, commit, tasks=()) -> dict:
     return {**again, "ok": None, "infra": twice, "reran": why}
 
 
-_BASE: dict = {}        # (repository, check, commit) -> what that check came to on that tree, as a base run found it
+_BASE: dict = {}        # (repository, check, command, commit) -> what that check came to there, as a base run found it
 _BASE_RUN: set = set()  # the checks run on a base in this landing pass (work clears it): one each, no more
 
 
@@ -2475,7 +2561,7 @@ def base_result(hub, name, base) -> dict:
     """What check `name` comes to on `base`, the tree a failing change was merged onto, or {} when that is not
     known and this landing pass has already run `name` on a base once. A tree that landed through that very check
     passed it, and is not run again; a run whose machinery failed is not kept."""
-    key = (str(hub.root), name, base)
+    key = (str(hub.root), name, check_cmd(hub.ws, name), base)
     if key not in _BASE:
         st = load(hub.ws)      # read only: judged with no lock held
         if any(x.get("landed") == base and (x.get("check") or {}).get("name") == name
@@ -2485,7 +2571,7 @@ def base_result(hub, name, base) -> dict:
             return {}
         else:
             _BASE_RUN.add(name)
-            got = hub.check_runner(hub, name, base)
+            got = run_once(hub, name, base)
             if got.get("ok") is None or infra(got):
                 return {}
             _BASE[key] = {k: got.get(k) for k in ("ok", "exit")}
@@ -2789,7 +2875,7 @@ def batch(hub, jobs) -> dict | None:
         results = run(tip, names, known, [i for i, *_ in merged])
         if all(r.get("ok") for r in results.values()):
             # a tree that passed is a base the next change of this batch may be compared against without a run
-            _BASE.update({(str(root), n, tip): {"ok": True, "known": True} for n in results})
+            _BASE.update({(str(root), n, check_cmd(ws, n), tip): {"ok": True, "known": True} for n in results})
             return tip, [(i, d, c, results) for i, _, d, c in merged]
         if any(r.get("infra") for r in results.values()):
             hold(merged, results)
@@ -2845,6 +2931,8 @@ def work(hub, now) -> bool:
     size = max(1, int(ws.cfg["board"].get("batch", 8)))
     last, still, held = None, 0, set()      # held: a check's machinery failed on it; the next call tries again
     _BASE_RUN.clear()                       # a new landing pass: each check may be run on a base once
+    with _RESULTS_LOCK:
+        _FAILED.clear()                     # and a check that failed before is run again
     for _ in range(64):
         with ws.lock():
             st = load(ws)
