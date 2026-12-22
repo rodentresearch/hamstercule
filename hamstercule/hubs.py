@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse
 
+from .service import HAM                    # this checkout's `ham`: the services run it, wherever it is kept
 from .ws import WS, HamError
 
 
@@ -287,7 +288,7 @@ def ensure_index(root=ROOT, https=SERVE_PORT, service=True, publish=True) -> lis
         port = free_port(root, INDEX_PORT)
         if publish and host:
             _check_serve_path("/", port, https)
-        env.write_text(f"HAM_INDEX_PORT={port}\n")
+        env.write_text(f"HAM_INDEX_PORT={port}\nHAM_BIN={env_value(HAM)}\n")
     if service:
         err = install_service("ham-index.service", settings=_where(root, "index.env", None))
         if err:
@@ -300,8 +301,9 @@ def ensure_index(root=ROOT, https=SERVE_PORT, service=True, publish=True) -> lis
 
 
 def new(repo, name=None, root=ROOT, branch=None, discord=None, service=True, publish=True, https=SERVE_PORT,
-        out=print) -> dict:
-    """One more project on this machine, working from the end of this call: its hub set up, served, joinable."""
+        out=print, mirror=True) -> dict:
+    """One more project on this machine, working from the end of this call: its hub set up, served, joinable. With
+    `mirror` False the run is published nowhere but the hub: nothing is pushed to the repository it came from."""
     from . import adopt as adoptmod, discord as discordmod, hub as hubmod
     root = Path(root).expanduser()
     root.mkdir(parents=True, exist_ok=True)
@@ -333,7 +335,7 @@ def new(repo, name=None, root=ROOT, branch=None, discord=None, service=True, pub
         _check_serve_path(f"/{name}", free_port(root), https, status=st)
     out(f"cloning {repo} into {dest} ...")
     clone(repo, dest, branch)
-    mirror = "origin" if hubmod.git(dest, "remote", "get-url", "origin", check=False) else None
+    mirror = "origin" if mirror and hubmod.git(dest, "remote", "get-url", "origin", check=False) else None
     try:
         if mirror:                      # before anything is set up: a refused run leaves nothing behind
             hubmod.mirror_free(dest, mirror)
@@ -347,6 +349,7 @@ def new(repo, name=None, root=ROOT, branch=None, discord=None, service=True, pub
     with _ports(root):
         port = free_port(root)
         (root / f"{name}.env").write_text(f"HAM_HOST=127.0.0.1\nHAM_PORT={port}\n"
+                                          f"HAM_BIN={env_value(HAM)}\n"
                                           f"PATH={env_value(os.environ.get('PATH', ''))}\n")
     url = f"https://{host}:{https}/{name}" if host else f"http://127.0.0.1:{port}"
     with h.ws.lock():

@@ -211,6 +211,104 @@ class Board(unittest.TestCase):
         self.assertEqual(st["items"][b]["state"], "canceled")
         self.assertTrue([e for e in library.entries(ws) if e["kind"] == "problem" and b in e["links"]])
 
+    def test_a_decision_nobody_could_make_does_not_strand_its_task_in_a_run_with_no_person(self):
+        ws, st = self.ws, self.st
+        ws.cfg["autonomy"]["mode"], ws.cfg["board"]["steer_max"] = "full", 1
+        a = board.post(ws, st, "Port to Rust", "", "do", None, (), "human", True, 0)
+        board.step(ws, st, 1)
+        board.ask(ws, st, a, "alice", "Which crate?", 2)
+
+        def fails(item_id):         # its agents came to nothing, as `advance` leaves it
+            st["tasks"][f"{item_id}.do"]["state"] = st["items"][item_id]["state"] = "failed"
+        fails(self.steered(a, 3))
+        last = self.steered(a, 4)                                               # put to another, the last one
+        self.assertTrue(board.descriptor(ws, last)["last"])
+        fails(last)
+        board.step(ws, st, 5)
+        self.assertEqual(st["items"][a]["state"], "canceled")                   # and then nothing waits for ever
+        self.assertTrue([e for e in library.entries(ws) if e["kind"] == "problem" and a in e["links"]])
+        # with a person in the loop, the failed decision is theirs to look at, and no other is asked for
+        ws.cfg["autonomy"]["mode"], ws.cfg["board"]["steer_max"] = "supervised", 3
+        b = board.post(ws, st, "Port to Go", "", "do", None, (), "human", True, 6)
+        board.step(ws, st, 7)
+        board.ask(ws, st, b, "alice", "Which module?", 8)
+        fails(self.steered(b, 9))
+        board.step(ws, st, 10)
+        self.assertEqual((st["items"][b]["state"], st["items"][b]["steered"]), ("input-required", 1))
+
+    def looping(self):
+        """A loop whose one track has its research and blueprint done, and a build asked about; and that build."""
+        ws, st = self.ws, self.st
+        ids = {k: board.post(ws, st, f"Loop 1 a: {k}", "", kind, None, (), "hub", True, 0)
+               for k, kind in (("research", "research"), ("blueprint", "blueprint"), ("build", "do"))}
+        for k in ("research", "blueprint"):
+            st["items"][ids[k]].update(state="completed", absorbed=True)
+        for k, i in ids.items():
+            ws.write_json(ws.p("board", f"{i}.json"), {**board.descriptor(ws, i), "loop": {"n": 1, "track": "a", "stage": k}})
+        st["loop"] = {"n": 1, "phase": "tracks", "tracks": {"a": {
+            "idea": {"key": "a", "title": "a", "question": "?", "why": "!"}, "stage": "builds", "verdict": None,
+            "research": ids["research"], "blueprint": ids["blueprint"], "builds": [ids["build"]], "test": None}}}
+        return ids["build"], st["loop"]["tracks"]["a"]
+
+    def test_a_loops_test_waits_for_every_part_of_a_build_that_was_split(self):
+        ws, st = self.ws, self.st
+        build, tr = self.looping()
+        parts = [{"title": "Add mul for integers", "body": "ints"}, {"title": "Add mul for floats", "body": "floats"}]
+        board.split(ws, st, build, parts, "bob", "two steps", 1)
+        board.step(ws, st, 2)
+        self.assertIsNone(tr["test"])                                           # the work is not done yet
+        one, two = tr["builds"]
+        self.assertEqual([board.descriptor(ws, i)["title"] for i in (one, two)], [x["title"] for x in parts])
+        self.assertEqual(board.descriptor(ws, one)["loop"], {"n": 1, "track": "a", "stage": "build"})
+        # one part is split again, and the other is given up: what stands for both is still waited for
+        board.split(ws, st, one, [{"title": "Add mul for small integers", "body": "small"}], "bob", "smaller", 3)
+        st["items"][two]["state"] = "canceled"
+        board.step(ws, st, 4)
+        self.assertIsNone(tr["test"])
+        small = tr["builds"][0]
+        self.assertNotEqual(small, one)
+        st["items"][small].update(state="completed", landed="abc123")
+        board.step(ws, st, 5)
+        body = board.descriptor(ws, tr["test"])["body"]
+        self.assertIn(f'{small} "Add mul for small integers": completed; landed commit: abc123', body)
+        self.assertIn(f'{two} "Add mul for floats": canceled', body)
+        self.assertNotIn(f"- {build} ", body)
+
+    def test_a_loops_stage_that_was_replaced_is_read_from_what_replaced_it(self):
+        ws, st = self.ws, self.st
+        build, tr = self.looping()
+        st["items"][build]["state"] = "completed"
+        board.step(ws, st, 1)
+        asked = tr["test"]
+        board.split(ws, st, asked, [{"title": "Time mul", "kind": "research"},
+                                    {"title": "Judge mul", "kind": "research"}], "bob", "two steps", 2)
+        board.step(ws, st, 3)
+        self.assertEqual((st["loop"]["phase"], tr["stage"]), ("tracks", "test"))
+        judge = tr["test"]
+        time_, = board.descriptor(ws, judge)["deps"]
+        self.assertEqual([board.descriptor(ws, i)["loop"]["stage"] for i in (time_, judge)], ["build", "test"])
+        out = ws.p("board", judge, "report.md")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text("## Results\nIt ran.\n## Verdict\nworks: it is fast.\n")
+        for i in (time_, judge):
+            st["items"][i]["state"] = "completed"
+        board.step(ws, st, 4)
+        self.assertEqual((st["loop"]["phase"], tr["verdict"]), ("feedback", "works: it is fast."))
+
+    def test_the_parts_of_a_blueprint_that_was_split_are_its_tracks_builds(self):
+        ws, st = self.ws, self.st
+        _, tr = self.looping()
+        blueprint = tr["blueprint"]
+        tr["builds"] = []
+        st["items"][blueprint].update(state="input-required", absorbed=False)
+        board.split(ws, st, blueprint, [{"title": "Add mul", "body": "mul"}], "bob", "no plan needed", 1)
+        board.step(ws, st, 2)
+        self.assertIsNone(tr["test"])
+        self.assertEqual([board.descriptor(ws, i)["title"] for i in tr["builds"]], ["Add mul"])
+        st["items"][tr["builds"][0]]["state"] = "completed"
+        board.step(ws, st, 3)
+        self.assertIsNotNone(tr["test"])
+
     def test_a_decision_is_applied_only_while_the_task_still_waits(self):
         ws, st = self.ws, self.st
         a = board.post(ws, st, "Add mul", "mul(a, b) returns a * b, with a test in check.py", "do", None, (),

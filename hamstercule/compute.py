@@ -33,7 +33,7 @@ Several runs on one machine (hubs.py) share its inventory, and one executor serv
 hubs place on one record, `placement.json` beside the inventory (`Machine`): under its lock, the hub an executor
 beats places the queued jobs of every run, its own and the others', on what all of them hold, and writes down where
 each goes. The run a job belongs to takes it from there at its next beat. So the slots, a host's RAM,
-mutual_exclude_heavy and the GPUs hold across runs, and the priority order is one queue across runs. A run whose
+a heavy CPU job's host to itself and the GPUs hold across runs, and the priority order is one queue across runs. A run whose
 hub is not heard from for STALE seconds has its queued jobs left out, and keeps only the jobs an executor still
 says it runs.
 
@@ -127,13 +127,12 @@ def read_inventory(path) -> dict:
         raw = tomllib.loads(path.read_text())
     except (OSError, tomllib.TOMLDecodeError) as e:
         raise HamError(f"{path}: {e}")
-    hosts = {n: {"ram_gb": float(h.get("ram_gb", 0) or 0), "reserve_gb": float(h.get("reserve_gb", 0) or 0),
-                 "mutual_exclude_heavy": bool(h.get("mutual_exclude_heavy", False))}
+    hosts = {n: {"ram_gb": float(h.get("ram_gb", 0) or 0), "reserve_gb": float(h.get("reserve_gb", 0) or 0)}
              for n, h in (raw.get("hosts") or {}).items()}
     exes = {}
     for n, e in (raw.get("executors") or {}).items():
         host = e.get("host") or n
-        hosts.setdefault(host, {"ram_gb": 0.0, "reserve_gb": 0.0, "mutual_exclude_heavy": False})
+        hosts.setdefault(host, {"ram_gb": 0.0, "reserve_gb": 0.0})
         exes[n] = {"host": host, "agent": str(e.get("agent") or n), "key_sha256": str(e.get("key_sha256") or ""),
                    "cpus": int(e.get("cpus", 1)),
                    "ram_gb": float(e.get("ram_gb", 0) or 0), "cpu_speed": float(e.get("cpu_speed", 1.0)),
@@ -277,7 +276,7 @@ def request(body, ws) -> dict:
     return {"cmd": cmd, "tar": tar, "want": outs, "gpu": gpu, "heavy": bool(body.get("heavy")), "host": host,
             "vram_gb": num("vram_gb", 1 if gpu else 0, 0, 1024) if gpu else 0.0,
             "ram_gb": num("ram_gb", 4, 0.1, 4096), "arch": str(body.get("arch") or "")[:20],
-            "timeout": int(num("timeout", 3600, 10, 7 * 86400)), "network": bool(body.get("network")),
+            "timeout": int(num("timeout", 3600, 10, 7 * 86400)),
             "links": [str(x) for x in ws.cfg["round"]["link"]]}
 
 

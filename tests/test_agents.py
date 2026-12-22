@@ -1467,8 +1467,11 @@ class SeveralRuns(unittest.TestCase):
             b = hubs.new(self.github("beta"), root=root, service=False, publish=False, out=lines.append)
         self.assertEqual((a["name"], b["name"]), ("alpha", "beta"))
         self.assertNotEqual(a["port"], b["port"])                   # each its own hub
+        ham = HERE.parent / "bin" / "ham"                           # the services run the code that set them up
         self.assertEqual((root / "alpha.env").read_text(), f"HAM_HOST=127.0.0.1\nHAM_PORT={a['port']}\n"
+                                                           f"HAM_BIN={ham}\n"
                                                            f"PATH={os.environ['PATH']}\n")     # the checks' tools
+        self.assertIn(f"HAM_BIN={ham}\n", (root / "index.env").read_text())
         team = json.loads((root / "alpha" / ".hamstercule" / "team.json").read_text())
         self.assertEqual((team["serves_code"], team["mirror"], team["upstream"]), (True, "origin", "main"))
         self.assertFalse((root / "alpha" / ".hamstercule" / "local" / "password.json").exists())   # invites only
@@ -1479,6 +1482,19 @@ class SeveralRuns(unittest.TestCase):
         page = hubs.index_html(listed, "box.example.ts.net")
         self.assertIn("alpha", page)
         self.assertIn("ask its owner for an invite", page)
+
+    def test_a_project_added_with_no_mirror_is_published_nowhere_but_the_hub(self):
+        from hamstercule import cli, hubs
+        root, repo = self.tmp / "ham-hub", self.github("alpha")
+        before = subprocess.run(["git", "for-each-ref"], cwd=repo, capture_output=True, text=True).stdout
+        with unittest.mock.patch.object(hubs, "tailnet_name", return_value=None), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(cli.main(["hub", "new", repo, "--root", str(root), "--no-mirror", "--no-service",
+                                       "--no-publish"]))
+        team = json.loads((root / "alpha" / ".hamstercule" / "team.json").read_text())
+        self.assertEqual((team["serves_code"], team.get("mirror"), team.get("upstream")), (True, None, None))
+        self.assertEqual(subprocess.run(["git", "for-each-ref"], cwd=repo, capture_output=True, text=True).stdout,
+                         before)
 
     def test_a_hub_answers_under_the_path_it_is_served_at(self):
         from test_board import BoardTeam

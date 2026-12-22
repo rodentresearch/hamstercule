@@ -349,6 +349,33 @@ def current(st, item_id) -> str:
     return item_id
 
 
+def standing(st, item_id) -> list:
+    """Every item that stands for `item_id` now: itself, what replaced it, or all the parts it was split into (and
+    theirs). `current` is the last of them, which waits for the others only as long as it is not given up."""
+    out, seen, todo = [], set(), [item_id]
+    while todo:
+        x = todo.pop(0)
+        if x in seen:
+            continue
+        seen.add(x)
+        item = st["items"].get(x) or {}
+        if item.get("superseded_by"):
+            todo = [*(item.get("split") or [item["superseded_by"]]), *todo]
+        else:
+            out.append(x)
+    return out
+
+
+def stands_in(ws, old, new, last=True):
+    """The new item takes the old one's place in the R&D loop, if it was a stage of one. A stage with a report the
+    next one reads (research, test) is the last part's to write; any other part is work like a build's."""
+    was, d = (descriptor(ws, old) or {}).get("loop"), descriptor(ws, new)
+    if not was or not d:
+        return
+    stage = was["stage"] if last and d["kind"] == "research" and was.get("stage") in ("research", "test") else "build"
+    ws.write_json(ws.p("board", f"{new}.json"), {**d, "loop": {**was, "stage": stage}})
+
+
 def taken(st, item_id) -> bool:
     """Is somebody's work on this item in flight: a lease held or handed in, or a change being checked, reviewed or
     landed?"""
@@ -407,6 +434,7 @@ def replace(ws, st, old, new, by, now):
     for part in ("do", "review"):
         st["tasks"].pop(f"{old}.{part}", None)
     item.update(state="canceled", superseded_by=new)
+    stands_in(ws, old, new)
     title = (descriptor(ws, new) or {}).get("title", "")
     messages.append(ws, old, by, "superseded", f"replaced by {new} ({title}), proposed by {by}", now)
     ws.event("task_superseded", task=old, by=by, replacement=new)
@@ -718,7 +746,7 @@ def reopen(ws, st, item_id, by="human"):
         raise HamError(f"{item_id} is not failed or canceled")
     for part in ("do", "review"):
         st["tasks"].pop(f"{item_id}.{part}", None)
-    for k in ("superseded_by", "bounces", "conflicts", "cand", "main_at", "check", "flagged", "blocked_on",
+    for k in ("superseded_by", "split", "bounces", "conflicts", "cand", "main_at", "check", "flagged", "blocked_on",
               "step_error", "rebase"):
         item.pop(k, None)
     d = descriptor(ws, item_id)
@@ -1057,8 +1085,10 @@ def steering(ws, st, now):
             st["tasks"].pop(f"{i}.do", None)
             x.update(state="canceled", why=["the orchestrator asked instead of deciding"])
             ws.event("task_canceled", task=i, by="hub")
-        elif x["state"] in LIVE or x["state"] == "failed":
-            # A failed decision needs attention itself, not another decision for the same target.
+        elif x["state"] in LIVE or x["state"] == "failed" and not full:
+            # A failed decision is a person's to look at, where there is one. Where there is none it counts as one
+            # of the item's decisions (`steered`) and the next is asked for, up to the last: else the item it was
+            # for would wait for ever.
             pending.add((descriptor(ws, i) or {}).get("target"))
     for item_id in sorted(st["items"]):
         item = st["items"][item_id]
@@ -1185,6 +1215,9 @@ def split(ws, st, target, parts, by, why, now):
         return
     messages.append(ws, target, by, "note", f"The orchestrator split this task into {', '.join(made)}: {why}", now)
     replace(ws, st, target, made[-1], by, now)
+    st["items"][target]["split"] = made
+    for part in made[:-1]:
+        stands_in(ws, target, part, last=False)
     ws.event("task_split", task=target, into=made, by=by)
 
 

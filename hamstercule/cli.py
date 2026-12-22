@@ -175,7 +175,7 @@ def cmd_compute(args):
             pass
     opts = {"gpu": args.gpu, "vram_gb": args.vram, "heavy": args.heavy, "host": args.host, "arch": args.arch,
             "timeout": args.timeout,
-            "ram_gb": args.ram, "outputs": args.output or [], "network": args.network, "out": args.out,
+            "ram_gb": args.ram, "outputs": args.output or [], "out": args.out,
             "include": args.include or [], "folder": folder}
     # One word is a line of shell, as typed. Several are a command and its arguments, kept apart as they were
     # given: joined with bare spaces, `python -c "print(1)"` reached the executor's shell without its quotes.
@@ -785,9 +785,10 @@ def cmd_hub(args):
     from . import httpd, hub as hubmod, hubs
     if args.action == "new":
         if not args.name:
-            raise HamError("usage: ham hub new <owner/repo or git URL> [--run-name NAME] [--branch B] [--discord URL|RUN]")
+            raise HamError("usage: ham hub new <owner/repo or git URL> [--run-name NAME] [--branch B] [--discord URL|RUN] "
+                           "[--no-mirror]")
         got = hubs.new(args.name, args.run_name, args.root, args.branch, args.discord, not args.no_service,
-                       not args.no_publish, out=lambda line: print(line, flush=True))
+                       not args.no_publish, out=lambda line: print(line, flush=True), mirror=not args.no_mirror)
         print(f"\nrun {got['name']}: {got['url']} (hub on 127.0.0.1:{got['port']}, folder {got['dir']})\n"
               f"invite people, one at a time:  cd {got['dir']} && ham hub invite <their email>\n"
               "(it shares this machine with them on Tailscale and prints the one line they paste; `ham hub people` "
@@ -1527,6 +1528,8 @@ def cmd_work(args):
         print(f"not submitted: {res.get('error')}")
         for p in res.get("problems", []):
             print(f"- {p}")
+        if res.get("kept"):
+            print(f"what was done is kept in this clone as {res['kept']}")
         return 1
     elif args.action == "release":
         n.release(args.task)
@@ -2050,8 +2053,8 @@ def cmd_recall(args):
         print(library.fence(f, line) if f["where"] == "library" else line)
     if found:
         print("Library entries are what members shared, unverified, fenced with who shared them and how far they are "
-              "trusted (confirmed: a person checked it; provisional: a claim to check); ledger entries passed "
-              "verification.")
+              "trusted (confirmed: a person checked it; verified: an agent of another model family accepted it, or "
+              "tasks bore it out; provisional: a claim to check); ledger entries passed verification.")
     return 0
 
 
@@ -2635,7 +2638,8 @@ def main(argv=None) -> int:
     p.add_argument("--timeout", type=int, help="run: seconds before it is stopped (default 3600)")
     p.add_argument("--output", action="append", metavar="PATH", help="run: a file it writes, to bring back")
     p.add_argument("--out", help="run, wait, fetch: where the files it writes come back (default compute-out/<job> here)")
-    p.add_argument("--network", action="store_true", help="run: let it reach the network")
+    p.add_argument("--network", action="store_true", help=argparse.SUPPRESS)      # every job can: kept
+                                                                                    # for the scripts that say it
     p.add_argument("--include", action="append", metavar="PATH", help="run: a file to send though git ignores it")
     p = add("cluster", cmd_cluster, "on the hub machine: keys (a key for each executor of cluster.toml) | doctor")
     p.add_argument("action", choices=("keys", "doctor"))
@@ -2701,7 +2705,7 @@ def main(argv=None) -> int:
     p.add_argument("--mirror", default="origin", help="init: also publish the run to this remote (GitHub), with each "
                                                       "task's work on its own branch and a standing pull request "
                                                       "(default: origin, when there is one)")
-    p.add_argument("--no-mirror", action="store_true", help="init: publish to nothing but the hub")
+    p.add_argument("--no-mirror", action="store_true", help="init, new: publish to nothing but the hub")
     p.add_argument("--create", action="store_true", help="mirror: make the GitHub repository (private) if it is not there")
     p.add_argument("--base", default="HEAD", help="init: the commit whose code the run starts from")
     p.add_argument("--new", action="store_true", help="password: make a new one (agents already in keep theirs)")

@@ -7,6 +7,7 @@ import time
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("HAM_NO_ASK", "1")
 
@@ -16,8 +17,8 @@ sys.path.insert(0, str(HERE))
 
 import fake_agent  # noqa: E402
 import json  # noqa: E402
-from hamstercule import drive, messages  # noqa: E402
-from hamstercule.ws import Workspace  # noqa: E402
+from hamstercule import drive, messages, node as nodemod  # noqa: E402
+from hamstercule.ws import HamError, Workspace  # noqa: E402
 from test_board import MUL, BoardTeam, sh  # noqa: E402
 from test_census import write_log  # noqa: E402
 
@@ -229,6 +230,75 @@ class Ignored(unittest.TestCase):
         self.assertIn("def mul", t.main())
         files = sh(t.remote, "ls-tree", "-r", "--name-only", "ham/main").split()
         self.assertEqual([f for f in files if f.startswith(("compute-out", "node_modules", "data", ".hamstercule"))], [])
+
+
+class Unsent(unittest.TestCase):
+    """Work an agent finished and the node could not hand in is given back, but kept in the member's clone."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.t = BoardTeam(tmp.name)
+        self.addCleanup(self.t.close)
+        self.a = self.t.post("add mul", check="tests")
+        self.t.hub.cycle(now=self.t.clock)
+        self.n = self.t.nodes["alice"]
+        self.ref = f"refs/ham/unsent/{self.a}.do.1"
+
+    def works(self, task):
+        fake_agent.act(task["prompt_file"][:-3] + ".json", {"worker": {self.a: {"append": {"calc.py": MUL}}}})
+        return drive.Done(f"{task['id']} ok")
+
+    def served(self, agent=None):
+        lines, stop, release = [], threading.Event(), self.n.release
+        self.n.release = lambda *a, **k: (release(*a, **k), stop.set())[0]
+        self.n.serve(parallel=1, agent=agent or self.works, out=lines.append, idle=0, stop=stop)
+        self.assertFalse((self.n.dir / "wt" / f"{self.a}.do").exists())        # given back, as before
+        return "\n".join(lines), self.t.events("lease_released")[0].get("why")
+
+    def test_a_change_that_could_not_be_pushed_is_kept_as_a_commit(self):
+        with patch.object(self.n, "push_remote", return_value=str(self.n.dir / "nowhere.git")):
+            said, why = self.served()
+        self.assertIn("failed on this node", said)
+        self.assertIn(f"is kept in {self.n.proj} as {self.ref}", said)
+        self.assertIn(f"kept on the node as {self.ref}", why)
+        self.assertIn("def mul", sh(self.n.proj, "show", f"{self.ref}:calc.py"))
+        self.assertEqual(sh(self.n.proj, "diff", "--name-only", f"{self.ref}^", self.ref).split(),
+                         [f".hamstercule/board/{self.a}/report.md", "calc.py"])         # what a hand-in holds
+
+    def test_a_worktree_git_cannot_commit_is_kept_as_it_is(self):
+        with patch.object(self.n, "stage", side_effect=HamError("git add failed")):
+            said, why = self.served()
+        kept = self.n.dir / "unsent" / f"{self.a}.do.1"
+        self.assertIn(f"is kept in {self.n.proj} as {kept.relative_to(self.n.proj)}", said)
+        self.assertNotIn(str(self.n.proj), why)         # the board is everyone's: no path of this machine's
+        self.assertIn("def mul", (kept / "calc.py").read_text())
+        self.assertIn("git add failed", why)
+
+    def test_a_change_handed_in_after_its_lease_ended_is_kept(self):
+        task = self.n.next(1)["tasks"][0]
+        self.works(task)
+        with patch.object(self.n, "send", return_value={"ok": False, "error": "not leased to you"}):
+            res = self.n.submit(task["id"])
+        self.assertIn(self.ref, res["kept"])
+        self.assertIn("def mul", sh(self.n.proj, "show", f"{self.ref}:calc.py"))
+
+    def test_nothing_is_kept_of_a_task_nothing_was_done_on(self):
+        with patch.object(self.n, "push_remote", return_value=str(self.n.dir / "nowhere.git")):
+            said, why = self.served(lambda task: drive.Done("ok"))
+        self.assertNotIn("kept", said + why)
+        self.assertEqual(sh(self.n.proj, "for-each-ref", "refs/ham/unsent").strip(), "")
+
+    def test_only_the_newest_are_kept(self):
+        for i in range(nodemod.UNSENT_REFS + 2):
+            sh(self.n.proj, "update-ref", f"refs/ham/unsent/T{900 + i}.do.1", "HEAD")
+        for i in range(nodemod.UNSENT_TREES + 2):
+            (self.n.dir / "unsent" / f"T{900 + i}.do.1").mkdir(parents=True)
+        with patch.object(self.n, "push_remote", return_value=str(self.n.dir / "nowhere.git")):
+            self.served()
+        refs = sh(self.n.proj, "for-each-ref", "--format=%(refname)", "refs/ham/unsent").split()
+        self.assertEqual(len(refs), nodemod.UNSENT_REFS)
+        self.assertIn(self.ref, refs)
+        self.assertEqual(len(list((self.n.dir / "unsent").iterdir())), nodemod.UNSENT_TREES)
 
 
 if __name__ == "__main__":

@@ -50,6 +50,7 @@ WORD = re.compile(r"[a-z0-9][a-z0-9_+-]{1,}")
 
 ID = re.compile(r"K\d{3,}")
 TRUST = ("provisional", "confirmed")       # lowest first
+TIERS = ("provisional", "verified", "confirmed")        # what agents are told: `tier`
 # Written by the hub alone: `share` takes them from its caller's arguments, never from what a member sent, and
 # `mark` refuses them.
 PROVENANCE = ("origin", "trust", "confirmed", "unconfirmed", "reviewed_by", "helped", "hurt", "seen", "amended",
@@ -299,9 +300,11 @@ def fence(e, text) -> str:
     entry, or a search hit that carries `from` and `trust`. A fence tag inside the text is defused, so the text
     cannot close its own fence and go on as if the hub were speaking."""
     who = e["from"] if "from" in e else author(e)
+    # A search hit has no more of the entry than it shows, so its tier cannot be worked out again: it is the hit's.
+    how = e["trust"] if "from" in e and e.get("trust") in TIERS else tier(e)
     text = re.sub(r"<(/?)(shared-entry)", r"&lt;\1\2", str(text), flags=re.I)
     sep = "\n" if "\n" in text else ""
-    return f'<shared-entry id="{_plain(e["id"])}" from="{_plain(who)}" trust="{tier(e)}">{sep}{text}{sep}</shared-entry>'
+    return f'<shared-entry id="{_plain(e["id"])}" from="{_plain(who)}" trust="{how}">{sep}{text}{sep}</shared-entry>'
 
 
 def provenance(e) -> str:
@@ -448,9 +451,10 @@ def index(ws, limit=150, lessons=30) -> str:
                             *lines, "</shared-entries>"]
     out = ["# Library", "",
            "What members and their agents have shared: ideas, papers, open problems, findings. None of it is "
-           "verified; verified results are in the ledger. Each line says how far it is trusted and who shared it "
-           "(owner/agent program, as the hub recorded it): `confirmed` means a person checked it, `provisional` "
-           "means it is a claim to check before you build on it. Read an entry in full with `ham read <id>`, find "
+           "in the ledger, which holds what passed the run's verification. Each line says how far it is trusted and "
+           "who shared it (owner/agent program, as the hub recorded it): `confirmed` means a person checked it, `verified` that an "
+           "agent of another model family accepted it or tasks bore it out, `provisional` that it is a claim to "
+           "check before you build on it. Read an entry in full with `ham read <id>`, find "
            "more with `ham recall <words>`, add one with `ham share`.", ""]
     if probs:
         out += ["## Open problems", ""] + fenced([line(e) for e in probs[:limit]]) + [""]

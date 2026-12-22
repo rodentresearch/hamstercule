@@ -349,7 +349,9 @@ def loop_body(ws, st, stage, track=None):
 
 
 def loops(ws, st, now):
-    """Post only missing stages; tracks advance independently, and settled builds never block testing."""
+    """Post only missing stages; tracks advance independently, and settled builds never block testing. A stage or a
+    build that was split or replaced (an orchestrator's decision, a proposal) goes on as what stands for it now: the
+    track waits for that, and the stages after it read that."""
     p = st.get("loop")
     if p is None or not live(st):
         return
@@ -406,6 +408,9 @@ def loops(ws, st, now):
         p["phase"] = "tracks"
     if p["phase"] == "tracks":
         for key, tr in p["tracks"].items():
+            for stage in ("research", "test"):          # the last part writes the report
+                if tr[stage]:
+                    tr[stage] = board.current(st, tr[stage])
             if not tr["research"]:
                 tr["research"] = post("research", key)
             if not settled(tr["research"]):
@@ -423,6 +428,9 @@ def loops(ws, st, now):
                     tr["builds"].append(tid)
                 absorb(tr["blueprint"])
                 tr["stage"] = "builds"
+            if not tr["builds"] and st["items"][tr["blueprint"]].get("superseded_by"):
+                tr["builds"] = [tr["blueprint"]]        # tasks in place of the plan: they are the track's builds
+            tr["builds"] = [i for tid in tr["builds"] for i in board.standing(st, tid)]
             if not tr.get("checks_tried") and any(st["items"][i].get("landed") for i in tr["builds"]):
                 p.setdefault("pending_checks", {}).update({c["name"]: c["cmd"] for c in bp.get("checks", [])
                                                           if c["name"] not in ws.cfg["board"]["checks"]})
