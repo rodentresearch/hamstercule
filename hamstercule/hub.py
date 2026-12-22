@@ -32,7 +32,7 @@ import types
 import traceback
 import uuid
 
-from . import board, engine, feed, library, messages, render, selfupdate
+from . import board, engine, feed, githubapp, library, messages, render, selfupdate
 from .gitio import (CHAMPION, IDENT, NET, STATE, blob_sizes, git, git_rc, read_blobs, rev,  # noqa: F401
                     scrub_url, strip_workspace)  # (re-exported)
 from .ws import WS, HamError, Workspace, fingerprint
@@ -1842,6 +1842,11 @@ class Hub:
         """What is wrong with the change from base to sha, and which workspace files it carries."""
         cap = self.cfg("max_file_mb") * 1024 * 1024
         errors, take = [], []
+        team = self.team() or {}
+        if code and team.get("github_app"):
+            errors += [f"{p}: agents may not change workflows, which GitHub runs with the repository's secrets; say in "
+                       "your report what should change, for a person to do" for p in
+                       githubapp.workflow_edits(self.root, base, sha, self.upstream_rev(team))]
         raw = git(self.root, "diff-tree", "-r", "--no-renames", "-z", base, sha, raw=True)
         fields = raw.split("\0")
         entries = list(zip(fields[0::2], fields[1::2]))
@@ -2180,8 +2185,8 @@ class Hub:
         (each state commit follows the one before it, so this hub's history holds every one it ever pushed). The
         push carries what was seen there and is refused whole if ham/state moved meanwhile, so of two hubs that
         push to one repository at the same moment, one is refused, and on its next push it finds the other's."""
-        mirror, why = team["mirror"], ""
-        rc, out, err = mirror_state(self.root, mirror)
+        mirror, why, app = team["mirror"], "", bool(team.get("github_app"))
+        rc, out, err = mirror_state(self.root, mirror, app)
         seen = out.split()[0] if rc == 0 and out.strip() else ""
         if rc:
             why = f"could not read ham/state there: {err[-200:]}"
@@ -2194,13 +2199,19 @@ class Hub:
         if not why:                     # ham/state without "+", which would override the lease: the lease forces it
             specs = [f"{STATE}:{STATE}" if s == f"+{STATE}:{STATE}" else s for s in specs]
             try:
-                self.mirror_tasks()
-                specs = ["+refs/ham/mirror-tries/*:refs/heads/ham/try/*"
-                         if s == "+refs/heads/ham/try/*:refs/heads/ham/try/*" else s for s in specs]
+                if app:         # only what passed: GitHub runs the project's workflows, with its secrets, on a branch
+                    ours = rev(self.root, board.MAIN) or rev(self.root, STATE)
+                    specs = [s for s in specs if s.lstrip("+").partition(":")[0] in (STATE, board.MAIN) or
+                             s.startswith(f"+{CHAMPION}:") and
+                             not githubapp.workflow_edits(self.root, ours, CHAMPION, self.upstream_rev(team))]
+                else:
+                    self.mirror_tasks()
+                    specs = ["+refs/ham/mirror-tries/*:refs/heads/ham/try/*"
+                             if s == "+refs/heads/ham/try/*:refs/heads/ham/try/*" else s for s in specs]
+                    specs.append("+refs/ham/mirror-tasks/*:refs/heads/ham/tasks/*")
+                target, env = githubapp.reach(self.root, mirror, app)
                 rc, _, err = git_rc(self.root, "push", "-q", "--atomic", "--prune",
-                                    f"--force-with-lease={STATE}:{seen}", mirror, *specs,
-                                    "+refs/ham/mirror-tasks/*:refs/heads/ham/tasks/*",
-                                    env={"GIT_TERMINAL_PROMPT": "0"}, timeout=NET)
+                                    f"--force-with-lease={STATE}:{seen}", target, *specs, env=env, timeout=NET)
                 if rc:
                     # Classify the full diagnostic: long remote paths and git's hints can push the lease
                     # rejection outside git()'s last 400 characters.
@@ -2216,6 +2227,11 @@ class Hub:
                 self.pull_request(team)
             except HamError as e:
                 self.ws.event("mirror_failed", error=str(e)[:300])
+
+    def upstream_rev(self, team):
+        """The project's own branch, as last fetched: none for a run that follows none."""
+        up = team.get("upstream")
+        return (rev(self.root, "refs/ham/upstream") or rev(self.root, f"refs/heads/{up}")) if up else None
 
     def mirror_tasks(self):
         """Keep submissions locally, but retire a board task's public branches once its landing is upstream.
@@ -2252,28 +2268,31 @@ class Hub:
     def pull_request(self, team):
         """One pull request on GitHub from ham/main into the project's branch, open for as long as the run is: it
         follows ham/main by itself, so the owner reviews and merges the agents' work where they always do."""
-        up = team.get("upstream")
-        if not (up and team.get("pull_request", True) and shutil.which("gh")) or team.get("pr_url"):
+        up, app = team.get("upstream"), bool(team.get("github_app"))
+        if not (up and team.get("pull_request", True) and (app or shutil.which("gh"))) or team.get("pr_url"):
             return
         repo = github_repo(git(self.root, "remote", "get-url", team["mirror"], check=False))
-        theirs = rev(self.root, "refs/ham/upstream") or rev(self.root, f"refs/heads/{up}")
+        theirs = self.upstream_rev(team)
         if not repo or not theirs or git(self.root, "rev-list", "--count", f"{theirs}..{board.MAIN}", check=False) in ("", "0"):
             return                                  # nothing landed yet: GitHub refuses a pull request with no changes
-        listed = subprocess.run(["gh", "pr", "list", "--repo", repo, "--head", "ham/main", "--base", up, "--json", "url",
-                                 "--jq", ".[0].url"], cwd=self.root, capture_output=True, text=True, timeout=60)
-        url = listed.stdout.strip()
-        if not url and listed.returncode == 0:
-            made = subprocess.run(["gh", "pr", "create", "--repo", repo, "--head", "ham/main", "--base", up, "--title",
-                                   f"Hamstercule: work the agents of {self.ws.cfg['problem']['name'] or self.root.name} landed",
-                                   "--body", "Everything on `ham/main`: the changes Hamstercule's agents made, each checked "
-                                   "before it landed. Each task's work is on a branch of its own under `ham/tasks/`; every "
-                                   "commit names its agent and owner "
-                                   "(`Ham-Agent:`, `Ham-Owner:`). This pull request follows `ham/main` by itself. "
-                                   "Merging it is yours to do."], cwd=self.root, capture_output=True, text=True, timeout=60)
-            url = made.stdout.strip().splitlines()[-1] if made.returncode == 0 and made.stdout.strip() else ""
-            if not url:
-                self.ws.event("mirror_failed", error=f"could not open the pull request: {(made.stderr or '')[-200:]}")
-                return
+        title = f"Hamstercule: work the agents of {self.ws.cfg['problem']['name'] or self.root.name} landed"
+        body = ("Everything on `ham/main`: the changes Hamstercule's agents made, each checked before it landed. "
+                + ("" if app else "Each task's work is on a branch of its own under `ham/tasks/`; every ")
+                + ("Every " if app else "") + "commit names its agent and owner (`Ham-Agent:`, `Ham-Owner:`). This pull "
+                "request follows `ham/main` by itself. Merging it is yours to do.")
+        if app:
+            url = githubapp.pull_request(repo, "ham/main", up, title, body)
+        else:
+            listed = subprocess.run(["gh", "pr", "list", "--repo", repo, "--head", "ham/main", "--base", up, "--json",
+                                     "url", "--jq", ".[0].url"], cwd=self.root, capture_output=True, text=True, timeout=60)
+            url = listed.stdout.strip()
+            if not url and listed.returncode == 0:
+                made = subprocess.run(["gh", "pr", "create", "--repo", repo, "--head", "ham/main", "--base", up, "--title",
+                                       title, "--body", body], cwd=self.root, capture_output=True, text=True, timeout=60)
+                url = made.stdout.strip().splitlines()[-1] if made.returncode == 0 and made.stdout.strip() else ""
+                if not url:
+                    self.ws.event("mirror_failed", error=f"could not open the pull request: {(made.stderr or '')[-200:]}")
+                    return
         if url:
             with self.ws.lock():
                 t = self.team()
@@ -2290,8 +2309,12 @@ class Hub:
             return
         self._upstream_at = now
         before = rev(self.root, "refs/ham/upstream")
-        if git_rc(self.root, "fetch", "-q", "--no-tags", mirror,
-                  f"+refs/heads/{up}:refs/ham/upstream", timeout=NET)[0]:
+        try:
+            target, env = githubapp.reach(self.root, mirror, team.get("github_app"))
+        except HamError:                    # GitHub is away: the next pass asks again
+            return
+        if git_rc(self.root, "fetch", "-q", "--no-tags", target,
+                  f"+refs/heads/{up}:refs/ham/upstream", env=env, timeout=NET)[0]:
             return
         theirs, main = rev(self.root, "refs/ham/upstream"), rev(self.root, board.MAIN)
         if theirs != before:
@@ -2531,8 +2554,12 @@ class Hub:
         for name, cmd in want.items():
             cfg = {k: dict(v) for k, v in self.ws.cfg.items()}
             cfg["board"]["checks"] = {name: cmd}
-            got[name] = board.run_check(types.SimpleNamespace(root=self.root, ws=types.SimpleNamespace(cfg=cfg)),
-                                        name, main)
+            got[name] = board.run_check(types.SimpleNamespace(root=self.root, ws=types.SimpleNamespace(cfg=cfg),
+                                                              team=self.team, stop=self.stop), name, main)
+            if board.infra(got[name]):          # GitHub could not run it: no answer yet, asked again next time
+                got.pop(name)
+        if not got:
+            return False
         with self.ws.lock():
             st = board.load(self.ws)
             for name, res in got.items():
@@ -2760,16 +2787,20 @@ def serve_code(ws) -> str:
     return "ham-code"
 
 
-def mirror_state(root, mirror):
+def mirror_state(root, mirror, app=False):
     """What ham/state is on the mirror: `git ls-remote`'s answer, empty when there is none."""
-    return git_rc(root, "ls-remote", mirror, STATE, env={"GIT_TERMINAL_PROMPT": "0"}, timeout=NET)
+    try:
+        target, env = githubapp.reach(root, mirror, app)
+    except HamError as e:
+        return 1, "", str(e)
+    return git_rc(root, "ls-remote", target, STATE, env=env, timeout=NET)
 
 
-def mirror_free(root, mirror):
+def mirror_free(root, mirror, app=False):
     """Refuse to mirror a run where another run already is. Two hubs mirroring to one repository overwrite each
     other there: ham/state and ham/champion are force-pushed, their agents' and drafts' branches pruned, and the
     second one's ham/main is refused once the two have landed different work. A run's ham/state is the sign."""
-    rc, out, err = mirror_state(root, mirror)
+    rc, out, err = mirror_state(root, mirror, app)
     if rc:
         raise HamError(f"could not reach {mirror} to check that no other run is mirrored there: {err[-300:]}. Fix "
                        "access to it, or share the run without it: `ham hub init --no-mirror`")
@@ -2821,6 +2852,7 @@ def set_mirror(root, target, create=False, out=print) -> str | None:
         with hub.ws.lock():
             team = hub.team()
             was = team.pop("mirror", None)
+            team.pop("github_app", None)
             hub.save_team(team)
         out(f"no longer publishing to {was}" if was else "this run had no mirror")
         return None
@@ -2829,7 +2861,7 @@ def set_mirror(root, target, create=False, out=print) -> str | None:
         short = bool(re.fullmatch(r"[\w.-]+/[\w.-]+", target)) and not os.path.exists(os.path.join(root, target))
         repo = target if short else github_repo(target)        # anything else is an address or a path, as git takes it
         url = f"https://github.com/{target}.git" if short else target
-        if repo and shutil.which("gh"):
+        if repo and shutil.which("gh") and not githubapp.installed(repo):
             there = subprocess.run(["gh", "repo", "view", repo, "--json", "name"], capture_output=True, text=True,
                                    timeout=60).returncode == 0
             if not there and not create:
@@ -2847,25 +2879,31 @@ def set_mirror(root, target, create=False, out=print) -> str | None:
         mirror = "github"
         git(root, "remote", "remove", mirror, check=False)
         git(root, "remote", "add", mirror, url)
-    rc, seen, _ = mirror_state(root, mirror)
+    app = githubapp.installed(githubapp.remote_repo(root, mirror))
+    rc, seen, _ = mirror_state(root, mirror, app)
     if rc or seen.strip() and git_rc(root, "merge-base", "--is-ancestor", seen.split()[0], STATE)[0]:
-        mirror_free(root, mirror)       # out of reach, or another run's: said, with what to do
-    env = {"GIT_TERMINAL_PROMPT": "0"}
-    if not git(root, "ls-remote", "--heads", mirror, env=env, timeout=NET):
-        git(root, "push", "-q", mirror, f"{board.MAIN}:{board.MAIN}", env=env, timeout=NET)    # an empty repository:
+        mirror_free(root, mirror, app)  # out of reach, or another run's: said, with what to do
+    reached, env = githubapp.reach(root, mirror, app)
+    if not git(root, "ls-remote", "--heads", reached, env=env, timeout=NET):
+        git(root, "push", "-q", reached, f"{board.MAIN}:{board.MAIN}", env=env, timeout=NET)    # an empty repository:
     up = git(root, "rev-parse", "--abbrev-ref", "HEAD", check=False)     # ham/main first, so it is what GitHub shows
     with hub.ws.lock():
         team = hub.team()
         team["mirror"] = mirror
-        if up and up != "HEAD" and not up.startswith("ham/") and git(root, "ls-remote", "--heads", mirror, up,
+        team.pop("github_app", None)
+        if app:
+            team["github_app"] = True
+        if up and up != "HEAD" and not up.startswith("ham/") and git(root, "ls-remote", "--heads", reached, up,
                                                                       env=env, timeout=NET):
             team["upstream"] = up
         hub.save_team(team)
     hub.push()
     if hub.mirror_error or hub.push_error:
         raise HamError(f"the mirror is set, but the first push to it failed: {hub.mirror_error or hub.push_error}")
-    out(f"publishing to {scrub_url(git(root, 'remote', 'get-url', mirror))}: ham/main, ham/state, and each task's "
-        "work on its own branch under ham/tasks/. A hub that is serving picks this up with its next change.")
+    out(f"publishing to {scrub_url(git(root, 'remote', 'get-url', mirror))}"
+        + (f" as the GitHub App {githubapp.load()['slug']}: ham/main and ham/state (work that has not landed stays here)."
+           if app else ": ham/main, ham/state, and each task's work on its own branch under ham/tasks/.")
+        + " A hub that is serving picks this up with its next change.")
     return mirror
 
 
@@ -2881,8 +2919,9 @@ def init(root, remote=None, base="HEAD", mirror=None) -> Hub:
     sha = rev(ws.root, base)
     if sha is None:
         raise HamError(f"{base} is not a commit; commit the project before sharing it")
+    app = bool(mirror) and githubapp.installed(githubapp.remote_repo(ws.root, mirror))
     if mirror:
-        mirror_free(ws.root, mirror)
+        mirror_free(ws.root, mirror, app)
     serving = remote is None
     if serving:
         remote = serve_code(ws)
@@ -2890,6 +2929,7 @@ def init(root, remote=None, base="HEAD", mirror=None) -> Hub:
     with ws.lock():
         ws.write_json(ws.p("team.json"), {"proto": PROTO, "remote": remote, "members": {}, "serves_code": serving,
                                           **({"mirror": mirror} if mirror else {}),
+                                          **({"github_app": True} if app else {}),
                                           **({"upstream": upstream} if upstream and upstream != "HEAD" else {})})
         private_dir(ws.p("local"))
         if rev(ws.root, CHAMPION) is None:          # on top of the project's own history, so that ham/main can be
