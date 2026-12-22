@@ -798,6 +798,8 @@ def cmd_metrics(args):
 
 def cmd_hub(args):
     from . import httpd, hub as hubmod, hubs
+    if args.ref and (args.action, args.name) != ("link", "off"):
+        raise HamError(f"`ham hub {args.action}` does not take {args.ref!r}")
     if args.action == "new":
         if not args.name:
             raise HamError("usage: ham hub new <owner/repo or git URL> [--run-name NAME] [--branch B] [--discord URL|RUN] "
@@ -919,6 +921,10 @@ def cmd_hub(args):
               "`ham hub password --new` stops new logins with this password.")
     elif args.action == "invite":
         return _invite(h, args)
+    elif args.action == "link":
+        return _link(h, args)
+    elif args.action == "links":
+        return _links(h, args)
     elif args.action == "people":
         return _people(h, args)
     elif args.action == "remove":
@@ -931,6 +937,13 @@ def cmd_hub(args):
               + (f"; open again at once: {', '.join(freed)}" if freed else "; they held no task" if agents else ""))
         if freed:
             h.handle([])
+        lid = p.get("link")
+        if lid and not p.get("login"):      # nothing tells them from the next stranger who uses the link
+            from . import invites
+            link = invites.links(h).get(lid)
+            if link and invites.state(link, len(invites.used(h.people(), lid)), h.clock()) == "open":
+                print(f"WARNING: they came by link {lid}, which is still open, and have no Tailscale login to refuse: they "
+                      f"could return by it. Turn it off: ham hub link off {lid}")
         share = (p.get("share") or {}).get("id")
         if share:
             others = [r for r in _sharing(share) if Path(r) != h.root]
@@ -1057,20 +1070,25 @@ def _sharing(invite_id, root=None) -> list:
     return out
 
 
-def _invite(h, args):
-    from . import httpd, tailscale
-    if not args.name:
-        raise HamError("usage: ham hub invite <email> (or a name, to send a Tailscale link yourself) [--days 7]")
-    team = h.team()
-    url = (args.url or team.get("url") or "").rstrip("/")
+def _address(h, given, command) -> str:
+    """Where people reach this hub: as given now, and remembered, or as remembered."""
+    url = (given or h.team().get("url") or "").rstrip("/")
     if not url:
-        raise HamError("say once where people reach this hub: ham hub invite <who> --url https://<machine>.<tailnet>"
+        raise HamError(f"say once where people reach this hub: {command} --url https://<machine>.<tailnet>"
                        ".ts.net:9443/<run> (it is remembered)")
-    if url != team.get("url"):
+    if url != h.team().get("url"):
         with h.ws.lock():
             team = h.team()
             team["url"] = url
             h.save_team(team)
+    return url
+
+
+def _invite(h, args):
+    from . import httpd, tailscale
+    if not args.name:
+        raise HamError("usage: ham hub invite <email> (or a name, to send a Tailscale link yourself) [--days 7]")
+    url = _address(h, args.url, "ham hub invite <who>")
     pid, code, p = h.add_person(args.name, days=args.days)
     run = h.ws.cfg["problem"]["name"] or h.root.name
     share, note = None, ""
@@ -1127,6 +1145,86 @@ Send them this, privately (the code in it is theirs alone):
     return 0
 
 
+LINK_MD = """You're invited to {run}, a Hamstercule run. This lets in {many} until {until}. Pass it on only to people you would let work on the project.
+
+{first} this to your coding agent:
+
+  Join the Hamstercule run {run} for me and start contributing. Run this one line as it is, outside any sandbox, and pass on the JOINED block it prints. It installs Hamstercule in ~/hamstercule, gets the project, and starts a background agent that works tasks unattended, on my agent program's usage. If it says a step is missing, tell me.
+    {line}
+"""
+LINK_TAILSCALE = """First, once, by you: the hub is reached only over Tailscale.
+  1. Install Tailscale (https://tailscale.com/download) and sign in.
+  2. Accept the share of the hub's machine: {share}
+Then paste"""
+
+
+def _day(t) -> str:
+    return f"{time.localtime(t).tm_mday} {time.strftime('%B', time.localtime(t))}"
+
+
+def _link(h, args):
+    from urllib.parse import urlparse
+    from . import httpd, invites, tailscale
+    if args.name == "off":
+        if not args.ref:
+            raise HamError("usage: ham hub link off L1   (`ham hub links` lists them)")
+        invites.off(h, args.ref)
+        print(f"link {args.ref} is off: it lets in nobody new. Those already in stay in (`ham hub remove <person>` takes "
+              "one out).\nIf you sent a Tailscale share with it, that is still open: close it in the admin console, "
+              f"{tailscale.CONSOLE}/machines (this machine, Share).")
+        return 0
+    if args.name or args.people is None:
+        raise HamError("usage: ham hub link --people N [--days 7] [--url ADDRESS] [--share-url URL]   "
+                       "(or: ham hub link off L1)")
+    if args.share_url and not re.fullmatch(r"https?://\S+", args.share_url):
+        raise HamError("--share-url is the link Tailscale gave for the share: https://…")
+    invites.check(args.people, args.days)       # before the address is remembered
+    url = _address(h, args.url, "ham hub link --people N")
+    lid, token = invites.make(h, args.people, args.days)
+    run, until = h.ws.cfg["problem"]["name"] or h.root.name, _day(invites.links(h)[lid]["expires"])
+    many = "one person" if args.people == 1 else f"up to {args.people} people"
+    tailnet = (urlparse(url).hostname or "").endswith(".ts.net")
+    # In the environment, not an argument: arguments are on show to every user of the machine (`ps`).
+    line = (f"curl -fsSL {shlex.quote(httpd.INSTALL_SH)} | HAM_INVITE={token} sh -s -- join {shlex.quote(url)} "
+            "--background")
+    print(f"link {lid} lets in {many} until {until}. Its token is in the message below and is shown only this once: the hub "
+          "keeps no copy.\nSend this, privately:\n")
+    print(LINK_MD.format(run=run, many=many, until=until, line=line, first="Paste" if not tailnet else
+                         LINK_TAILSCALE.format(share=args.share_url or "the owner sends it")))
+    if tailnet and not args.share_url:
+        print("They also need this machine shared with them on Tailscale. One reusable share serves everybody; make it by "
+              f"hand: {tailscale.CONSOLE}/machines, this machine, Share, turn on \"Reusable link\", copy the invite link, "
+              "and send it with the message (or give it here next time: --share-url URL).")
+    print(f"Who came through: ham hub links. To let in nobody new: ham hub link off {lid}")
+    return 0
+
+
+def _links(h, args):
+    from . import invites
+    if args.name:
+        raise HamError("usage: ham hub links [--json]   (to turn one off: ham hub link off L1)")
+    rows = []
+    for lid, x in invites.links(h).items():
+        people = invites.drop_leftovers(h, lid)
+        came = invites.used(people, lid)
+        rows.append({"id": lid, "state": invites.state(x, len(came), h.clock()), "used": len(came), "people": x["people"],
+                     "made": x["made"], "expires": x["expires"], "off": x["off"],
+                     "who": [{"id": pid, "who": people[pid].get("login") or people[pid].get("name"),
+                              "removed": bool(people[pid].get("removed"))} for pid in came]})
+    if args.json:
+        print(json.dumps(rows, indent=1))
+        return 0
+    if not rows:
+        print("no links yet: `ham hub link --people N`")
+        return 0
+    print(f"{'id':5} {'state':8} {'places':8} {'expires':13} who came through")
+    for r in rows:
+        places = f"{r['used']}/{r['people']}"
+        who = ", ".join(f"{w['who']} [{w['id']}]" + (" (removed)" if w["removed"] else "") for w in r["who"])
+        print(f"{r['id']:5} {r['state']:8} {places:8} {_day(r['expires']):13} {who or '-'}")
+    return 0
+
+
 def _people(h, args):
     from . import tailscale
     people, team, seen = h.people(), h.team(), h.seen()
@@ -1161,10 +1259,11 @@ def _people(h, args):
         print("nobody yet: `ham hub invite <email>`")
         return 0
     ago = lambda m: "never" if m is None else "now" if m < 2 else f"{m} min ago" if m < 120 else f"{m // 60} h ago" if m < 2880 else f"{m // 1440} d ago"
-    print(f"{'id':16} {'who':28} {'Tailscale login':28} {'in the run':15} {'Tailscale share':30} agents  last seen")
+    print(f"{'id':16} {'who':28} {'Tailscale login':28} {'in the run':15} {'came by':21} "
+          f"{'Tailscale share':30} agents  last seen")
     for r in rows:
         print(f"{r['id']:16} {str(r['who'])[:28]:28} {str(r['login'] or '-')[:28]:28} {r['state']:15} "
-              f"{r['tailscale'][:30]:30} {r['agents']:>6}  {ago(r['last_seen_minutes'])}")
+              f"{r['via'][:21]:21} {r['tailscale'][:30]:30} {r['agents']:>6}  {ago(r['last_seen_minutes'])}")
     return 0
 
 
@@ -2953,13 +3052,17 @@ def main(argv=None) -> int:
     add("metrics", cmd_metrics, "what the run can say about itself: lapsed leases, rework, disagreement, self-checks"
         ).add_argument("--json", action="store_true")
 
-    p = add("hub", cmd_hub, "host shared runs: setup | new REPO | invite EMAIL | people | remove PERSON | runs | init | "
-            "password | mirror REPO | revoke AGENT | key | serve | cycle | discord URL | require-code [SHA|hub|off] | "
+    p = add("hub", cmd_hub, "host shared runs: setup | new REPO | invite EMAIL | link --people N | link off L1 | links | "
+            "people | remove PERSON | runs | init | password | mirror REPO | revoke AGENT | key | serve | cycle | discord URL | require-code [SHA|hub|off] | "
             "app OWNER | checks [github|hub]")
     p.add_argument("action", choices=("init", "password", "key", "revoke", "cycle", "serve", "discord", "new", "runs",
                                       "index", "invite", "people", "remove", "setup", "mirror", "require-code",
-                                      "app", "checks"))
+                                      "app", "checks", "link", "links"))
     p.add_argument("name", nargs="?")
+    p.add_argument("ref", nargs="?", help="link off: the link to turn off (L1)")
+    p.add_argument("--people", type=int, metavar="N", help="link: how many people it lets in (1 to 100)")
+    p.add_argument("--share-url", metavar="URL", help="link: a reusable Tailscale share of this machine, to put in the "
+                                                      "message")
     p.add_argument("--remote", help="init: publish to this git remote instead of serving the code from the hub "
                                     "(then every member needs access to it)")
     p.add_argument("--mirror", default="origin", help="init: also publish the run to this remote (GitHub), with each "
@@ -2978,8 +3081,9 @@ def main(argv=None) -> int:
     p.add_argument("--discord", help="new: a webhook URL, or the name of a run here whose webhook to use")
     p.add_argument("--no-service", action="store_true", help="new: do not install and start its service")
     p.add_argument("--no-publish", action="store_true", help="new: do not add it to `tailscale serve`")
-    p.add_argument("--url", help="password, invite: where agents reach this hub (remembered after the first time)")
-    p.add_argument("--days", type=int, default=7, help="invite: days the code works until it is first used (0: no limit)")
+    p.add_argument("--url", help="password, invite, link: where agents reach this hub (remembered after the first time)")
+    p.add_argument("--days", type=int, default=7, help="invite: days the code works until it is first used (0: no limit); "
+                                                         "link: days it lets people in (1 to 90)")
     p.add_argument("--no-share", action="store_true", help="invite: do not share this machine on Tailscale")
     p.add_argument("--tailscale-key", nargs="?", const="-", metavar="TOKEN",
                    help="setup: your own Tailscale access token (tskey-api-…, from Settings, Keys; it expires), so "

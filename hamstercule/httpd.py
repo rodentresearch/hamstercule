@@ -22,7 +22,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import board, compute, engine, library, mcp, render, selfupdate
+from . import board, compute, engine, invites, library, mcp, render, selfupdate
 from . import peers
 from .hub import CODE, log_line
 from .ws import HamError
@@ -1016,9 +1016,9 @@ def make_handler(hub):
                     if not isinstance(body, dict):
                         return self.reply(400, {"error": "a login is a JSON object"})
                     try:
-                        got = hub.enroll(body.get("password"), body.get("name"), body.get("owner"), body.get("roles"),
-                                         login=self.caller_login(), invite=body.get("invite"),
-                                         caller=self.client_address[0])
+                        got = invites.login(hub, body.get("password"), body.get("name"), body.get("owner"),
+                                            body.get("roles"), login=self.caller_login(), invite=body.get("invite"),
+                                            caller=self.client_address[0])
                     except HamError as e:
                         return self.reply(403, {"error": str(e)})
                     return self.reply(200, got)
