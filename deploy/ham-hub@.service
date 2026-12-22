@@ -2,7 +2,8 @@
 #
 #   instance name = the directory under ~/ham-hub/ that holds the hub's clone of the project
 #   ~/ham-hub/<instance>.env sets HAM_PORT, and PATH: the hub runs the project's checks, which need the tools they
-#   found in your login shell (cargo, npm under nvm, go); optionally HAM_HOST, HAM_BIN
+#   found in your login shell (cargo, npm under nvm, go); and HAM_BIN, the `ham` to run (~/hamstercule/bin/ham
+#   without it). `ham hub new` writes all three; optionally HAM_HOST
 #   A run kept elsewhere (`ham hub new --root`, HAM_HUB_ROOT) gets a drop-in, ham-hub@<instance>.service.d/, that
 #   sets its WorkingDirectory and env file instead
 #

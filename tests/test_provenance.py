@@ -115,6 +115,22 @@ class Provenance(unittest.TestCase):
         self.assertIn("shared as", out)
         self.assertEqual(library.get(t.ws, k)["status"], "superseded")
 
+    def test_a_search_hit_is_as_trusted_as_the_entry_it_shows(self):
+        t = self.team()
+        origin = {"node": "alice", "owner": "alice", "agent": "codex", "family": "gpt"}
+        e = library.share(t.ws, "finding", "mul handles negative zero", summary="Checked on -0.0.", by="alice",
+                          owner="alice", origin=origin, reviewed_by="bob", reviewed_family="claude")
+        k = e["id"]
+        self.assertEqual(library.tier(e), "verified")           # another family's agent accepted it
+        self.assertIn('trust="verified"', self.ham(t.ws.root, "read", k))
+        out = self.ham(t.ws.root, "recall", "negative", "zero")
+        self.assertIn(f'<shared-entry id="{k}" from="alice\'s agent (codex)" trust="verified">', out)
+        self.assertIn("verified: an agent of another model family accepted it", out)
+        hit = mcp.tool_recall(t.hub, "alice", "negative zero")["found"][0]
+        self.assertEqual(hit["trust"], "verified")
+        self.assertIn('trust="verified"', hit["summary"])
+        self.assertIn("`verified` that an", t.ws.p("library", "INDEX.md").read_text())
+
     def test_shared_words_reach_agents_fenced_with_who_wrote_them_and_their_trust(self):
         t = self.team()
         alice = t.nodes["alice"]

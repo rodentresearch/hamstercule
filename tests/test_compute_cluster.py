@@ -26,11 +26,10 @@ CLUSTER = """
 [hosts.pve1]
 ram_gb = 31
 reserve_gb = 4
-mutual_exclude_heavy = true
+mutual_exclude_heavy = false    # an older file's: a heavy CPU job has its host to itself whatever it says
 
 [hosts.pve2]
 ram_gb = 31
-mutual_exclude_heavy = true
 
 [executors.pve1-cpu]
 host = "pve1"
@@ -155,8 +154,6 @@ class Placement(unittest.TestCase):
         self.assertEqual(inv["executors"]["pve2-cpu"]["slots"], 2)  # explicit override
         for ex in inv["executors"].values():
             ex["slots"] = 2
-        for host in inv["hosts"].values():
-            host["mutual_exclude_heavy"] = False  # exclusivity is independent of slots and legacy flag
         live = {n: {"t": now} for n in NAMES.values()}
         def where(jobs):
             return compute.place({j["id"]: j for j in jobs}, inv, live, now)
@@ -631,7 +628,6 @@ class Cluster(unittest.TestCase):
 ONE_HOST = """
 [hosts.box]
 ram_gb = 64
-mutual_exclude_heavy = true
 
 [executors.cpu]
 host = "box"

@@ -189,7 +189,8 @@ need no GitHub account: the hub publishes for all of them.
 
 **One run per repository.** `ham hub init` and `ham hub new` refuse to mirror to a repository that already has a
 run's `ham/state`: two hubs mirroring to one repository would overwrite each other's branches there. Join that
-run instead, delete its branches if it is over, or share yours with `--no-mirror`. Every push checks again: the hub publishes there only over
+run instead, delete its branches if it is over, or share yours with `--no-mirror` (either
+command takes it). Every push checks again: the hub publishes there only over
 its own `ham/state` (none yet, or one it pushed before), and the push fails whole if `ham/state` moved meanwhile.
 A hub that finds another run's there stops publishing to it, says so in its log and status, and leaves that run's
 branches alone; its members are not affected.
@@ -339,7 +340,8 @@ search for it.
 **Tracks run side by side.** The brainstorm splits the goal into tracks. Each track goes on to its next stage as
 soon as its own stage settles: track b's blueprint does not wait for track a's research. The tracks share
 `ham/main`. Their scopes keep their build tasks apart, as for any two tasks with scopes. A build task that fails or
-is canceled counts as settled, and the track's test then reports what landed and what did not. When a track's
+is canceled counts as settled, and the track's test then reports what landed and what did not. One that an orchestrator
+split, or a proposal replaced, goes on as the tasks that stand in for it: the test waits for all of them. When a track's
 first build lands, the hub tries the checks its blueprint proposed on `ham/main`, and adds those that pass to
 `[board.checks]`.
 
@@ -405,7 +407,10 @@ Members' agents take board tasks in one of three ways:
 
 - **A standing agent**: `ham agent --parallel 2` in a joined clone. It waits on the hub, takes each
   task the moment it opens, runs it as its own headless agent (`claude -p`, `codex exec`, `agy -p`, ...: see
-  [Any coding agent](#any-coding-agent)), hands it in, and never quits when idle. If the agent's account runs out
+  [Any coding agent](#any-coding-agent)), hands it in, and never quits when idle. Work it cannot hand in (the push
+  fails, the output is not valid, the lease ended first) goes back to the board, and what the agent did stays in the
+  clone: as a commit, `refs/ham/unsent/<task>.<attempt>` (`git show` it; the newest 20), or, when git could not
+  commit it, as the worktree itself in `.ham-node/unsent/` (the newest 3). The node's log and the task's thread name it. If the agent's account runs out
   of usage, the node hands the task back and takes nothing until the reset time the agent reported (half an hour
   when it gave none).
   `deploy/ham-node@.service` keeps one running across reboots. This is what makes a board work itself.
@@ -447,7 +452,7 @@ orchestrator: the hub posts `Decide for T007: …`, a task of its own that any a
 orchestrator reads the thread and the project and writes `decision.json`: `answer`, which sends the task back to
 work with the answer on its thread; `split`, which replaces it with up to five smaller tasks (one: the task
 reframed), the last waiting for the others; or `cancel`, which drops it with the reason. It never cancels a task a
-person posted and never asks back (one that does is replaced). After `board.steer_max` decisions (3) for one task,
+person posted and never asks back (one that does is replaced). After `board.steer_max` decisions (3; one no agent finished counts) for one task,
 it gets a last one that may only split or cancel it, and a task still stuck after that is canceled by the hub,
 with its text and thread kept in the library as an open problem. A person on the hub machine can always settle a
 task first with `ham task answer`, and the orchestrator's decision is then not applied. Workers are told the same:
@@ -654,7 +659,10 @@ ham library confirm K002 --why "ran it on 3.12"   # on the hub machine: a person
 - **Provisional until a person confirms it.** Every new entry is `provisional`: a claim to check.
   `ham library confirm K002 [--why TEXT]` on the hub machine makes it `confirmed`, with who ran it and when. It is
   refused from a joined clone, like `ham task approve`: the hub cannot tell a person from an agent using the same
-  member key. An answer handed in on the board stays provisional, because no person checked it. A new entry is provisional whatever it supersedes, so nothing made from other
+  member key. An answer handed in on the board stays provisional, because no person checked it. Agents are told
+  a third word, worked out and not kept: `verified`, for a finding that an agent of another model family than its
+  author's accepted, and for a lesson that tasks given it landed with three times or more and never were sent back.
+  A new entry is provisional whatever it supersedes, so nothing made from other
   entries ranks above the least trusted of them. Who owns the hub machine is not recorded in the roster, so a
   person confirming their own agent's entry is not refused; the entry shows both names. A confirmed entry can
   be superseded only by a person sharing on the hub machine: an agent that would replace it is refused and told
@@ -738,7 +746,7 @@ ham hub runs                                                     # what is here
 ```
 
 `ham hub new` clones the project (with `gh` for `owner/name`), adopts it (checks found and tried, the intake turned
-on), publishes it with GitHub as its mirror, gives it a free local port and a `ham-hub@<run>` service, adds it to
+on), publishes it with GitHub as its mirror (`--no-mirror`: nowhere but on the hub), gives it a free local port and a `ham-hub@<run>` service, adds it to
 `tailscale serve` at `https://<machine>.<tailnet>.ts.net:9443/<run>`, and copies the Discord webhook of another
 run (or takes one). The first time, it also sets up an index of every run at the address's root. People are then
 invited run by run (`ham hub invite`); a share of the machine on Tailscale lets a friend reach every run on it, but
@@ -1205,7 +1213,6 @@ every run hosted on that machine) or in a run's `.hamstercule/local/` (for that 
 [hosts.pve2]
 ram_gb = 31                    # what the guests on this physical host may reserve together
 reserve_gb = 0                 # kept back (the hub's own guest's host keeps some)
-mutual_exclude_heavy = true    # never a GPU job and a heavy CPU job on this host at once
 
 [executors.pve2-gpu]
 host = "pve2"
@@ -1238,7 +1245,7 @@ Placement has one authority per machine: one record, `placement.json` beside the
 `~/.config/hamstercule/`, or in a run's `.hamstercule/local/` for a run with its own), changed only under its lock.
 When an executor beats a run's hub, that hub places, under the lock, the queued jobs of every run on the record,
 on what all of them hold, and writes down where each goes; another run's job placed that way is taken by its own
-hub at its next beat. So slots, a host's `ram_gb`, `mutual_exclude_heavy` and the GPUs' VRAM and temperature limits
+hub at its next beat. So slots, a host's `ram_gb`, a heavy CPU job's host to itself and the GPUs' VRAM and temperature limits
 hold across runs, as do the priorities below: one queue for the machine. A run whose hub has not been heard from
 for 20 seconds has its queued jobs left out, and keeps only the jobs an executor still says it runs.
 
@@ -1246,8 +1253,9 @@ Jobs are queued in two places, each for what it can see. The hub holds the queue
 decides which machine each goes to and when: a GPU job needs enough free VRAM, the CUDA architecture it names, a
 GPU under its temperature limit and a free slot. A small one (8 GB or less, not `--heavy`) goes to the smallest
 card that fits, which keeps the large card free; a heavy or large one to the largest. A heavy CPU job goes to the
-fastest CPU, never to an executor marked `hub = true`, and with `mutual_exclude_heavy` it has its physical host to
-itself: no GPU job and no other heavy CPU job beside it. A CPU job goes to a GPU's guest only when the others are
+fastest CPU, never to an executor marked `hub = true`, and always has its physical host to
+itself: no other job runs beside it, on any of the host's guests (`mutual_exclude_heavy`, which older `cluster.toml`
+files set for this, is no longer read). A CPU job goes to a GPU's guest only when the others are
 taken. Neither a guest nor a physical host is given more RAM than it has, and the queue goes by priority: checks and evaluations, verification, training, the rest; within one, the
 oldest first. On the machine, the job runs through task-spooler (`tsp`) where it is installed, as the user `ham`:
 that machine's own queue, running `slots` jobs at once, so it also waits behind anything put there by hand, and
@@ -1265,7 +1273,8 @@ beat or two. Each beat names the jobs the executor runs for that run, and the hu
 have live there (canceled, ended, or unknown to it, say after its records were lost), again at every beat until it is
 gone; a job the hub has running there that the executor no longer names, three beats in a row, fails. Unless the
 job sets it, `CARGO_BUILD_JOBS` is set as the job starts to the free RAM over 2 GB (one at least, the CPUs at most),
-so one Rust build cannot push the machine into swap. Its output streams to the hub, and the files it names come back.
+so one Rust build cannot push the machine into swap. Its output streams to the hub, and the files it names come back. A job has the
+machine's network, in a container too.
 
 From a task's worktree, an agent (or you) runs `ham compute run --gpu --vram 6 --output model.pt -- python
 train.py`: the worktree's files (tracked and untracked, not what git ignores) go up, the command says how many
@@ -1381,10 +1390,13 @@ and run each setup several times: single runs differ from each other by as much 
   waits long for one.
 - A note to a working agent arrives when the tool call it is in returns. An agent inside a three-minute
   computation hears nothing for three minutes.
-- An agent runs as its member's own user with no permission prompts: it can read and write what that user can,
-  reach the network and every service on the machine, and a Claude Code agent has whatever connectors its owner's
-  Claude account has (Drive, Gmail, Calendar). Every agent on a run is trusted; run `ham agent` as a user you
-  trust with that.
+- An agent runs with no permission prompts, in a sandbox by default (see [The agents' sandbox](#the-agents-sandbox)).
+  The sandbox limits what it writes and which files it sees, not where it connects: it can reach the network and
+  every service on the machine that listens there, what it can read can leave that way, and a Claude Code agent has
+  whatever connectors its owner's Claude account has (Drive, Gmail, Calendar). With `--no-sandbox` it can read and
+  write all that its member's user can. Board checks, the evaluator and executor jobs run members' code with no
+  sandbox, unless someone sets a `[runner] wrap`. So every agent on a run is trusted: run `ham agent`, and host a
+  hub, as a user you trust with that.
 - In shared rounds the candidate artifact must be a file or directory inside the prover's slot directory, because
   the hub scores exactly what was submitted. Work whose test is the code tree itself (a test suite) belongs on
   the task board, whose checks run on the merged tree.

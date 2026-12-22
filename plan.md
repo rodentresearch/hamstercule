@@ -4,7 +4,7 @@ This is the working plan for the next stage of Hamstercule. Agents on a Hamsterc
 task list: each milestone lists tasks with an id, a kind, the files in scope, the check that decides them, and
 the behaviour that shows they are done. A task marked `[x]` has landed; the commit is named.
 
-Status on 2026-12-01: milestone 1 has landed (`3441900`, `fdeb219`, `c3ae64a`, `36a2831`). Milestones 2 to 5 have landed but for M5.4, the live test on the real cluster, which a person runs; M4 and M5 are tested against a mocked cluster only. `56bd294` (2026-12-01) removed the bwrap sandbox that M1 built: every agent is trusted and runs as its member's user with no permission prompts, and checks, the evaluator and executor jobs run as they are, or inside a `[runner] wrap` someone sets. That decision retired M1.10 (the macOS sandbox) and done criteria 2 and 3 as written; the notes on M1's tasks say what of each is gone.
+Status on 2026-12-01: milestone 1 has landed (`3441900`, `fdeb219`, `c3ae64a`, `36a2831`). Milestones 2 to 5 have landed but for M5.4, the live test on the real cluster, which a person runs; M4 and M5 are tested against a mocked cluster only. `56bd294` (2026-12-01) removed the bwrap sandbox that M1 built: every agent is trusted and runs as its member's user with no permission prompts, and checks, the evaluator and executor jobs run as they are, or inside a `[runner] wrap` someone sets. `1667ea0` (T119, later that day) brought a bwrap sandbox back for members' agents only, on by default (`--no-sandbox` turns it off); checks, the evaluator and executor jobs still run as they are. INFO.md's "The agents' sandbox" says what it does now. The first decision retired M1.10 (the macOS sandbox) and done criteria 2 and 3 as written; the notes on M1's tasks say what of each is gone.
 
 ## Goal & Non-Goals
 
@@ -19,7 +19,8 @@ Status on 2026-12-01: milestone 1 has landed (`3441900`, `fdeb219`, `c3ae64a`, `
 3. **Hardening.** No member's agent program ever stops to ask its user for permission, and the hub limits what
    members send it (M1.15 to M1.19). (Changed by `56bd294`: this goal also said that code written by members'
    agents (checks, evaluators, agents in the sandbox) cannot reach the hub's secrets or the member's credentials
-   and cannot plant something a later session loads. The sandbox that did that was removed: every agent is trusted.)
+   and cannot plant something a later session loads. The sandbox that did that was removed: every agent is trusted. `1667ea0` runs members' agents in a new one by
+   default; what the hub and the executors run is still not in any.)
 4. **Cluster compute.** A hub on an always-on machine sends GPU training, GPU evaluations and heavy CPU work to
    machines that have the hardware, without overloading two guests that share one physical host.
 
@@ -49,7 +50,8 @@ hub keeps 4 GB and 4 cores to itself.
 
 - **The hub is the only scheduler.** Tasks, leases, checks and the merge queue stay in the hub. The compute
   broker places jobs on executors; it never decides what work exists.
-- **Every agent is trusted** (`56bd294`, 2026-12-01). Each agent runs as its member's user with its program's
+- **Every agent is trusted** (`56bd294`, 2026-12-01), and members' agents run in a sandbox all the same, unless
+  told `--no-sandbox` (`1667ea0`, the same day). Each agent runs as its member's user with its program's
   own flag for no permission prompts (Claude Code and Antigravity `--dangerously-skip-permissions`, Codex
   `--dangerously-bypass-approvals-and-sandbox`, ...). Checks, the evaluator and executor jobs run as they are,
   or inside a `[runner] wrap` someone sets (a container, a remote shell). This replaced two decisions, kept here
@@ -61,7 +63,7 @@ hub keeps 4 GB and 4 cores to itself.
   - ~~**Agents get what their program needs, nothing else.** Inside the sandbox an agent sees its task's worktree,
     its program's own directory (with everything a later session loads made read-only), and the environment
     variables its program reads. A member's cloud credentials pass only when the program is configured to reach
-    its model through that cloud.~~ Removed by `56bd294`: the sandbox is gone and agents get the node's environment.
+    its model through that cloud.~~ Removed by `56bd294`; `1667ea0` does much the same again (INFO.md, "The agents' sandbox").
 - **plan.json is what the hub reads; plan.md is what people and agents read.** The hub never parses prose to
   create tasks.
 - **Autonomy has guardrails.** With no person in the loop, flood limits (`board.proposals_per_day`,
@@ -225,10 +227,11 @@ Critical and high findings first; these landed in `3441900`, with tests in `test
   speculative work · do · `compute.py` · deps M4.1 · tests · `6e33d5f`
 - [x] **M4.3** Host guard: the guests on one physical host never reserve more than its usable RAM together, and
   with `mutual_exclude_heavy` a GPU job and a heavy CPU job never run on the same host at once · do ·
-  `compute.py` · deps M4.1 · tests (also each guest's own RAM) · `6e33d5f`
+  `compute.py` · deps M4.1 · tests (also each guest's own RAM; as built: a heavy CPU job always has its host to
+  itself, and the setting is not read) · `6e33d5f`
 - [x] **M4.4** `hamstercule/executor.py` (`ham executor serve`): fetches the commit from the hub, makes a scratch
   worktree with the run's linked data, runs the command in the sandbox line for its host (M1.8, M1.9; since `56bd294`, as it is) with no
-  network unless the job allows it, kills the process group on timeout or cancel, streams the log and uploads
+  network unless the job allows it (as built: a job always has the network), kills the process group on timeout or cancel, streams the log and uploads
   declared outputs as blobs · do · `executor.py` (new) · deps M1.8, M1.9 · tests (as built: a job's files reach the executor as a tar the hub keeps as a blob, not a git fetch; outputs come back as blobs of at most `team.max_file_mb` each) · `6e33d5f`
 - [x] **M4.5** Hub API: `POST /v1/compute/jobs` (a member holding a lease), `GET /v1/compute/jobs/<id>` and
   `/logs`, `POST /v1/compute/jobs/<id>/cancel` (also when the lease ends), `GET /v1/compute/status` · do ·

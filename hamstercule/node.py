@@ -49,6 +49,7 @@ SESSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}")    # an agent program
 LITTER = ("__pycache__/**", "*.pyc", ".pytest_cache/**", ".DS_Store",       # never part of a change
           ".crush/**")                  # an agent program's own records, kept in the worktree
 OUT = "compute-out"     # where `ham compute run` brings a job's outputs back in a worktree: never part of a change
+UNSENT_REFS, UNSENT_TREES = 20, 3       # how much finished work that could not be handed in a clone keeps (`unsent`)
 # a line of an agent program's output that names why it ended (T213)
 ERRORISH = re.compile(r"rate.?limit|usage|quota|429|401|403|auth|log ?in|credential|api.?key|crash|error|exception|"
                       r"traceback|fatal|killed|segmentation|panic|denied|overloaded", re.I)
@@ -1231,14 +1232,66 @@ class Node:
         reply = self.send("submit", {"task": tid, "lease": lease["lease"], "sha": commit,
                                      "attempt": lease["attempt"], **(used or {}),
                                      **({"scored": scored} if scored else {})})
+        kept = ""
         if reply.get("ok") or "not leased" in reply.get("error", ""):
+            if not reply.get("ok"):             # its lease ended first: the work is done all the same
+                kept = self.unsent(tid)
             self.drop(tid)
         elif reply.get("problems"):     # the hub's own checks refused it, and the lease stands: an agent that
             self.reprompt(ws, st, task, rec, reply["problems"])       # tries again is told why
         if reply.get("ok"):         # the hub has the commit: its ref on the remote has done its job
             git(wt if wt.exists() else self.proj, "push", "-q", self.push_remote(), f":{ref}", check=False, timeout=NET,
                 env=self.net())
-        return {**reply, "sha": commit}
+        return {**reply, "sha": commit, **({"kept": kept} if kept else {})}
+
+    def unsent(self, tid) -> str:
+        """Keep what an agent did on a task that could not be handed in, before giving the task back takes its
+        worktree away: as a commit under refs/ham/unsent/ in this clone, or, when git cannot make one, the worktree
+        itself, moved to .ham-node/unsent/. Only the newest are kept. Returns the ref or the folder (in this clone);
+        "" when there is nothing to keep. Never raises: the task is given back all the same."""
+        try:
+            lease, wt = self.cfg["leases"].get(tid), self.dir / "wt" / tid
+            if not lease or wt.is_symlink() or not wt.is_dir():
+                return ""
+            name = f"{tid}.{lease['attempt']}"
+            ref, tree = f"refs/ham/unsent/{name}", self.dir / "unsent" / name
+            try:
+                kept = ref if self.commit_unsent(tid, wt, lease, ref) else ""
+            except Exception:                   # noqa: BLE001  whatever stopped the hand-in may stop this too
+                clear(tree)
+                tree.parent.mkdir(exist_ok=True)
+                os.rename(wt, tree)
+                os.utime(tree)
+                kept = tree.relative_to(self.proj).as_posix()
+            refs = git(self.proj, "for-each-ref", "--sort=-creatordate", "--format=%(refname)", "refs/ham/unsent/",
+                       check=False).split()
+            for old in [r for r in refs if r != ref][UNSENT_REFS - (ref in refs):]:
+                git(self.proj, "update-ref", "-d", old, check=False)
+            if tree.parent.is_dir():
+                for old in sorted(tree.parent.iterdir(), key=lambda p: -p.lstat().st_mtime)[UNSENT_TREES:]:
+                    clear(old)
+            return kept
+        except Exception:                       # noqa: BLE001
+            return ""
+
+    def commit_unsent(self, tid, wt, lease, ref) -> bool:
+        """Commit what the task may write, as `submit` does, and point `ref` at it. False when nothing changed."""
+        if not self.genuine(wt):
+            raise HamError(f"{wt} is not the worktree this node made for {tid}")
+        ws, idx = Workspace(wt), self.dir / f"index.{tid}"
+        task, _, rec = board.find(ws, tid)
+        if task is None or rec is None:
+            raise HamError(f"{tid} is not a current task")
+        try:
+            tree = self.stage(ws, wt, task, rec, lease, idx)
+        finally:
+            idx.unlink(missing_ok=True)
+        if tree == git(wt, "rev-parse", f"{lease['base']}^{{tree}}"):
+            return False
+        commit = git(wt, "commit-tree", tree, "-p", lease["base"], "-m", f"{tid} by {self.cfg['name']}, not handed in",
+                     env=IDENT)
+        git(self.proj, "update-ref", ref, commit)
+        return True
 
     def stage(self, ws, wt, task, rec, lease, idx) -> str:
         """The tree a submission commits, built in its own index file: exactly what the task may write."""
@@ -1444,6 +1497,14 @@ class Node:
                 f"last output: {tail}")
             return True
 
+        def keep(t, res=None) -> str:
+            """Keep what was done on a task that is about to be given back, say where, and give the words for why."""
+            kept = (res or {}).get("kept") or (self.unsent(t["id"]) if hasattr(self, "dir") else "")
+            if kept:
+                out(f"{t['id']}: what its agent did is kept in {self.proj} as {kept}"
+                    + (f" (`git show {kept}`)" if kept.startswith("refs/") else ""))
+            return f"; what its agent did is kept on the node as {kept}" if kept else ""
+
         def work(t):
             try:
                 res, denied, attempt, waits, used = {}, [], 0, 0, {}
@@ -1556,6 +1617,7 @@ class Node:
                     pass
                 else:
                     out(f"{t['id']} could not be handed in: {res.get('error')} {res.get('problems', '')}")
+                    kept = keep(t, res)
                     if t["id"] in self.cfg["leases"]:
                         problems = "; ".join(" ".join(str(p).split()) for p in res.get("problems") or [])
                         what = f"its output was not valid: {problems}" if problems else \
@@ -1563,14 +1625,15 @@ class Node:
                         how = how_it_ran(measure, ran)
                         why = (f"{how}; {what}" if quit_at_once(measure) else f"{what}; {how}" if how else what)
                         # said, but counted by the hub as a give-back with no explanation, as before (T213)
-                        self.release(t["id"], why=why[:400], unexplained=True, **told(),
+                        self.release(t["id"], why=why[:400 - len(kept)] + kept, unexplained=True, **told(),
                                      quit=measure if quit_at_once(measure) else None)
             except Unauthorized as e:
                 unauthorized(e)
             except Exception as e:                  # one task going wrong must not stop the others
                 out(f"{t['id']} failed on this node: {type(e).__name__}: {e}")
                 try:
-                    self.release(t["id"], why=f"it failed on this node: {type(e).__name__}: {e}"[:400],
+                    kept = keep(t)
+                    self.release(t["id"], why=f"it failed on this node: {type(e).__name__}: {e}"[:400 - len(kept)] + kept,
                                  unexplained=True)
                 except Exception:
                     pass
@@ -2462,8 +2525,7 @@ class Node:
                            "data out of the worktree (git-ignored, or linked: round.link) and let the job read it on "
                            "the executor")
         body = {**({"task": tid, "lease": lease["lease"]} if tid else {}), "tar": self.put_blob(tar), "cmd": cmd,
-                **{k: opts[k] for k in ("gpu", "vram_gb", "heavy", "host", "arch", "timeout", "outputs", "network",
-                                        "ram_gb")
+                **{k: opts[k] for k in ("gpu", "vram_gb", "heavy", "host", "arch", "timeout", "outputs", "ram_gb")
                    if opts.get(k) not in (None, False, [])}}
         jid = self.http("POST", "/v1/compute/jobs", body)["job"]
         return self.follow_job(jid, wt, opts, out, poll)

@@ -195,7 +195,7 @@ and the next start picks up from `.hamstercule/`.
 
 When a run's project is Hamstercule itself, what lands on its ham/main reaches the running hub and the executors
 without anyone pulling or restarting (hamstercule/selfupdate.py). Each time ham/main moves, the hub fetches it into
-its own clone (`~/hamstercule`, where `HAM_BIN` points), tries it in a copy (every module must import), and once no
+its own clone (the one `HAM_BIN` in the run's env file points into, `~/hamstercule` unless told), tries it in a copy (every module must import), and once no
 check is running stops serving, publishes, fast-forwards the clone and runs its own command again in the same
 process. Leases, the board and the compute queue are on disk, so no task, check or job is lost. Each executor is
 told which commit the hub runs: it takes no new job while it runs other code, and when its last job has ended it
@@ -222,7 +222,7 @@ run beside it. Each executor runs `ham-executor.service`.
 
 1. On the hub machine, write `~/.config/hamstercule/cluster.toml` (for every run hosted there; a run's own
    `.hamstercule/local/cluster.toml` is read first when it has one): the physical hosts (`ram_gb`, `reserve_gb` on
-   the one the hub's guest shares, `mutual_exclude_heavy = true`), and an `[executors.<name>]` for each guest with
+   the one the hub's guest shares), and an `[executors.<name>]` for each guest with
    its `host`, `cpus`, `ram_gb`, `slots`, `gpus`, `data` and a `note` for the agents (where a Python with the
    libraries jobs need is), and `hub = true` on the hub's own guest if it takes jobs too.
 2. `ham cluster keys --hub <the address members reach the hub at>` (or `sh deploy/proxmox-cluster-setup.sh hub`).
