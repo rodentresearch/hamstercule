@@ -23,6 +23,7 @@ jobs:
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
+          fetch-depth: 0        # the whole history, as a check on the hub has it
       # What the checks need goes here, for example:
       # - uses: actions/setup-node@v6
       - name: Run the check
