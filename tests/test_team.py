@@ -462,7 +462,7 @@ class Shared(unittest.TestCase):
         self.assertEqual({x["role"] for _, x in provers}, {"prover"})
         with t.ws.lock():                                               # and meanwhile the board lands a file
             bst = board.load(t.ws)                                      # the champion is about to add as well
-            first = board.post(t.ws, bst, "add a helper", now=t.clock)
+            board.post(t.ws, bst, "add a helper", now=t.clock)
             board.save(t.ws, bst)
         t.add("dave")
         sc = {"worker": {"T001": {"write": {"tools/helper.py": "the board's version\n"}},
@@ -510,8 +510,8 @@ class Shared(unittest.TestCase):
 
     def test_a_submission_cannot_reach_outside_what_its_task_may_write(self):
         t = self.team(names=("alice",), rounds=1)
-        root, run = t.ws.root, lambda *a, **k: subprocess.run([*test_git(), *a], cwd=t.ws.root, check=True,
-                                                              capture_output=True, text=True, **k).stdout.strip()
+        run = lambda *a, **k: subprocess.run([*test_git(), *a], cwd=t.ws.root, check=True,
+                                             capture_output=True, text=True, **k).stdout.strip()
         base = run("rev-parse", "ham/main")
         blob = run("hash-object", "-w", "--stdin", input="x")
         tree = run("mktree", input=f"100644 blob {blob}\tconfig\n")
@@ -1137,7 +1137,6 @@ class CommandLine(unittest.TestCase):
         self.assertIn("no task", ham(clones["bob"], "work", "next"))
         self.assertEqual(list((clones["alice"] / ".ham-node" / "wt").iterdir()), [])        # worktrees are cleaned up
         self.assertEqual(sh(clones["alice"], "status", "--porcelain"), "")                  # and the clone is untouched
-        sub = [r for r in sh(remote, "for-each-ref", "--format=%(refname)", "refs/heads/ham/").split() if "/sub/" in r]
         log = sh(remote, "log", "-1", "--format=%B", "ham/main")
         mine = sh(remote, "log", "--format=%B", "ham/state")
         self.assertIn(f"Ham-Agent: {agents['alice']['uuid']}", mine + log + sh(ws.root, "log", "--all", "--format=%B"))

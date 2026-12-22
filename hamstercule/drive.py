@@ -1047,7 +1047,7 @@ def _words(cmd):
     try:
         lex = shlex.shlex(str(cmd), posix=True, punctuation_chars=True)
         lex.whitespace_split = True
-        return [w for w in lex]
+        return list(lex)
     except ValueError:
         return None
 

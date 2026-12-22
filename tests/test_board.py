@@ -1,6 +1,5 @@
 """The task board: posted work, leased to nodes of different owners, checked and landed by the hub."""
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -599,7 +598,7 @@ class Board(unittest.TestCase):
         a = t.post("round the result", check="tests")
         other = t.post("add mul", check="tests")
         t.hub.cycle(now=t.clock)
-        alice, bob = t.nodes["alice"], t.nodes["bob"]
+        alice = t.nodes["alice"]
         task = alice.next(1)["tasks"][0]
         self.assertEqual(task["id"], f"{a}.do")
         self.assertTrue(alice.question(task["id"], "Round half up or half to even?")["ok"])
@@ -643,7 +642,7 @@ class Board(unittest.TestCase):
     def test_steer_tasks_default_to_a_fast_model_at_low_effort_and_config_overrides_it(self):
         from hamstercule import drive
         t = self.team(board={"orchestrate": True})
-        a = t.post("round the result", check="tests")
+        t.post("round the result", check="tests")
         t.hub.cycle(now=t.clock)
         alice = t.nodes["alice"]
         worker = alice.next(1)["tasks"][0]
@@ -898,7 +897,7 @@ class Board(unittest.TestCase):
     def test_a_run_measures_itself(self):
         t = self.team()
         a = t.post("add mul", check="tests")
-        b = t.post("explain add", kind="research")
+        t.post("explain add", kind="research")
         t.go({"worker": {a: [{"write": {"BROKEN": "x"}}, {"append": {"calc.py": MUL}}]}})
         t.nodes["bob"].message("team", "done for today")
         m = metrics.compute(t.ws)

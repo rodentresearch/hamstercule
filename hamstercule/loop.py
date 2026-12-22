@@ -8,7 +8,6 @@ from pathlib import Path
 from . import board, library, messages
 
 ROLES = {"brainstorm": "brainstormer", "blueprint": "architect", "feedback": "analyst"}
-PHASES = ("intake", "brainstorm", "tracks", "feedback", "done")
 
 
 def limit(ws, st, name) -> int:

@@ -16,8 +16,8 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
 import fake_agent  # noqa: E402
-from hamstercule import board, engine, library, messages, render  # noqa: E402
-from hamstercule.ws import HamError, Workspace  # noqa: E402
+from hamstercule import engine, library, messages, render  # noqa: E402
+from hamstercule.ws import HamError  # noqa: E402
 from test_board import MUL, BoardTeam  # noqa: E402
 from test_rounds import make_repo, run  # noqa: E402
 from test_team import Team  # noqa: E402

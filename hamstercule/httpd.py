@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import board, compute, engine, library, mcp, render, selfupdate
 from . import peers
-from .hub import CODE, Turn, log_line
+from .hub import CODE, log_line
 from .ws import HamError
 
 

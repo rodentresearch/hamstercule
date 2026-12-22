@@ -18,7 +18,6 @@ import shutil
 import signal
 import stat
 import subprocess
-import sys
 import tarfile
 import threading
 import time
@@ -423,6 +422,19 @@ def retried(text, errors) -> str:
         text = text[:at]
     return (text + RETRY + "A previous attempt left output that could not be accepted:\n\n"
             + "\n".join(f"- {e}" for e in list(errors)[:12]) + "\n\nFix these; earlier files may still be there.\n")
+
+
+def left_out(*paths) -> list:
+    """Pathspecs that leave these paths, and all under them, out of a `git add`. Git makes it an error to name a path
+    that is ignored, even to leave it out (`:(exclude)node_modules`), but not to match one with a pattern: so each
+    is a pattern of itself, its first character escaped, which matches the same path and nothing else."""
+    out = []
+    for p in paths:
+        p = posixpath.normpath(str(p))
+        if p != ".":
+            pattern = "\\" + p[0] + re.sub(r"([*?\[\\])", r"\\\1", p[1:])
+            out += [f":(exclude,glob){pattern}", f":(exclude,glob){pattern}/**"]
+    return out
 
 
 def exclude_locally(root, entry):
@@ -866,8 +878,8 @@ class Node:
 
     def setup_here(self, ws=None, out=None) -> bool:
         """Run the run's setup command (team.setup_cmd: what installs the project's tools and libraries) in this
-        clone, when this node has not run that command yet: at join, when an agent starts, and when a new plan.md
-        changes it. A failure is said, not fatal: the tasks may still manage, and the next change runs it again."""
+        clone, when this node has not run that command yet: at join, when an agent starts, and when it
+        changes. A failure is said, not fatal: the tasks may still manage, and the next change runs it again."""
         out = out or (lambda line: print(line, flush=True))
         ws = ws or Workspace(self.dir / "state")
         cmd = ws.cfg["team"]["setup_cmd"]
@@ -1234,9 +1246,8 @@ class Node:
         idx.unlink(missing_ok=True)
         git(wt, "read-tree", lease["base"], env=env)
         if rec.get("code"):         # the change, without what running it left behind
-            git(wt, "add", "-A", "--", ".", f":(exclude){WS}", f":(exclude){OUT}",
-                *[f":(exclude,glob)**/{x}" for x in LITTER],
-                *[f":(exclude){x}" for x in ws.cfg["round"]["link"]], env=env)
+            git(wt, "add", "-A", "--", ".", *left_out(WS, OUT, *ws.cfg["round"]["link"]),
+                *[f":(exclude,glob)**/{x}" for x in LITTER], env=env)
         keep = [p for p in rec.get("files", []) if (wt / p).exists()] \
             + [p.rstrip("/") for p in rec.get("prefixes", []) if (wt / p).exists()]
         scratch, also = [], None                    # a prover's bulky scratch stays here, except the candidate itself

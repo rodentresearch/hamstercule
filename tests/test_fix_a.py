@@ -442,7 +442,7 @@ class Units(unittest.TestCase):
         for unit, var in (("ham-agent@.service", "HAM_AGENT_FLAGS"), ("ham-node@.service", "HAM_AGENT_FLAGS"),
                           ("ham-up@.service", "HAM_UP_FLAGS")):
             text = (HERE.parent / "deploy" / unit).read_text()
-            self.assertIn(f"ExecStart=/bin/sh -c 'set -f; exec ", text, unit)
+            self.assertIn("ExecStart=/bin/sh -c 'set -f; exec ", text, unit)
             self.assertIn(f" ${var}'", text, unit)
 
     def test_the_hub_unit_trusts_tailscale_only_on_loopback(self):

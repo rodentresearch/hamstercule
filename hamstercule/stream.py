@@ -209,7 +209,6 @@ _READERS = {"cat", "head", "tail", "nl", "less", "more", "wc", "stat", "file", "
             "paste", "rev", "comm", "expand"}
 _GREPS = {"grep", "egrep", "fgrep", "rg", "ag", "ack"}
 _AWKS = {"awk", "gawk", "mawk"}
-_FILTERS = _READERS | _GREPS | _AWKS | {"sed", "jq", "tr", "tee"}
 _SEARCHERS = {"ls", "tree", "find", "fd", "fdfind", "locate", "plocate", "exa", "eza", "du"}
 _EDITORS = {"tee", "patch", "apply_patch", "mv", "cp", "rm", "rmdir", "mkdir", "touch", "chmod", "chown", "ln",
             "truncate", "unlink", "install", "rsync"}

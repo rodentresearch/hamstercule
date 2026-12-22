@@ -77,7 +77,6 @@ PRIORITY = ("check", "eval", "verify", "train", "speculative")
 LIVE = ("queued", "placed", "running")
 LOG_MAX = 20 << 20              # bytes of one job's log kept; the rest is dropped, and said
 KEEP_JOBS = 500                 # finished jobs kept in compute.json
-JOB_ID = re.compile(r"J[0-9a-f]{12}")
 MIN_FREE_GB = 5                 # an executor whose work disk has less free (or is FULL_PCT full) gets no new job
 FULL_PCT = 95
 REQUEUE_MAX = 20                # times a job that found no disk space before it started goes back to the queue

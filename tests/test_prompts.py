@@ -74,17 +74,10 @@ class Openings(unittest.TestCase):
         self.assertEqual(drive.first_words(own, task), task["prompt"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class NoPersonInTheLoop(unittest.TestCase):
     def test_nothing_an_agent_reads_tells_it_to_ask_or_wait_for_a_person(self):
-        import io
         import re
-        from contextlib import redirect_stdout
         from hamstercule import mcp
-        from hamstercule.node import Node
         root = Path(__file__).resolve().parents[1]
         said = re.compile(r"\bwaits? for (a|the) (person|human)|only a person can (answer|decide)"
                           r"|\bask (a|the) person|waits for them|\bwait for (a|the) reply", re.I)
@@ -97,3 +90,7 @@ class NoPersonInTheLoop(unittest.TestCase):
         self.assertEqual({k: told(v) for k, v in texts.items() if told(v)}, {})
         for skill in ("work", "run"):           # the work goes to the runner first
             self.assertIn("Hand the work to the runner first", texts[f"skills/{skill}/SKILL.md"])
+
+
+if __name__ == "__main__":
+    unittest.main()

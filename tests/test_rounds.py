@@ -1,5 +1,4 @@
 """End-to-end tests of the harness state machine, with scripted agents in place of LLMs."""
-import io
 import json
 import os
 import subprocess

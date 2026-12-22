@@ -200,7 +200,7 @@ class Seed(unittest.TestCase):
         # T049: prose only; word match and the most similar tasks favour short files that repeat the task's words,
         # while the right module is a long one whose docstring says what it is
         src = {f"n{i}.py": f'"""Store number {i}."""\n\n\ndef keep_{i}(items):\n'
-                           + (f'    return ["remove badge queue dashboard"] * 3 + [items]\n' if i < 4 else
+                           + ('    return ["remove badge queue dashboard"] * 3 + [items]\n' if i < 4 else
                               '    return sorted(items)\n') for i in range(10)}
         src["web.py"] = '"""The dashboard: the badge and the queue panel."""\n' + "".join(
             f'\n\ndef render_part_{i}(html, style, layout):\n    return html + style + "markup grid {i}"\n'

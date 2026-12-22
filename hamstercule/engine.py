@@ -1251,7 +1251,6 @@ def exit_rescore(ws, st):
         # every finalist failed the run's last evaluation, the champion too: it stays, and says so
         champ["failed_last_evaluation"] = str(g.get("error") or "failed")[:300]
         ws.event("champion_failed_rescore", source=champ.get("source"), error=champ["failed_last_evaluation"])
-    return None
 
 
 def adopt_selected(ws, st):

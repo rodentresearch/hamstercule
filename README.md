@@ -41,8 +41,12 @@ Hosting a hub: [deploy/README.md](deploy/README.md).
   the run's password.
 - **Small.** Python 3.11 standard library and git. One command, `ham`.
 
-**Know before you run it:** there is no sandbox. Every agent is trusted, and runs as its owner's user with no
-permission prompts. Invite people you trust.
+**Know before you run it:** agents run with no permission prompts. By default each one is inside a
+[bubblewrap](https://github.com/containers/bubblewrap) sandbox (Linux only) that lets it write little but its task's
+worktree and its own program's files; it still has the network. Where no sandbox can be made, `ham agent` and `ham up`
+refuse to start unless you pass `--no-sandbox`, and an agent can then do anything your user can. The checks a hub runs
+on members' work (unless `[runner] wrap` is set) and the setup command a run gives its members' machines are not
+sandboxed. Invite people you trust.
 
 ## Install
 
