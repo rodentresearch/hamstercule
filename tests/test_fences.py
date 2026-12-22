@@ -74,6 +74,11 @@ LABELS = {
     "planner digest, with an attempt": {"oldtitle", "owner", "ledger", "dirtitle", "dirclaim", "dirsource", "approach",
                                         "summary", "objection"},
     "ham record": {"dirtitle", "dirclaim", "approach", "method", "summary", "objection"},
+    "ham task show": {"title", "oldtitle", "owner"},
+    "ham task list": {"title", "oldtitle", "owner"},
+    "ham library": {"libtitle", "owner"},
+    "ham watch": {"note", "teamnote", "libtitle", "libsummary"},
+    "ham msg": {"owner"},
 }
 
 # What other files still leave open: {output: ({faults}, why)}. An entry whose fault is gone fails too: take it out.
@@ -82,15 +87,7 @@ LABELS = {
 # Two things stay as they are on purpose, and are no gap to reopen. render.rules puts standing instructions and a slot's
 # note in a round's Must list: they are the plan's instructions, quoted with their source, and binding a prover is what
 # they are for. Titles, owners and file names stay labels: a fence round each would hide the table they stand in.
-OPEN = {
-    "ham notes": ({"fence", "tag", "line"}, "cli.py _print_messages"),
-    "ham inbox": ({"fence", "tag", "line"}, "cli.py _print_messages"),
-    "ham task show": ({"fence", "tag", "line"}, "cli.py cmd_task"),
-    "ham task list": ({"fence", "tag"}, "cli.py cmd_task"),
-    "ham library": ({"fence", "tag"}, "cli.py cmd_library"),
-    "ham watch": ({"fence", "tag"}, "node.py describe"),
-    "ham msg": ({"fence", "tag"}, "messages.py address: the refusal lists owners' names"),
-}
+OPEN = {}
 
 # What the story follows under another name than its own: {tool, command, envelope or placeholder: the output}. A tool
 # `x` with an output `mcp x`, and a `cmd_x` with an output `ham x`, are followed without being named here.
@@ -101,6 +98,11 @@ FOLLOWS = {
     "on_progress": "ask-peer, a progress note", "on_peer": "mcp ask_peer", "on_skill": "ham skills",
     "on_approach": "ham approach", "on_compute": "mcp compute_job",
     "on_register": "ledger.md: who made and checked an entry",                  # a node names its model family
+    "cmd_status": "ham task list",                      # both print board.text
+    "cmd_check": "ham notes",                           # the notes that came late, through _print_messages
+    "on_flag": "ham task list",                         # the reason is one of a row's flags, and a note
+    "on_release": "ham watch",                          # its `why` is in the event, and a note
+    "on_beat": "ham notes",                             # its note and files go into the hub's takeover and overlap notes
     "{{title}}": "worker prompt", "{{body}}": "worker prompt", "{{thread}}": "worker prompt",
     "{{closing}}": "worker prompt", "{{rework}}": "rework prompt",
     "{{target_title}}": "steer prompt", "{{target_body}}": "steer prompt", "{{target_thread}}": "steer prompt",
@@ -127,17 +129,12 @@ PLAIN = {
                      "cmd_baseline", "cmd_up", "cmd_direction", "cmd_extend", "cmd_stop", "cmd_resume", "cmd_hub",
                      "cmd_login", "cmd_join", "cmd_agent", "cmd_egress", "cmd_hooks"), PERSON),
     "cmd_metrics": PERSON + ": counts by owner and agent program",
-    "cmd_status": "in OPEN: ham task list",             # both print board.text
-    "cmd_check": "in OPEN: ham notes",                  # the notes that came late, through _print_messages
     "cmd_work": OWN + ": ids, paths, the problems of its hand-in",
     "cmd_share": OWN + ": ids",
     "cmd_progress": OWN,
     "cmd_copy": "the answer of the caller's own copy to the caller's prompt",
     "cmd_guide": "prints only the harness's words",
     # envelopes
-    "on_flag": "in OPEN: ham task list",                # the reason is one of a row's flags, and a note
-    "on_release": "in OPEN: ham watch",                 # its `why` is in the event, and a note
-    "on_beat": "in OPEN: ham notes",                    # its note and files go into the hub's takeover and overlap notes
     "on_want": "ids, roles and times; a prompt is written from the board, not from the reply",
     "on_submit": OWN + "; the report it brings is followed from its file",
     "on_feed": "the numbers of the posts read",

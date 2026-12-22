@@ -3317,12 +3317,12 @@ def text(ws, st) -> str:
         state = {"open": "working", "rework": "working again"}.get(r["state"], r["state"]) \
             if r["holder"] else r["state"]
         state += f": {r['outcome']}" if r.get("outcome") else ""        # completed: no change
-        lines.append(f"  {r['id']} [{state}] {r['title']}"
+        lines.append(f"  {r['id']} [{state}] {messages.label(r['title'])}"
                      + (f" (held by {r['holder']})" if r["holder"] else "")
                      + (f" (done by {r['by']})" if r["state"] == "completed" and r["by"] else "")
-                     + (f" ({r['flags']})" if r["flags"] else "")
+                     + (f" ({messages.label(r['flags'])})" if r["flags"] else "")
                      # whose task it is, which need not be whose agent is at work on it
-                     + (f" (for {r['owner']})" if r["owner"] and r["state"] not in SETTLED else ""))
+                     + (f" (for {messages.label(r['owner'])})" if r["owner"] and r["state"] not in SETTLED else ""))
     phase = (ws.read_json(ws.p("state.json")) or {}).get("phase", "")
     for name in sorted({r["round"] for r in research}):
         mine = [r for r in research if r["round"] == name]

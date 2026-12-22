@@ -102,7 +102,7 @@ def address(to, items, team) -> tuple:
     if to in owners:
         return to_owner(to), None
     return None, (f"no such recipient {to!r}: a message goes to a board task (T007), an owner "
-                  f"({', '.join(sorted(owners)) or 'none yet'}), `maintainers` or `team`")
+                  f"({', '.join(map(label, sorted(owners))) or 'none yet'}), `maintainers` or `team`")
 
 
 def mine(ws, st, team, node) -> list:
@@ -172,6 +172,44 @@ def label(text, n=None, code=False) -> str:
 def said(text) -> str:
     """A note's words, made unable to close the fence they are shown in, or open another, and speak as the hub."""
     return defuse(text)
+
+
+def lines(m, when="") -> str:
+    """One note for `ham notes` and the like: a header line of ours that says whose it is, then every line of its
+    words behind `  | `. `splitlines` also breaks at `\\r`, `\\v` and U+2028, which a reader could take for a new line."""
+    head = f"[{label(m['thread'])}]{f' {when}' if when else ''} {label(m['from'])} ({label(m['kind'])}):"
+    return "\n".join([head] + [f"  | {said(ln)}" for ln in str(m["text"]).splitlines() or [""]])
+
+
+# What could redraw a terminal, reorder a line or hide in it. Not in it: tab, newline, the joiners U+200C and U+200D,
+# variation selectors and every kind of space, with which Persian, Hindi, emoji, French and Japanese are written.
+_RAW = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ud800-\udfff\ufeff"
+                  "\U000e0000-\U000e007f]")
+
+
+def _escaped(m) -> str:
+    n = ord(m[0])
+    return f"\\x{n:02x}" if n < 0x100 else f"\\u{n:04x}" if n < 0x10000 else f"\\U{n:08x}"
+
+
+def terminal(text) -> str:
+    """Text for a terminal, with every character of `_RAW` written out (`\\x1b`, `\\u202e`). `standing.visible` is
+    stricter, for a held change: it writes out joiners and wide spaces too."""
+    return _RAW.sub(_escaped, str(text).replace("\r\n", "\n"))
+
+
+class Terminal:
+    """A stream whose `write` goes through `terminal`: what `cli.main` prints on."""
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def write(self, text):
+        self.stream.write(terminal(text))
+        return len(text)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
 
 
 AUTO = object()

@@ -2865,7 +2865,11 @@ def gone(pid, start) -> bool:
 
 def describe(e) -> str:
     """One event as one line for a person or a dispatching session. Words that came from another member are
-    marked as theirs."""
+    marked as theirs, and can neither start a line nor carry a live fence tag."""
+    return messages.label(_described(e))
+
+
+def _described(e) -> str:
     k, task, who = e.get("event"), e.get("task", ""), e.get("node") or e.get("by") or "the hub"
     if k == "message":
         text = " ".join(str(e.get("text", "")).split())
