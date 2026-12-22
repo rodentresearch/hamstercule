@@ -218,9 +218,9 @@ def section(picked) -> str:
 
 
 def _note_line(m, where):
-    from .messages import FENCE, said
+    from .messages import FENCE, label, said
     who = {"human": "a person", "hub": "the hub"}.get(m.get("from"), f"{m.get('from')}")
-    return (f"- {said(m.get('id'))} ({said(m.get('kind'))} on {where} from {said(who)}): "
+    return (f"- {label(m.get('id'))} ({label(m.get('kind'))} on {where} from {label(who)}): "
             f"<{FENCE}>{said(clip(m.get('text')))}</{FENCE}>")
 
 
@@ -343,18 +343,17 @@ def weights_at(ws, every, at) -> dict:
 
 def from_seed(seed, st) -> list:
     """Earlier tasks' anchors (DID / WHERE / VERIFY), else their Worth knowing note, as the seed found them."""
-    from .messages import FENCE, said
+    from .messages import FENCE, label, said
     out = []
     for n in (seed or {}).get("notes") or []:
         words = " | ".join(n.get("anchors") or []) or (f"Worth knowing: {n['note']}" if n.get("note") else "")
         if not words:
             continue
-        files = ", ".join(f"`{p}`" for p in n.get("files") or [])
-        title = clip(n.get("title") or "", 60)
+        files = ", ".join(f"`{label(p, code=True)}`" for p in n.get("files") or [])
         done = ((st or {}).get("items") or {}).get(n["task"], {}).get("done")
         out.append(candidate("anchor", n["task"], f"{n.get('title', '')} {' '.join(n.get('files') or [])} {words}",
                              done, "agent", names=list(n.get("files") or []) + names_in(words),
-                             line=f"- {n['task']} (earlier task: {said(title)}; changed {files}): "
+                             line=f"- {n['task']} (earlier task: {label(n.get('title'), 60)}; changed {files}): "
                                   f"<{FENCE}>{said(clip(words))}</{FENCE}>"))
     return out
 

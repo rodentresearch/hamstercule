@@ -129,9 +129,36 @@ def mine(ws, st, team, node) -> list:
 FENCE = "member-notes"
 
 
+# One rule for every text the hub did not write (a member's, an agent's, a web page's). It reaches an agent inside a
+# fence, as a one-line label on a line that says whose it is, or as a JSON string in a reply that says whose words
+# they are; and in all three it has been through `defuse`. tests/test_fences.py follows a hostile text to every output.
+TAGS = ("task-text", "member-notes", "shared-entry", "shared-entries", "sent-back", "web-page", "file")
+_HID = "\u00ad\u200b-\u200f\u2060\ufeff"          # characters that show nothing
+_GAP = rf"[\s{_HID}]*"
+_LONG = "|".join(t.replace("-", "[-_ ]?") for t in TAGS if t != "file")
+# `file` is a common word: an opening one must follow its `<` directly (`if a < file.size` is code, not a fence).
+_OPEN = re.compile(rf"[<\uff1c](?=(?:{_GAP}/?{_GAP}(?:{_LONG})|{_GAP}/{_GAP}file|[{_HID}]*file)(?![\w-]))", re.I)
+
+
+def defuse(text) -> str:
+    """Text the hub did not write, with the `<` of every fence tag in it (TAGS), opening or closing, and of what a
+    reader could take for one, made `&lt;`: it can neither close the fence it is shown in nor open one that claims
+    another source or more trust. Nothing else changes."""
+    return _OPEN.sub("&lt;", str(text))
+
+
+def label(text, n=None, code=False) -> str:
+    """Such text as a label on one of the hub's own lines (a title, a name, a file): on one line, cut to `n`
+    characters, defused. `code`: it is printed between backticks, so those in it become `'`."""
+    text = " ".join(str("" if text is None else text).split())
+    if n is not None and len(text) > n:
+        text = text[:max(0, n - 1)].rstrip() + "…"
+    return defuse(text.replace("`", "'") if code else text)
+
+
 def said(text) -> str:
-    """A note's words, made unable to close the fence they are shown in (or the task's own) and speak as the hub."""
-    return re.sub(r"<(/?)(member-notes|task-text)", r"&lt;\1\2", str(text), flags=re.I)
+    """A note's words, made unable to close the fence they are shown in, or open another, and speak as the hub."""
+    return defuse(text)
 
 
 AUTO = object()

@@ -202,7 +202,7 @@ def show(ws, tid, rec) -> dict:
 def line(ws, p, q) -> str:
     said, clip = messages.said, context.clip
     who = {"human": "a person", "hub": "the hub"}.get(p["by"], str(p["by"]))
-    why = f"; names {', '.join(f'`{said(x)}`' for x in q['files'])}" if q.get("files") else ""
+    why = f"; names {', '.join(f'`{messages.label(x, code=True)}`' for x in q['files'])}" if q.get("files") else ""
     if p["source"] == "library":
         x = library.get(ws, p["id"]) or {"id": p["id"], "title": p["text"], "summary": ""}
         now = f" REPLACES {q['instead']}, which you read: check what you built on it." if q.get("instead") else ""

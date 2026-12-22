@@ -31,6 +31,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from . import gitio
+from .messages import FENCE, label, said
 
 MAIN = "refs/heads/ham/main"        # board.MAIN; board imports this module, so it is not imported here
 TEXT_EXT = {".py", ".md", ".toml", ".sh", ".service", ".yml", ".json", ".html", ".js", ".css", ".txt"}
@@ -498,6 +499,11 @@ def _missing_tests(files, chosen, repo=None, head=None, files_text=None) -> list
     return out
 
 
+def _code(name) -> str:
+    """A file's or a symbol's name between backticks: it came with somebody's change, so it is one line and no more."""
+    return f"`{label(name, code=True)}`"
+
+
 def _fenced(title, lang, body):
     """A code block whose fence is longer than any run of backticks in it."""
     run = max((len(m) for m in re.findall(r"`{3,}", body)), default=2)
@@ -520,7 +526,7 @@ def pack(order, files_text, budget=DEFAULT_PACK_BUDGET, *, files=None, tests=Non
         return []
     room, reserve, links = min(budget // 5, budget - used), 0, []
     for mod, tp in tests or []:
-        line = f"- Tests for `{mod}`: `{tp}`"
+        line = f"- Tests for {_code(mod)}: {_code(tp)}"
         cost = _nb(line) + (1 if links else 2)      # "\n" between test lines, "\n\n" before the first
         if reserve + cost <= room:
             links.append((tp, line))
@@ -543,7 +549,7 @@ def pack(order, files_text, budget=DEFAULT_PACK_BUDGET, *, files=None, tests=Non
         py = path.endswith(".py") or _python_script(t)
         lang = "python" if py else ""
         if hi - lo + 1 <= PACK_CAP_LINES:
-            entry = _fenced(f"`{path}` `{q}` :{lo}-{hi}", lang, "\n".join(L[lo - 1:hi]))
+            entry = _fenced(f"{_code(path)} {_code(q)} :{lo}-{hi}", lang, "\n".join(L[lo - 1:hi]))
             cost = 2 + _nb(entry)
             if used + cost + reserve <= budget:
                 out.append({"path": path, "q": q, "line": lo, "end": hi, "shown_end": hi, "mode": "body",
@@ -570,7 +576,7 @@ def pack(order, files_text, budget=DEFAULT_PACK_BUDGET, *, files=None, tests=Non
                   and lo <= s["line"] <= hi and _is_func(L, s["line"])][:12]
             if ms:
                 sig.append("# methods: " + ", ".join(f"{s['q'][len(pre):]} :{s['line']}" for s in ms))
-        entry = _fenced(f"`{path}` `{q}` :{lo}-{hi} (signature)", lang, "\n".join(sig))
+        entry = _fenced(f"{_code(path)} {_code(q)} :{lo}-{hi} (signature)", lang, "\n".join(sig))
         cost = 2 + _nb(entry)
         if used + cost + reserve <= budget:
             out.append({"path": path, "q": q, "line": lo, "end": hi, "shown_end": span_end, "mode": "signature",
@@ -799,7 +805,8 @@ def choose(ws, st, title, body, n_files=5, n_syms=3) -> dict:
 
 def text(seed, cap=1500) -> str:
     """The prompt section for a seed, at most `cap` bytes: notes' anchor lines go first, then notes, then files, each
-    from the end. An earlier task's anchors are shown under it, else its Worth knowing note. A seed with a
+    from the end. An earlier task's anchors are shown under it, else its Worth knowing note; they are its agent's words, so
+    that block is fenced (the opening tag before its header, which census.py and context.seed_of read). A seed with a
     pack has its `## Code to start from` section after it, bounded by the pack's own budget, not by `cap`."""
     if not seed or not seed.get("files"):
         return ""
@@ -808,20 +815,20 @@ def text(seed, cap=1500) -> str:
             "not checked: open them before relying on them."]
     files = []
     for f in seed["files"]:
-        syms = ", ".join(f"`{q}` :{line}" for q, line in f.get("syms") or [])
-        files.append(f"- `{f['path']}` ({f['why']})" + (f": {syms}" if syms else ""))
+        syms = ", ".join(f"{_code(q)} :{line}" for q, line in f.get("syms") or [])
+        files.append(f"- {_code(f['path'])} ({f['why']})" + (f": {syms}" if syms else ""))
     notes = []
     for n in seed.get("notes") or []:
-        title = " ".join(str(n.get("title") or "").split())[:60]
+        title = label(n.get("title"), 60)
         line = f"- {n['task']}" + (f" ({title})" if title else "") + " changed " + \
-            ", ".join(f"`{p}`" for p in n.get("files") or [])
+            ", ".join(_code(p) for p in n.get("files") or [])
         if n.get("anchors"):
-            notes.append([line + ":"] + [f"  - {a}" for a in n["anchors"]])
+            notes.append([line + ":"] + [f"  - {said(a)}" for a in n["anchors"]])
         else:
-            notes.append([line + (f". Worth knowing: {n['note']}" if n.get("note") else ".")])
+            notes.append([line + (f". Worth knowing: {said(n['note'])}" if n.get("note") else ".")])
     while files:
-        out = "\n".join(head + files + (["", "Earlier tasks on these files:"] + [x for n in notes for x in n]
-                                         if notes else []))
+        out = "\n".join(head + files + (["", f"<{FENCE}>", "Earlier tasks on these files:"]
+                                         + [x for n in notes for x in n] + [f"</{FENCE}>"] if notes else []))
         if len(out.encode()) <= cap:
             return _and_pack(out, seed)
         if notes and len(notes[-1]) > 2:
