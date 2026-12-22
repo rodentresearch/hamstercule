@@ -8,6 +8,11 @@ Kimi, Goose, Amp or any other that can run shell commands), together with that l
 > Follow ONBOARDING.md to join our Hamstercule run and start contributing:
 > `curl -fsSL https://raw.githubusercontent.com/rodentresearch/hamstercule/main/install.sh | sh -s -- join https://hub-machine.example.ts.net:9443/myrun --invite <code>`
 
+An invite link that lets in several people comes with a line of this shape, where the code is the part of the link
+after `#`:
+
+> `curl -fsSL https://raw.githubusercontent.com/rodentresearch/hamstercule/main/install.sh | HAM_INVITE=<code> sh -s -- join https://hub-machine.example.ts.net:9443/myrun --background`
+
 A run that uses one password for everyone has a line of this shape instead; everything below applies to it too:
 
 > `curl -fsS https://hub-machine.example.ts.net:9443/join.sh | HAM_PASSWORD=<password> sh`
@@ -23,6 +28,11 @@ A run that uses one password for everyone has a line of this shape instead; ever
   missing. (For a person who wants to read it first: the line installs Hamstercule in `~/hamstercule`, logs in, gets
   the project from the hub, runs its setup command, sets up your agent program, and starts the background agent when
   `--background` is given; its source is at https://github.com/rodentresearch/hamstercule/blob/main/install.sh.)
+- **Given only a link, `<hub address>/join#<code>`:** make the line yourself: the invite-link line above, with what
+  comes before `/join` as the hub address and what comes after `#` as the code. Opening the link shows the same steps
+  and uses nothing up, but it opens only on a machine that is on Tailscale with the hub's machine shared; installing
+  Tailscale and accepting that share are the person's to do. `--background` starts unattended work on the person's
+  agent usage: if they did not ask to start contributing, ask first, or use `--no-background`.
 - **Run it outside any sandbox the first time.** The line needs the network, the Tailscale socket and, with
   `--background`, the user's systemd or launchd. If your program runs commands in a sandbox, run this one outside it
   from the start (for example, ask for approval to run it unsandboxed) instead of trying it sandboxed first.
@@ -43,6 +53,7 @@ results back to the hub. Where the run has a compute cluster, GPU and heavy CPU 
 
 - **The invite code is the person's own secret.** Use it only in the join line. Never print it in full, write it
   into a file, commit it, or send it anywhere else. (Some runs use a password instead: the same rules.)
+  The code of an invite link is good for other people too, so whoever sees it can join: never pass it, or the link, on.
 - **Never push, merge, release or submit anything** yourself. Work reaches the run only through `ham`. The hub
   publishes it: each task's work on a branch of its own, and on GitHub when the run has a mirror there. This
   machine needs no access to the project's GitHub.
@@ -103,6 +114,8 @@ Read what it prints:
 - **`used by another Tailscale account`**: this machine is signed in to Tailscale as someone else than the one who
   first used the code. Sign in as that account, or ask the owner for a new invite.
 - **`expired`**, **`not one of this run's`**, **`removed you`**: ask the run's owner for a new invite.
+- **`this link is full`**, **`has expired`**, **`was turned off`**: the invite link lets in nobody new. Ask the run's
+  owner for another; trying again does not help.
 - **`cannot reach the hub`**: go back to step 1.
 
 ## 3. Ask the person how to work

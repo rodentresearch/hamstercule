@@ -208,6 +208,9 @@ class Links(unittest.TestCase):
         self.assertIn("Reusable link", said)
         self.assertIn("only this once", said)
         token = re.search(rf"install\.sh \| HAM_INVITE=(\w+) sh -s -- join {re.escape(url)} --background\n", said)[1]
+        self.assertIn(f"{url}/join#{token}\n", said)
+        self.assertIn("opens only once Tailscale is set up", said)
+        self.assertEqual(invites.parse(f"{url}/join#{token}"), (url, token))
         self.assertIn("machine: https://login.tailscale.com/i/1\n",
                       self.ham("link", "--people", "1", "--share-url", "https://login.tailscale.com/i/1"))
         self.assertNotIn("ailscale", self.ham("link", "--people", "2", "--url", "http://10.0.0.5:8790"))

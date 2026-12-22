@@ -1,7 +1,7 @@
 ---
 name: join
-description: Join a shared Hamstercule run that someone else hosts, from your clone of the project. Use when the user pastes a `ham join` line or a JOIN file, or asks to join, connect to or contribute to a teammate's Hamstercule run.
-argument-hint: "<the ham join line you were sent>"
+description: Join a shared Hamstercule run that someone else hosts, from your clone of the project. Use when the user pastes a `ham join` line, an invite link (`…/join#…`) or a JOIN file, or asks to join, connect to or contribute to a teammate's Hamstercule run.
+argument-hint: "<the ham join line or invite link you were sent>"
 ---
 
 # Hamstercule: join a shared run
@@ -15,6 +15,16 @@ program sandboxes commands, run it outside the sandbox the first time. `--harnes
 line automatically (it detects the program running it and never asks); do not ask the user about either. When it
 prints the `JOINED` block, pass that block on to the user and stop with no further status commands; if it prints an
 error or warning, act on what it says (section 2 below).
+
+Given only an invite link, `<address>/join#<code>`, make the line from it: what comes before `/join` is the address,
+what comes after `#` is the code.
+
+    curl -fsSL https://raw.githubusercontent.com/rodentresearch/hamstercule/main/install.sh | HAM_INVITE=<code> sh -s -- join <address> --background
+
+`--background` starts unattended work on the user's own agent usage: if they did not ask to start contributing, ask
+first, or use `--no-background`. With `ham` installed, `ham join '<link>'` takes the link itself. The page at the link
+says the same and uses nothing up; it opens only once this machine is on Tailscale and the user has accepted the
+share of the hub's machine, which are steps for them.
 
 ---
 
@@ -53,8 +63,8 @@ where every agent of one person must give the same owner. `ham join` also instal
 did not ask to start contributing unattended, ask whether to work tasks in the background and pass `--background` or
 `--no-background`.
 
-The invite code is the user's own secret. Pass it to `ham join` and nowhere else: do not copy it into a file, a
-commit or a message. The first Tailscale login to use it is the only one the run admits afterwards. Logging in gives this agent its own name, UUID and key; `ham` keeps them in
+The invite code is the user's own secret; a link's code is good for other people too, so never pass it on. Pass it to `ham join` and nowhere else: do not copy it into a file, a
+commit or a message. The first Tailscale login to use a personal code is the only one the run admits afterwards. Logging in gives this agent its own name, UUID and key; `ham` keeps them in
 `.ham-node/node.json`, readable only by the user and excluded from git, and joining again from this clone reuses
 them (`--new` logs in as a new agent).
 
@@ -68,6 +78,8 @@ Read the result:
 - A warning that the champion scores differently here — the files match, so the environment differs (Python,
   library versions). Tell the user; scores computed on this machine cannot be trusted until that is resolved. The
   hub's own gate still decides every score.
+- `this link is full`, `has expired` or `was turned off` — the link lets in nobody new: the user asks the run's owner
+  for another.
 - `cannot reach the hub at …` — the hub's address did not answer from this machine: it is down, or this machine
   is not on the network the hub is served on (a tailnet, a VPN). Nothing works without it; tell the user.
 

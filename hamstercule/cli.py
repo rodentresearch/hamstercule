@@ -1149,9 +1149,10 @@ LINK_MD = """You're invited to {run}, a Hamstercule run. This lets in {many} unt
 
 {first} this to your coding agent:
 
-  Join the Hamstercule run {run} for me and start contributing. Run this one line as it is, outside any sandbox, and pass on the JOINED block it prints. It installs Hamstercule in ~/hamstercule, gets the project, and starts a background agent that works tasks unattended, on my agent program's usage. If it says a step is missing, tell me.
-    {line}
-"""
+{paste}
+
+The same steps are on a page, and an agent can read it: {link}
+{opens}"""
 LINK_TAILSCALE = """First, once, by you: the hub is reached only over Tailscale.
   1. Install Tailscale (https://tailscale.com/download) and sign in.
   2. Accept the share of the hub's machine: {share}
@@ -1164,7 +1165,7 @@ def _day(t) -> str:
 
 def _link(h, args):
     from urllib.parse import urlparse
-    from . import httpd, invites, tailscale
+    from . import invites, tailscale
     if args.name == "off":
         if not args.ref:
             raise HamError("usage: ham hub link off L1   (`ham hub links` lists them)")
@@ -1184,12 +1185,12 @@ def _link(h, args):
     run, until = h.ws.cfg["problem"]["name"] or h.root.name, _day(invites.links(h)[lid]["expires"])
     many = "one person" if args.people == 1 else f"up to {args.people} people"
     tailnet = (urlparse(url).hostname or "").endswith(".ts.net")
-    # In the environment, not an argument: arguments are on show to every user of the machine (`ps`).
-    line = (f"curl -fsSL {shlex.quote(httpd.INSTALL_SH)} | HAM_INVITE={token} sh -s -- join {shlex.quote(url)} "
-            "--background")
     print(f"link {lid} lets in {many} until {until}. Its token is in the message below and is shown only this once: the hub "
           "keeps no copy.\nSend this, privately:\n")
-    print(LINK_MD.format(run=run, many=many, until=until, line=line, first="Paste" if not tailnet else
+    print(LINK_MD.format(run=run, many=many, until=until, paste=invites.paste(url, token, run),
+                         link=invites.address(url, token),
+                         opens="It opens only once Tailscale is set up as above.\n" if tailnet else "",
+                         first="Paste" if not tailnet else
                          LINK_TAILSCALE.format(share=args.share_url or "the owner sends it")))
     if tailnet and not args.share_url:
         print("They also need this machine shared with them on Tailscale. One reusable share serves everybody; make it by "
@@ -1381,15 +1382,15 @@ def _join_dir(base: Path, project: str | None, harness: str, install: Path) -> P
 def cmd_join(args):
     """Everything a new agent needs, in one command: log in with the run's password, get the project from the hub
     (when this is not already a copy of it), join, and give this machine's agent program the Hamstercule skills."""
-    from . import drive, integrations, node as nodemod, selfupdate
-    hub_url = (args.hub or args.url or "").rstrip("/")
+    from . import drive, integrations, invites, node as nodemod, selfupdate
+    hub_url, code_in_link = invites.parse(args.hub or args.url)     # first: a link's code is no part of the address
     if not hub_url:
         raise HamError("usage: HAM_PASSWORD=PASSWORD ham join <hub address> (the run's creator has both)")
     headless = bool(args.background or getattr(args, "non_interactive", False) or os.environ.get("HAM_NO_ASK"))
     if headless:                    # nothing below stops for an answer, here or in what it starts
         os.environ["HAM_NO_ASK"] = "1"
     password = _secret(args.password, "HAM_PASSWORD", "the run's password")
-    invite = _secret(args.invite, "HAM_INVITE", "your invite code")
+    invite = _secret(args.invite, "HAM_INVITE", "your invite code") or code_in_link
     key = _secret(args.key, "HAM_KEY", "the key `ham hub key` printed")
     chosen = _choose_harness(args.harness, args.agent_cmd or "")
     install = selfupdate.HERE.resolve()
@@ -3106,7 +3107,7 @@ def main(argv=None) -> int:
     p.add_argument("--quiet", action="store_true", help="discord: post only the agents' own progress, not the run's events")
     p.add_argument("--test", action="store_true", help="discord: post one test message now")
     p = add("join", cmd_join, "log in to a shared run with its password, get the project from the hub, and join")
-    p.add_argument("url", nargs="?", help="the hub's address")
+    p.add_argument("url", nargs="?", help="the hub's address, or the invite link you were sent")
     p.add_argument("--hub", help="the hub's address (or give it first)")
     p.add_argument("--dir", help="where to put the project (default: a new folder here, unless this is a copy of it)")
     p.add_argument("--no-setup", action="store_true", help="do not install skills or hooks for the agent program")
