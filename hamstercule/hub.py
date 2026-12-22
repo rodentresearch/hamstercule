@@ -36,7 +36,7 @@ import types
 import traceback
 import uuid
 
-from . import board, engine, feed, gate, githubapp, library, messages, render, selfupdate
+from . import board, engine, feed, gate, githubapp, library, messages, render, selfupdate, standing
 from .gitio import (CHAMPION, IDENT, NET, STATE, blob_sizes, git, git_rc, read_blobs, rev,  # noqa: F401
                     scrub_url, strip_workspace)  # (re-exported)
 from .ws import WS, HamError, Workspace, fingerprint
@@ -311,6 +311,12 @@ def log_line(e) -> str | None:
         "joined": f"{who} joined, for {e.get('owner')}",
         "invited": f"invited {e.get('who')}",
         "removed": f"removed {e.get('who')} from the run" + (f", and shut out {', '.join(e['agents'])}" if e.get("agents") else ""),
+        "vouched": f"vouched for {e.get('who')}: their changes are no longer held",
+        "unvouched": f"{e.get('who')} is a newcomer again: their changes wait for you",
+        "change_held": f"{task} waits for you: {e.get('poster') or who} is a newcomer (ham task show {task})",
+        "change_released": f"{task} was released: {str(e.get('sub'))[:12]} goes to its check",
+        "change_unheld": f"{task} no longer waits for you, after {e.get('seconds', 0)}s",
+        "change_dropped": f"{task} is open again: the change by {who}, who was removed from the run, is dropped",
         "intaken": f"{task}: {who} read the project and put {len(e.get('made', []))} task(s) on the board",
         "upstream_landed": f"{e.get('branch')} brought onto the integration branch ({str(e.get('commit'))[:8]})",
         "checkout_dirty": f"uncommitted changes in the hub's checkout ({', '.join(e.get('files', []))}) reach no agent: "
@@ -540,13 +546,21 @@ class Hub:
             people = self.people()
             pid, entry = self.person(who, people)
             pid = pid or self._person_id(people, who)
+            # Naming a newcomer by the very login or email on their entry vouches for them. An id or a name does not:
+            # ids are made from what stands before the `@`, so `bob` may find a stranger's bob@elsewhere.
+            vouched = bool(entry and entry.get("hold") and not entry.get("vouched") and who.lower() in
+                           {str(entry.get(k) or "").lower() for k in ("login", "email")})
             entry = {**(entry or {"name": who, "login": None}),
                      "email": who if EMAIL.fullmatch(who) else (entry or {}).get("email"),
                      "invited": now, "expires": now + days * 86400 if days else None, "removed": None,
                      "code_sha256": hashlib.sha256(code.encode()).hexdigest()}
+            if vouched:
+                entry["vouched"] = now
             people[pid] = entry
             self.save_people(people)
         self.ws.event("invited", who=pid)
+        if vouched:
+            self.ws.event("vouched", who=pid)
         return pid, code, entry
 
     def remove_person(self, ref, freed=None) -> tuple:
@@ -559,6 +573,7 @@ class Hub:
             if pid is None:
                 raise HamError(f"nobody called {ref!r} in this run: `ham hub people` lists them")
             p.update(removed=self.clock(), code_sha256=None)
+            p.pop("vouched", None)
             people[pid] = p
             self.save_people(people)
             team, login = self.team(), (p.get("login") or "").lower()
@@ -726,7 +741,7 @@ class Hub:
             freed.extend(got)
         return len(tokens) - len(keep)
 
-    def free(self, name, now=None) -> list:
+    def free(self, name, now=None, why="its agent's key was revoked", revoked=True) -> list:
         """Reopen every task `name` holds, as a give-back that counts against nobody. Returns the tasks."""
         now = self.clock() if now is None else now
         with self.ws.lock():
@@ -737,7 +752,8 @@ class Hub:
                 lease = rec["lease"]
                 rec.update(state="open", last_node=name, node=None, opened=now, lease=None)
                 self.unbeat(tid, lease)
-                self.ws.event("lease_released", task=tid, node=name, why="its agent's key was revoked", revoked=True)
+                self.ws.event("lease_released", task=tid, node=name, why=why,
+                              **({"revoked": True} if revoked else {}))
             if held:
                 turn.save()
         if held:
@@ -859,6 +875,13 @@ class Hub:
         return not rec.get("code") and "item" in rec and rec.get("role") not in (
             "steward", "scout", "intake", "orchestrator", "brainstormer", "architect", "analyst")
 
+    def barred(self, team, node, rec, people=None) -> bool:
+        """Is this task not for this node because its person is a newcomer (standing.py)? They are given changes and
+        questions only: the answers to the rest (triage, blueprint, steer, scout, intake, a round's drafts) are
+        obeyed, scored or run as commands on the hub."""
+        return not (rec.get("role") == "worker" and rec.get("item")) \
+            and standing.stage(self, node, team, people) != "trusted"
+
     def eligible(self, st, team, node, tid, rec, now, inline=False) -> bool:
         """May this node be given this task now? A member without a clone has no evaluator to qualify with: it
         asks `inline`, and is offered only text-only tasks."""
@@ -871,6 +894,8 @@ class Hub:
         if (rec.get("node_not_before") or {}).get(node, 0) > now:
             return False                        # keeps giving it back (see `on_release`)
         if cap not in m.get("roles", []) or inline and not self.text_only(rec) or not (m.get("qualified") or inline):
+            return False
+        if self.barred(team, node, rec):
             return False
         authors = self.judged(st, team, rec)
         if self.owner(team, node) not in authors:
@@ -893,8 +918,9 @@ class Hub:
         if online and self.ws.autonomous():
             seen, window = self.seen(), self.ws.cfg["autonomy"]["review_online_window_seconds"]
             live = {n for n in live if now - (seen.get(n) or 0) <= window}
+        people = self.people()
         return [n for n, x in team["members"].items() if self.owner(team, n) not in authors and n in live
-                and rec.get("cap") in x.get("roles", [])]
+                and rec.get("cap") in x.get("roles", []) and not self.barred(team, n, rec, people)]
 
     def clashes(self, turn, rec) -> bool:
         """Would this change touch what another change still in flight touches? Then it waits for that one to land,
@@ -1213,6 +1239,7 @@ class Hub:
                     if any(any(ok(n) for ok in wait) and rec.get("cap") in x.get("roles", [])
                            and x.get("qualified") and now - (around.get(n) or 0) <= 120
                            and self.owner(turn.team, n) not in self.judged(st, turn.team, rec)
+                           and not self.barred(turn.team, n, rec)
                            for n, x in members.items()):
                         continue
                 if group:

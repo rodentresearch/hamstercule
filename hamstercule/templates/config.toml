@@ -145,6 +145,10 @@ verifier_minutes = 20
 # approval = false             # true: agents' proposals past the quota below wait for `ham task approve` by a
 #                              # person, and a task edited on the hub waits to be approved again. false: every
 #                              # proposal goes straight onto the board, with no quota (the settings below do nothing)
+# hold_newcomers = true        # a change made by someone who came by a link (`ham hub link`), or made for a task they
+#                              # posted, waits, unmerged and unchecked, until you let it through on the hub machine:
+#                              # `ham task release` for that one change, `ham hub vouch` for the person from then on.
+#                              # false: anyone with a link can land code, and run it on the hub through the checks
 # proposals_per_day = 6        # tasks one owner's agents may put on the board a day without a person approving
 #                              # each; beyond that, and at 0, a proposal waits for `ham task approve`
 # max_open = 8                 # ... and never more than this many of that owner's proposals unfinished at once

@@ -32,8 +32,9 @@ import time
 from pathlib import Path
 
 from . import context, feed, gate, library, messages, render, seed
+from . import standing as newcomers      # `standing` is a function here
 from .engine import HEADING, Task, next_id, sections
-from .gitio import IDENT, git, git_rc, rev, strip_workspace
+from .gitio import IDENT, blob_sizes, git, git_rc, rev, strip_workspace
 from .ws import WS, HamError, globbed, norm_pattern
 
 MAIN = "refs/heads/ham/main"
@@ -200,11 +201,18 @@ def covered_by(old, new) -> list:
     return bad
 
 
+def is_held(item) -> bool:
+    """Does the change handed in for this item wait for the run's owner (standing.py), as `work` last found?"""
+    return item.get("state") in newcomers.WAITING and bool(item.get("held")) and item["held"].get("sub") == item.get("sub")
+
+
 def busy_scopes(ws, st, but=None) -> list:
     """The scopes of the changes still in flight: taken, being checked, waiting for review or to land. Each one is
-    what it blocks now (`blocking`): a folder or glob it named narrows to the files it has changed under it."""
+    what it blocks now (`blocking`): a folder or glob it named narrows to the files it has changed under it. A change
+    that waits for the owner blocks nothing: a newcomer would keep everyone off a file until the owner looks."""
     live = {r.get("item") for r in st["tasks"].values() if r.get("state") == "leased" and r.get("item")}
-    live |= {i for i, x in st["items"].items() if x["state"] in ("checking", "review", "integrating")}
+    live |= {i for i, x in st["items"].items() if x["state"] in ("checking", "review", "integrating")
+             and not is_held(x)}
     beats = ws.read_json(ws.p("local", "live.json"), {})
     return [s for i in sorted(live - {but}) for s in [blocking(ws, st, i, beats)[0]] if s]
 
@@ -748,7 +756,7 @@ def reopen(ws, st, item_id, by="human"):
     for part in ("do", "review"):
         st["tasks"].pop(f"{item_id}.{part}", None)
     for k in ("superseded_by", "split", "bounces", "conflicts", "cand", "main_at", "check", "flagged", "blocked_on",
-              "step_error", "rebase"):
+              "step_error", "rebase", "held"):
         item.pop(k, None)
     d = descriptor(ws, item_id)
     if by == "human" and d:
@@ -1731,6 +1739,7 @@ def advance(ws, st, item_id, now, retries):
             else:
                 item.pop("seeded", None)
             item.pop("outcome", None)                               # what an earlier attempt came to
+            item.pop("released", None)      # the owner let an earlier hand-in through, on the base it had: not this one
             item.update(sub=rec["sub"], base=rec["base"], by=rec["node"], why=[],
                         state="checking")
             if d["kind"] == "do":
@@ -2642,11 +2651,13 @@ def same(item, snap) -> bool:
 
 def land(hub, snaps, tip, main) -> bool:
     """Move ham/main from `main` to `tip`, only if it is still at `main` and every change in it is still waiting
-    to land as it was when it was judged: a task canceled meanwhile stays off ham/main."""
+    to land as it was when it was judged, and may land (standing.py): a task canceled meanwhile stays off ham/main,
+    and so does the change of someone removed, or no longer vouched for, while it was checked."""
     ws = hub.ws
     with ws.lock():
         st = load(ws)
-        if not all(same(st["items"].get(i), snap) for i, snap in snaps.items()):
+        if not all(same(st["items"].get(i), snap)
+                   and newcomers.verdict(hub, st["items"][i], descriptor(ws, i) or {}) == "go" for i, snap in snaps.items()):
             return False
         return git_rc(hub.root, "update-ref", MAIN, tip, main)[0] == 0      # compare-and-swap
 
@@ -2998,6 +3009,61 @@ def batch(hub, jobs, state=None) -> dict | None:
     return out
 
 
+def cleared(hub, st, now, skip=()) -> tuple[list, bool]:
+    """What waits to be merged, checked or landed and may be: ([(id, a copy of its item)], did this change the
+    board). Every such change is asked about (standing.verdict). One that waits for the run's owner is marked `held`
+    and left out, said once to its author and to the maintainers; one whose maker was removed is dropped, and
+    somebody else does the task. The caller holds the lock and saves `st`."""
+    ws, out, moved = hub.ws, [], False
+    for i, x in sorted(st["items"].items()):
+        if x["state"] not in newcomers.WAITING or i in skip:
+            continue
+        d = descriptor(ws, i) or {}
+        said, was, sub = newcomers.verdict(hub, x, d), x.get("held"), x.get("sub")
+        if said != "go" and x["state"] == "integrating" and x.get("cand") \
+                and git_rc(hub.root, "merge-base", "--is-ancestor", x["cand"], MAIN)[0] == 0:
+            said = "go"                     # on ham/main already, the hub stopped before it wrote that down (judge)
+        if said == "wait":
+            if (was or {}).get("sub") != sub:
+                x["held"], moved = {"sub": sub, "since": now}, True
+                tell_held(hub, i, x, d, now)
+            continue
+        if was:
+            x.pop("held")
+            moved = True
+        if said == "gone":
+            for k in ("sub", "base", "cand"):
+                x.pop(k, None)
+            x.update(state="open", why=[])
+            moved = True
+            ws.event("change_dropped", task=i, by=x.get("by"), why="removed")
+            continue
+        if was and was.get("sub") == sub:
+            ws.event("change_unheld", task=i, by=x.get("by"), sub=sub, seconds=max(0, now - was.get("since", now)))
+        out.append((i, dict(x)))
+    return out, moved
+
+
+def tell_held(hub, item_id, item, d, now):
+    """A change begins to wait for the run's owner: its author hears that nothing is wrong, the maintainers whose it
+    is and where to look."""
+    ws, why = hub.ws, newcomers.because(hub, item, d)
+    owner = lambda n: newcomers.visible(messages.owner(hub.team(), n), "")
+    posted = next((n for n, _, _, did in why if did == "posted"), None)
+    made = any(did == "made" for *_, did in why)
+    ws.event("change_held", task=item_id, by=item.get("by"), sub=item.get("sub"),
+             **({"poster": posted} if posted and not made else {}))
+    messages.append(ws, item_id, "hub", "held",
+                    "Nothing is wrong with this change. It waits for the run's owner, who looks at a newcomer's changes, "
+                    "and at those made for a task a newcomer posted, before they are merged or checked. There is nothing "
+                    "to do: it goes on by itself once the owner has said yes.", now)
+    messages.append(ws, "to-maintainers", "hub", "held",
+                    f"{item_id} ({newcomers.visible(d.get('title'), '')}) waits for the run's owner, unmerged and "
+                    f"unchecked. Made by {item.get('by')} (for {owner(item.get('by'))})" + (", a newcomer" if made else "")
+                    + (f"; the task was posted by {posted} (for {owner(posted)}), a newcomer" if posted else "")
+                    + f". On the hub machine: ham task show {item_id}", now)
+
+
 def work(hub, now) -> bool:
     """Merge, check and land whatever is waiting for it. Changes that each have a check go through a merge queue
     (`batch`), up to `board.batch` of them for each check that may run at once; the rest one at a time, and so do
@@ -3012,8 +3078,10 @@ def work(hub, now) -> bool:
     for _ in range(64):
         with ws.lock():
             st = load(ws)
-            waiting = [] if st.get("blocked") else [(i, dict(x)) for i, x in sorted(st["items"].items())
-                                                    if x["state"] in ("checking", "integrating") and i not in held]
+            waiting, moved = ([], False) if st.get("blocked") else cleared(hub, st, now, held)
+            if moved:
+                save(ws, st)
+                changed = True
         if not waiting:
             break
         # Where every waiting change stood, and ham/main: twice the same after a pass, nothing is moving (a landing
@@ -3139,7 +3207,7 @@ def rows(ws, st) -> list:
     for item_id in sorted(st["items"]):
         item, d = st["items"][item_id], descriptor(ws, item_id) or {}
         holder = holders.get(item_id)
-        blocks = blocking_text(ws, st, item_id, beats) \
+        blocks = f"waits for the owner: ham task show {item_id}" if is_held(item) else blocking_text(ws, st, item_id, beats) \
             if holder or item["state"] in ("checking", "review", "integrating") else ""
         waits = [current(st, x) for x in d.get("deps", []) if st["items"].get(current(st, x), {}).get("state")
                  != "completed" and x not in item.get("waived", [])]
@@ -3159,7 +3227,7 @@ def rows(ws, st) -> list:
                     "check": (item.get("check") or {}).get("ok") if item.get("check") else None,
                     "why": item.get("why", [])[:2], "difficulty": d.get("difficulty"), "hot": bool(item.get("hot")),
                     "guarded": item.get("guarded", []), "outside": item.get("outside", []), "conflicts_with": clash,
-                    "weakened": item.get("weakened", []),
+                    "weakened": item.get("weakened", []), "held": is_held(item),
                     "check_flagged": item.get("flagged") if item["state"] == "input-required" else None,
                     "replaced_by": item.get("superseded_by"), "replaces": d.get("supersedes"),
                     "flags": "; ".join(f for f in (d.get("difficulty"),

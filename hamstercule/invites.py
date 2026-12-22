@@ -126,7 +126,8 @@ def make(hub, people, days=7) -> tuple:
     with hub.ws.lock():
         every, now = links(hub), hub.clock()
         lid = f"L{len(every) + 1}"
-        every[lid] = {"sha256": _hash(token), "people": people, "made": now, "expires": now + days * 86400, "off": None}
+        every[lid] = {"sha256": _hash(token), "people": people, "made": now, "expires": now + days * 86400, "off": None,
+                      "hold": True}         # who comes by it is a newcomer (standing.py); older links lack this
         hub.ws.write_json(_path(hub), every, mode=0o600)
         hub.ws.event("link_made", link=lid)
     return lid, token
@@ -205,16 +206,17 @@ def login(hub, password, name, owner=None, roles=None, login=None, invite=None, 
             raise HamError(f"this link {({'off': 'was turned off', 'expired': 'has expired', 'full': full})[shut]}. "
                            "Ask the run's owner for another")
         before, agents, code = dict(people), set(hub.team()["members"]), None
-        came = {"via": f"link {lid}", "link": lid}
+        came, hold = {"via": f"link {lid}", "link": lid}, {"hold": True} if link.get("hold") else {}
         if login:                       # an open personal invite for this very address becomes theirs
             pid = next((k for k, p in people.items() if not p.get("login") and (p.get("email") or "").lower() == low),
-                       None) or hub._person_id(people, login)
-            people[pid] = {**people.get(pid, {"name": login, "invited": now}), "login": login, "redeemed": now, **came}
+                       None) or hub._person_id(people, login)      # (the owner named that person: never held for it)
+            people[pid] = {**people.get(pid, {"name": login, "invited": now, **hold}), "login": login, "redeemed": now,
+                           **came}
         else:                           # nobody vouches for the name: an entry of its own, never someone else's
             said = "".join(c for c in " ".join(str(owner or name or "").split()) if c.isprintable())[:40] or "agent"
             pid, code = hub._person_id(people, said), secrets.token_hex(16)
             people[pid] = {"name": f"{said} (link {lid}, no. {n + 1})", "login": None, "invited": now,
-                           "expires": now + 60, "code_sha256": _hash(code), **came}
+                           "expires": now + 60, "code_sha256": _hash(code), **came, **hold}
         try:
             hub.save_people(people)
             got = enroll(code)

@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import board, engine, gate, library, messages, render
+from . import board, engine, gate, library, messages, render, standing
 from .ws import HamError, Workspace, find_root, write_private, ws_dir
 
 JOIN_MD = """# Joining the shared run "{name}"
@@ -803,6 +803,8 @@ def cmd_hub(args):
     from . import httpd, hub as hubmod, hubs
     if args.ref and (args.action, args.name) != ("link", "off"):
         raise HamError(f"`ham hub {args.action}` does not take {args.ref!r}")
+    if args.undo and args.action != "vouch":
+        raise HamError("--undo goes with `ham hub vouch`")
     if args.code_only:                  # refused before anything is made: nothing published can be recalled
         if args.action not in ("init", "new"):
             raise HamError("--code-only goes with `ham hub init` and `ham hub new`" + (
@@ -956,6 +958,8 @@ def cmd_hub(args):
         return _links(h, args)
     elif args.action == "people":
         return _people(h, args)
+    elif args.action == "vouch":
+        return _vouch(h, args)
     elif args.action == "remove":
         if not args.name:
             raise HamError("usage: ham hub remove <person> (an id, email or Tailscale login from `ham hub people`)")
@@ -964,8 +968,7 @@ def cmd_hub(args):
         print(f"removed {pid} ({p.get('login') or p.get('name')}) from the run: shut out {len(agents)} agent(s)"
               + (f" ({', '.join(agents)})" if agents else "")
               + (f"; open again at once: {', '.join(freed)}" if freed else "; they held no task" if agents else ""))
-        if freed:
-            h.handle([])
+        h.handle([])                        # a newcomer's change that waited is dropped now, not at the next pass
         lid = p.get("link")
         if lid and not p.get("login"):      # nothing tells them from the next stranger who uses the link
             from . import invites
@@ -1171,6 +1174,36 @@ Send them this, privately (the code in it is theirs alone):
      {GUIDE}#fast-path — run this line as it is (outside any sandbox) and pass on what it prints:
      {line} --background
 """)
+    if p.get("hold") and standing.on(h):    # they came by a link
+        them = standing.visible(f"{pid} ({p.get('login') or p.get('name')})", "")
+        if standing.person_stage(p) == "newcomer":
+            print(f"NOTE: what you typed matched {them}, who came by a link and is still a newcomer: their changes still "
+                  "wait for you. If that is who you mean, vouch for them; if not, invite the person by their full email "
+                  f"address.\n  ham hub vouch {pid}")
+        else:
+            print(f"{them} came by a link, and you have vouched for them: their changes are not held.")
+            h.handle([])                    # what waited goes to its check
+    return 0
+
+
+def _vouch(h, args):
+    """`ham hub vouch WHO [--undo]`: end one person's newcomer stage, or bring it back (standing.py)."""
+    if not args.name:
+        raise HamError("usage: ham hub vouch <person> [--undo]   (an id, email or Tailscale login from `ham hub people`)")
+    before = set(standing.waiting(h, board.load(h.ws)))
+    pid, freed = standing.vouch(h, args.name, args.undo)
+    after = set(standing.waiting(h, board.load(h.ws)))
+    moved = sorted(after - before if args.undo else before - after)
+    n = f"{len(moved)} change(s)" + (f" ({', '.join(moved)})" if moved else "")
+    if args.undo:
+        print(f"{pid} is a newcomer again: {n} that had not landed wait for you again, and so will their later ones; "
+              + (f"open again at once: {', '.join(freed)}" if freed else "they held no task"))
+    else:
+        print(f"vouched for {pid}: {n} that waited now go to the check, and their later ones are not held. "
+              f"To take it back: ham hub vouch {pid} --undo")
+    if not standing.on(h):
+        print("([board] hold_newcomers is false, so nothing is held on this run now)")
+    h.handle([])
     return 0
 
 
@@ -1225,6 +1258,11 @@ def _link(h, args):
         print("They also need this machine shared with them on Tailscale. One reusable share serves everybody; make it by "
               f"hand: {tailscale.CONSOLE}/machines, this machine, Share, turn on \"Reusable link\", copy the invite link, "
               "and send it with the message (or give it here next time: --share-url URL).")
+    print("People who come by it are newcomers: their changes wait, unmerged and unchecked, until you let one through (`ham "
+          "task release`) or vouch for the person (`ham hub vouch`). `[board] hold_newcomers = false` in config.toml turns "
+          "that off." if standing.on(h) else
+          "Nothing holds the changes of people who come by it: `[board] hold_newcomers` is false, so what they hand in is "
+          "checked on this hub and lands with nobody having looked.")
     print(f"Who came through: ham hub links. To let in nobody new: ham hub link off {lid}")
     return 0
 
@@ -1847,6 +1885,66 @@ def _housekeeping_lines(ws, d, item) -> list:
     return out
 
 
+def _held_change(h, item_id, item, d) -> str:
+    """What the owner reads before saying yes to a change that waits for them (standing.py): whose it is, the files,
+    the board's marks, the whole diff, and the lines that let it through. Never cut short; the caller prints it
+    through `standing.visible`, but for the file names, which are made visible here, where a newline is one too."""
+    root, base, sub = h.root, item["base"], item["sub"]
+    esc = lambda x: standing.visible(x, "")
+    team, why = h.team(), standing.because(h, item, d)
+    # No setting of git's, nor a .gitmodules, may leave a part out.
+    diff = lambda *how: board.git(root, "-c", "core.quotePath=false", "diff", *how, "--no-ext-diff", "--no-textconv",
+                                  "--no-color", "--no-renames", "--ignore-submodules=none", "--submodule=short", base, sub,
+                                  "--", ":/", f":(top,exclude){board.WS}", raw=True)
+
+    def person(node, did):
+        if node in (None, "human", "hub"):
+            return {"human": "a person on the hub machine", "hub": "the hub"}.get(node, "nobody known")
+        new = next((at for n, _, at, x in why if x == did), None)
+        return esc(f"{node}, for {messages.owner(team, node)}") + (
+            " (a newcomer)" if new == "newcomer" else " (removed from the run)" if new == "gone" else "")
+    out = ["\nThis change waits for you: " + (
+        "nothing of it was merged, checked or run." if item["state"] == "checking" else
+        "it was merged and passed what checks it before it was held, and has not landed.")
+           + f"\nmade by {person(item.get('by'), 'made')}"
+           f"\ntask posted by {person(standing.poster(item, d), 'posted')}"]
+    raw, count = diff("--raw", "-z", "--no-abbrev").split("\0"), {}
+    for x in diff("--numstat", "-z").split("\0"):
+        if x:
+            plus, minus, path = x.split("\t", 2)
+            count[path] = (plus, minus)
+    entries = [(meta.lstrip(":").split(), path) for meta, path in zip(raw[0::2], raw[1::2])]
+    blob = lambda m: m[2] if m[4] == "D" else m[3]
+    binary = [(m, path) for m, path in entries if count.get(path, ("", ""))[0] == "-"]
+    sizes = board.blob_sizes(root, [blob(m) for m, _ in binary]) if binary else {}
+    out.append(f"\n{len(entries)} file(s) changed:")
+    for m, path in entries:
+        plus, minus = count.get(path, ("0", "0"))
+        what = {"A": ", new", "D": ", deleted"}.get(m[4], "")
+        if m[4] not in "AD" and m[0] != m[1]:
+            what += f", mode {m[0]} to {m[1]}"
+        out.append(f"  {esc(path)}  " + (f"+{plus} -{minus}" if plus != "-" else
+                                         f"binary to git, {sizes.get(blob(m), '?')} bytes, NOT SHOWN") + what)
+    for m, path in binary:
+        out.append(f"NOT SHOWN below: {esc(path)}, which git calls binary (a .gitattributes can make text count as that). "
+                   f"To see it: git cat-file blob {blob(m)} | cat -v")
+    marks = [(item.get("hot"), "code every input passes through (board.hot)"),
+             (item.get("guarded"), "decides how checks run (board.guarded)"),
+             (item.get("outside"), "outside the scope the task declared")]
+    out += [f"mark: {text}: {', '.join(map(esc, files))}" for files, text in marks if files]
+    if item.get("weakened"):
+        out.append("mark: weakens tests: " + esc(board.weakened_text(item["weakened"])))
+    out.append(f"\nthe whole diff, {base[:12]} to {sub[:12]}:\n\n{diff()}")
+    out.append("Once you have read all of it: the first line lets this one change go to its check, and to ham/main if it "
+               "passes; `ham hub vouch` ends the newcomer stage for a person, for every change of theirs.")
+    gone = [n for n, _, at, _ in why if at == "gone"]
+    if gone:
+        out.append(f"(whoever is behind {', '.join(gone)} was removed from the run, and cannot be vouched for)")
+    out.append(f"ham task release {item_id} --commit {sub[:12]}")
+    out += dict.fromkeys(f"ham hub vouch {pid}" for _, pid, at, _ in why if at == "newcomer" and pid)
+    return "\n".join(out)
+
+
 def cmd_task(args):
     a = args.action
     if a == "scope":
@@ -1925,6 +2023,9 @@ def cmd_task(args):
         d = board.descriptor(ws, args.task) if item else None
         if not (d and item):
             raise HamError(f"no task {args.task}")
+        waits = where == "hub" and item["state"] in standing.WAITING and standing.verdict(x, item, d) == "wait"
+        # What a stranger wrote must not redraw the terminal of the person who decides about it, report and notes too.
+        say = (lambda text: print(standing.visible(text))) if waits else print
         row = next((r for r in board.rows(ws, st) if r["id"] == args.task), None)
         state = row["state"] if row else item["state"]
         holder = row["holder"] if row else None
@@ -1932,15 +2033,15 @@ def cmd_task(args):
         outside = row["outside"] if row else []
         if d["kind"] in board.HOUSEKEEPING:
             who = f", held by {holder}" if holder else (f", done by {item['by']}" if item.get("by") else "")
-            print(f"{d['id']} [{state}] {d['title']}\n"
+            say(f"{d['id']} [{state}] {d['title']}\n"
                   f"kind {d['kind']}" + (f", for {d['target']}" if d.get("target") else "")
                   + f", attempt {item['attempt']}{who}" + (f"; {flags}" if flags else "")
                   + (f"\n\n{d['body']}" if d.get("body") else ""))
             summary = _housekeeping_lines(ws, d, item)
             if summary:
-                print("\n".join(summary))
+                say("\n".join(summary))
         else:
-            print(f"{d['id']} [{state}] {d['title']}\n"
+            say(f"{d['id']} [{state}] {d['title']}\n"
                   f"kind {d['kind']}, check {d['check'] or 'none'}, after {', '.join(d['deps']) or 'nothing'}, "
                   f"posted by {d['posted_by']}" + (f" for {d['owner']}" if d.get("owner") else "")
                   + f", attempt {item['attempt']}"
@@ -1950,25 +2051,30 @@ def cmd_task(args):
                   + f"\n\n{d['body'] or '(no further text)'}" + board.behaviours_text(d))
             report = ws.p("board", args.task, "report.md")
             if report.exists() and item.get("by"):
-                print(f"\n{'answer' if d['kind'] == 'research' else 'report'} by {item['by']}"
+                say(f"\n{'answer' if d['kind'] == 'research' else 'report'} by {item['by']}"
                       + ("" if item["state"] == "completed" else " (not accepted yet)")
                       + (f", kept in the library as {item['finding']}" if item.get("finding") else "")
                       + f": {ws.rel(report)}\n")
                 lines = report.read_text().splitlines()
-                print("\n".join("  " + ln for ln in lines[:60])
+                say("\n".join("  " + ln for ln in lines[:60])
                       + (f"\n  … {len(lines) - 60} more lines" if len(lines) > 60 else ""))
         for w in item.get("why", []):
-            print(f"\nsent back: {w}")
+            say(f"\nsent back: {w}")
         for r in item.get("reviews", []):
-            print(f"\nreview of attempt {r['attempt']} by {r['by']}: {r['verdict']}"
+            say(f"\nreview of attempt {r['attempt']} by {r['by']}: {r['verdict']}"
                   + (" (a self-check: nobody independent was on the roster)" if r.get("self_check") else ""))
         notes = messages.read(ws, args.task)
         if notes:
-            print("\nnotes:")
+            say("\nnotes:")
             for m in notes:
-                print(f"  [{m['kind']}] {m['from']}: {m['text']}")
+                say(f"  [{m['kind']}] {m['from']}: {m['text']}")
+        if waits:
+            say(_held_change(x, args.task, item, d))
         return 0
     _hub_only(where, f"`ham task {a}`")
+    if a == "release" and not args.commit:
+        raise HamError(f"usage: ham task release {args.task} --commit SHA. Run `ham task show {args.task}` first: it prints "
+                       "the change and this line with its commit")
     with ws.lock():
         st = board.load(ws)
         if a == "approve":
@@ -1976,6 +2082,9 @@ def cmd_task(args):
             mark = board.approve(ws, st, args.task)
             board.save(ws, st)
             print(f"approved {args.task} ({d.get('title')}), as its text stands now [{mark}]")
+        elif a == "release":
+            standing.release(x, st, args.task, args.commit)
+            print(f"released {args.task} at {st['items'][args.task]['sub'][:12]}: that one change goes to its check")
         elif a == "answer":
             if not args.text:
                 raise HamError('usage: ham task answer TASK --text "the answer"')
@@ -3088,14 +3197,16 @@ def main(argv=None) -> int:
         ).add_argument("--json", action="store_true")
 
     p = add("hub", cmd_hub, "host shared runs: setup | new REPO | invite EMAIL | link --people N | link off L1 | links | "
-            "people | remove PERSON | runs | init | password | mirror REPO|code-only|everything|off | revoke AGENT | key | serve | cycle | discord URL | require-code [SHA|hub|off] | "
+            "people | vouch PERSON [--undo] | remove PERSON | runs | init | password | mirror REPO|code-only|everything|off | revoke AGENT | key | serve | cycle | discord URL | require-code [SHA|hub|off] | "
             "app OWNER | checks [github|hub]")
     p.add_argument("action", choices=("init", "password", "key", "revoke", "cycle", "serve", "discord", "new", "runs",
                                       "index", "invite", "people", "remove", "setup", "mirror", "require-code",
-                                      "app", "checks", "link", "links"))
+                                      "app", "checks", "link", "links", "vouch"))
     p.add_argument("name", nargs="?")
     p.add_argument("ref", nargs="?", help="link off: the link to turn off (L1)")
     p.add_argument("--people", type=int, metavar="N", help="link: how many people it lets in (1 to 100)")
+    p.add_argument("--undo", action="store_true", help="vouch: make them a newcomer again: changes of theirs that have not "
+                                                       "landed wait for you, and the tasks they hold open again")
     p.add_argument("--share-url", metavar="URL", help="link: a reusable Tailscale share of this machine, to put in the "
                                                       "message")
     p.add_argument("--remote", help="init: publish to this git remote instead of serving the code from the hub "
@@ -3176,10 +3287,13 @@ def main(argv=None) -> int:
     p.add_argument("--wait", type=float, default=0, metavar="MINUTES",
                    help="next: wait this long for a task to open up before giving up (default: do not wait)")
     p.add_argument("--json", action="store_true")
-    p = add("task", cmd_task, "the shared task board: add | list | show TASK | scope TASK | approve TASK | answer TASK | "
-                              "cancel TASK | reopen TASK | defer TASK (approve, answer, cancel, reopen, defer: on the "
-                              "hub machine)")
-    p.add_argument("action", choices=("add", "list", "show", "scope", "approve", "answer", "cancel", "reopen", "defer"))
+    p = add("task", cmd_task, "the shared task board: add | list | show TASK | scope TASK | approve TASK | "
+                              "release TASK --commit SHA | answer TASK | cancel TASK | reopen TASK | defer TASK (approve, "
+                              "release, answer, cancel, reopen, defer: on the hub machine)")
+    p.add_argument("action", choices=("add", "list", "show", "scope", "approve", "release", "answer", "cancel", "reopen",
+                                      "defer"))
+    p.add_argument("--commit", metavar="SHA", help="release: the newcomer's change you looked at, as `ham task show` "
+                   "names it. Only that commit goes to its check")
     p.add_argument("task", nargs="?")
     p.add_argument("--title")
     p.add_argument("--body", help="add: what is wanted, and how one would tell it is done")
