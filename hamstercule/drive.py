@@ -638,20 +638,23 @@ def egress_mode(box) -> str | None:
 
 
 class WayOut:
-    """What one run of one agent needs for `box["egress"]` = {"mode": "log" or "closed", "allow": [rule, ...], "exact":
-    [[host, port], ...]}: a proxy of its own in this process (egress.Proxy), its socket in a private directory, and
-    `words`, the relay that goes between the sandbox's command prefix and the agent's command. The sandbox gets
-    `read`, `pins` (the socket's directory, read-only, mounted last: the agent can connect and cannot put another
-    socket there) and `closed`. With no `box["egress"]` all of it is empty, and nothing is opened. Whoever makes one
-    closes it, however the run ends."""
+    """What one run of one agent needs for `box["egress"]` = {"mode": "log" or "closed", "allow": [rule, ...],
+    "exact": [[host, port], ...], "log": path or None}: a proxy of its own in this process (egress.Proxy), its socket
+    in a private directory, and `words`, the relay that goes between the sandbox's command prefix and the agent's
+    command. The sandbox gets `read`, `pins` (the socket's directory, read-only, mounted last: the agent can connect
+    and cannot put another socket there) and `closed`. With no `box["egress"]` all of it is empty, and nothing is
+    opened. Whoever makes one closes it, however the run ends: then what the agent asked for goes to the log as one
+    line, with `who` ran (its task, attempt and program), also when it asked for nothing."""
 
-    def __init__(self, box):
-        mode = egress_mode(box)
+    def __init__(self, box, **who):
+        mode = self.mode = egress_mode(box)
+        self.who, self.log = who, None
         self.closed, self.read, self.pins, self.words = mode == "closed", [], [], []
         self.directory = self.proxy = None
         if not mode:
             return
         way = box["egress"]
+        self.log = way.get("log")
         self.directory = tempfile.TemporaryDirectory(prefix="ham-egress-", ignore_cleanup_errors=True)
         try:
             path = Path(self.directory.name) / "socket"
@@ -676,6 +679,25 @@ class WayOut:
             self.proxy.close()
         if self.directory:
             self.directory.cleanup()
+        log, self.log = self.log, None              # once
+        if log:
+            try:
+                egress.record(log, {"at": int(time.time()), **self.who, "mode": self.mode,
+                                    "hosts": [[*key, n] for key, n in self.seen().items()]})
+            except Exception as e:                  # noqa: BLE001  a record never costs the run
+                print(f"  {self.who.get('task')}: could not note the hosts its agent asked for in {log}: {e}",
+                      flush=True)
+
+    def seen(self) -> dict:
+        if not self.proxy:
+            return {}
+        with self.proxy.lock:
+            return dict(self.proxy.seen)
+
+    def shut_out(self) -> list:
+        """The hosts that a closed network refused this run's agent, as `--allow` would name them."""
+        return [egress.joined(host, port).removesuffix(f":{egress.PORT}")
+                for host, port, verdict in self.seen() if self.closed and verdict == "refused"]
 
 
 def private_copy(src, dest):
@@ -1010,7 +1032,7 @@ def probe_commands(h: Harness, base, args, box=None, where=None, timeout=PROBE_T
                 scratch = Path(keep) / f"{h.name}.probe.{word}.scratch"
             seen = [p for exe in (base[0], *mcp_commands(h)) for p in installed(exe)]
             try:
-                way = WayOut(box)
+                way = WayOut(box, task="probe", attempt=None, program=h.name)
             except OSError as e:
                 return False, f"could not open its way out to the network: {e}"
             cmd = [*sandbox(d, [*box.get("read", []), *seen, *way.read], list(box.get("write", [])), way.pins, copy, h,
@@ -1490,7 +1512,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
             pool = WorkerCopies(ws, task, h, logs, t0 + limit, box)
             env["HAM_COPY_SOCKET"] = pool.path
         if box is not None:
-            way = WayOut(box)
+            way = WayOut(box, task=task["id"], attempt=task["attempt"], program=h.name)
             cmd = [*boxed(ws, h, base, box, copy, cache, task, [pool.directory.name] if pool else [], scratch, way),
                    *cmd]
         keep_handed(log, ws.root, prompt)
@@ -1622,6 +1644,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     done = Done(line, limited, denied, loop=reader.loop if reader is not None else None, session=session,
                 login=login)
     done.log = log
+    done.shut_out = list(dict.fromkeys((way.shut_out() if way else []) + (pool.shut_out if pool else [])))
     return done
 
 
@@ -1635,6 +1658,7 @@ class WorkerCopies:
         self.slots = threading.BoundedSemaphore(max(0, int(ws.cfg.get("board", {}).get("copies", 2))))
         self.directory = tempfile.TemporaryDirectory(prefix="ham-copy-")
         self.path = str(Path(self.directory.name) / "socket")
+        self.shut_out = []      # the hosts its copies were refused (WayOut.shut_out)
         pool = self
 
         class Handler(socketserver.StreamRequestHandler):
@@ -1660,6 +1684,7 @@ class WorkerCopies:
                         sub.pop("prompt_file", None)
                         done = run_task(ws, sub, logs=logs, stop=pool.stop, h=h, deadline=deadline, copies=False,
                                         box=box)    # in the same sandbox as the worker, or none, as it is
+                        pool.shut_out += done.shut_out
                         reply = {"summary": str(done), "output": done.log.read_text(errors="replace")}
                     finally:
                         pool.slots.release()
@@ -1873,7 +1898,10 @@ class Done(str):
     """The one-line summary of a run, which also says whether the agent program hit its account's usage limit
     (`limited`: when to try again, and what to say), which calls it was refused for lack of permission
     (`denied`, as the program named them; empty when it names none), why it was stopped as stuck (`loop`), and
-    its session's id (`session`) when its program said one."""
+    its session's id (`session`) when its program said one. `shut_out`: the hosts its closed network refused, its
+    copies' too."""
+    shut_out = ()
+
     def __new__(cls, line, limited=None, denied=(), loop=None, session=None, login=None):
         s = super().__new__(cls, line)
         s.limited, s.login = limited, login

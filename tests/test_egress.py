@@ -558,6 +558,74 @@ class Closed(Case):
                                         ("127.0.0.1", bad.server_port, "would refuse"): 1})
         self.closed_well(made)
 
+    def logged(self, name="egress.jsonl"):
+        return [json.loads(x) for x in (self.tmp / "host" / name).read_text().splitlines()]
+
+    @unittest.skipUnless(drive.probe_sandbox().level, "no bubblewrap sandbox on this machine")
+    def test_a_log_run_is_recorded_and_an_unwritable_log_costs_nothing(self):
+        good, bad = self.server(), self.server(b"the other")
+        box = self.box("log", exact=[["127.0.0.1", good.server_port]])
+        box["egress"]["log"] = str(self.tmp / "host" / "egress.jsonl")
+        self.run_agent(AGENT, good.server_port, bad.server_port, box=box)
+        self.assertEqual(json.loads((self.wt / "out.one.json").read_text())["other, proxy"], "the other")
+        self.assertIn("ok", self.run_agent("pass", box=box, attempt=2))         # it asked for nothing
+        one, two = self.logged()
+        self.assertEqual({k: one[k] for k in ("task", "attempt", "program", "mode")},
+                         {"task": "T1.do", "attempt": 1, "program": "custom", "mode": "log"})
+        self.assertAlmostEqual(one["at"], time.time(), delta=60)
+        self.assertIn(["127.0.0.1", bad.server_port, "would refuse", 1], one["hosts"])
+        self.assertEqual((two["attempt"], two["hosts"]), (2, []))
+        box["egress"]["log"] = str(self.tmp / "none" / "egress.jsonl")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertIn("ok", self.run_agent("pass", box=box, attempt=3))
+        self.assertIn("could not note the hosts", out.getvalue())
+
+    @unittest.skipUnless(netns(), "no network namespace can be made here")
+    def test_a_closed_run_names_what_it_was_refused_in_one_line_of_the_node(self):
+        bad, box = self.server(), self.box()
+        box["egress"]["log"] = str(self.tmp / "host" / "egress.jsonl")
+        with unittest.mock.patch.dict(os.environ, {"PYTHONPATH": str(HERE.parent), "HAM_AGENT_ENV": "PYTHONPATH"}):
+            ran = self.run_agent(AGENT, bad.server_port, bad.server_port, box=box, role="worker")
+        host = f"127.0.0.1:{bad.server_port}"
+        self.assertEqual(ran.shut_out, [host])
+        self.assertEqual(sorted(x["task"].split("-")[0] for x in self.logged()), ["T1.do", "T1.do.copy"])
+        n = object.__new__(nodemod.Node)
+        n.dir, n.harness, n.box = self.tmp, drive.harness("opencode"), box
+        n.resumable = n.watcher = n.refocuser = lambda *a: None
+        n.sessions = lambda *a, **kw: {}
+        n.beat = lambda *a: None
+        for shut, says in (([host], f"refused {host} (`"), ([f"h{i}.example" for i in range(7)], "h4.example and 2 more"),
+                           ([], None)):
+            ran.shut_out = shut
+            with unittest.mock.patch.object(drive, "run_task", return_value=ran), \
+                    unittest.mock.patch.object(nodemod, "Workspace", return_value=self.ws), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                n.headless({**self.task, "worktree": str(self.wt)})
+            lines = [x for x in out.getvalue().splitlines() if "closed network" in x]
+            self.assertEqual(len(lines), 1 if says else 0)
+            self.assertIn(says or "", "".join(lines))
+
+    def test_two_runs_ending_together_leave_two_whole_lines_and_a_full_log_is_put_aside(self):
+        log = self.tmp / "host" / "egress.jsonl"
+        gate = threading.Barrier(8)
+
+        def end(i):
+            way = drive.WayOut({"egress": {"mode": "log", "log": str(log)}}, task=f"T{i}", attempt=1, program="claude")
+            for k in range(300):
+                way.proxy.note(f"{'h' * 200}{k}.example", 443, "would refuse")
+            gate.wait()
+            way.close()
+        ts = [threading.Thread(target=end, args=(i,)) for i in range(8)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        self.assertEqual({(x["task"], len(x["hosts"])) for x in self.logged()}, {(f"T{i}", 300) for i in range(8)})
+        with unittest.mock.patch.object(egress, "LOG_MAX", log.stat().st_size + 10):
+            egress.record(log, {"at": 1, "task": "last", "program": "p", "mode": "log", "hosts": []})
+        self.assertEqual((len(self.logged("egress.1.jsonl")), [x["task"] for x in self.logged()]), (8, ["last"]))
+        self.assertEqual(len(egress.records(log)), 9)
+
     def test_closed_starts_nothing_where_no_namespace_can_be_made(self):
         def popen(*a, **kw):
             raise AssertionError("started")
@@ -801,6 +869,87 @@ class Member(Case):
             self.assertEqual((started.call_count, path.read_text()), (2, before))
             self.assertEqual(start("--egress", "off"), 0)
             self.assertNotIn("egress", json.loads(path.read_text()))
+
+
+class Report(Case):
+    """`ham egress`."""
+
+    node, machine = Member.node, Member.machine
+
+    def setUp(self):
+        super().setUp()
+        n = self.node()
+        self.path, self.log = n.dir / "node.json", n.host / "egress.jsonl"
+        self.path.write_text(json.dumps({"name": "alice", "hub": "http://127.0.0.1:8790", "token": "k",
+                                         "harness": "claude", "egress": "log", "egress_allow": ["pypi"]}))
+
+    def ham(self, *words, code=0):
+        with self.machine(), contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(cli.main(["-C", str(self.tmp), "egress", *words]), code, err.getvalue())
+        return out.getvalue() + err.getvalue()
+
+    def saw(self, *hosts, task="T1.do", program="claude", at=None):
+        egress.record(self.log, {"at": int(at or time.time()), "task": task, "attempt": 1, "program": program,
+                                 "mode": "log", "hosts": [[*h, "would refuse", 2] for h in hosts]})
+
+    def test_the_report_judges_by_todays_list_and_its_line_allows_the_rest(self):
+        self.saw(("new.example", 443), ("pypi.org", 443), ("10.0.0.5", 8080), ("github.com", 443))
+        self.saw(("new.example", 443), task="T1.do.copy-ab")
+        self.saw(("new.example", 443), task="T2.do")
+        self.saw(("old.example", 443), at=time.time() - 9 * 86400)
+        self.saw(task="probe")
+        # Not to be suggested: a name that is one of the sets, one read as an option, a port that is not forwarded.
+        self.saw(("github", 443), ("-x.example", 443), ("127.0.0.1", 80), ("localhost", 3000))
+        self.saw(("api.openai.com", 443), program="codex")
+        with open(self.log, "a") as f:
+            f.write('{"half": \n[1]\n' + json.dumps({"at": time.time(), "task": "T", "program": "claude", "mode": "log",
+                                                     "hosts": [["\x1b[2Jevil.example", 443, "refused", 1]]}) + "\n")
+        got = json.loads(self.ham("--json", "--since", "3"))
+        rows = {(p["program"], h["host"]): h for p in got["programs"] for h in p["hosts"]}
+        new = rows["claude", "new.example"]
+        self.assertEqual((new["requests"], new["tasks"], new["allowed"], new["uploads"]), (6, 2, False, False))
+        self.assertTrue(rows["claude", "pypi.org"]["allowed"])
+        self.assertTrue(rows["codex", "api.openai.com"]["allowed"])         # by that program's own list
+        self.assertTrue(rows["claude", "github.com"]["uploads"])
+        self.assertNotIn(("claude", "old.example"), rows)
+        self.assertEqual(set(got["cannot_allow"]), {"github:443", "-x.example:443", "127.0.0.1:80", "localhost:3000"})
+        self.assertEqual({x["from"] for x in got["list"]}, {"the program (claude)", "the hub", "you (--allow pypi)"})
+        said = self.ham()
+        for x in ("old.example:443", "Read the list first", "`log` protects nothing", "1 of them for nothing"):
+            self.assertIn(x, said)
+        self.assertNotIn("evil", said)
+        self.assertNotIn("\x1b", said)
+        self.assertIn("  " + got["accept"].split(" --allow")[0], said)
+        words = got["accept"].split()
+        self.assertEqual(words[:3], ["ham", "egress", "closed"])
+        self.assertIn("restart it", self.ham(*words[2:]))
+        who = json.loads(self.path.read_text())
+        self.assertEqual((who["egress"], who["token"], self.path.stat().st_mode & 0o777), ("closed", "k", 0o600))
+        self.assertEqual(who["egress_allow"][0], "pypi")                    # added to those kept
+        with self.machine():
+            way = nodemod.Node(self.tmp).way_out()
+        for host in (("new.example", 443), ("10.0.0.5", 8080), ("github.com", 443)):
+            self.assertTrue(egress.allows(way, *host), host)
+        after = json.loads(self.ham("--json", "--since", "3"))
+        self.assertIsNone(after["accept"])
+        self.assertTrue(next(h for h in after["programs"][0]["hosts"] if h["host"] == "new.example")["allowed"])
+
+    def test_setting_it(self):
+        self.ham("log", "--allow", "a.example", "--allow", "A.example:443")
+        self.assertEqual(json.loads(self.path.read_text())["egress_allow"], ["pypi", "a.example"])
+        before = self.path.read_text()
+        self.assertIn("not among the hosts you allowed", self.ham("closed", "--remove", "pypi.org", code=2))
+        self.assertIn("which mode", self.ham("--allow", "b.example", code=2))
+        with unittest.mock.patch.dict(os.environ, {"HTTPS_PROXY": "http://proxy.example"}):
+            self.assertIn("sets HTTPS_PROXY", self.ham("closed", code=2))
+        with unittest.mock.patch.object(nodemod, "write_private", side_effect=OSError(30, "Read-only file system")):
+            said = self.ham("closed", code=2)
+        self.assertEqual((said.count("\n"), "cannot write" in said), (1, True), said)
+        self.assertEqual(self.path.read_text(), before)
+        self.ham("off", "--remove", "pypi")
+        who = json.loads(self.path.read_text())
+        self.assertEqual((who.get("egress"), who["egress_allow"]), (None, ["a.example"]))
 
 
 JOINED = """

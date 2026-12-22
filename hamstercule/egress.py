@@ -11,7 +11,9 @@ may reach is decided in the node, which it cannot touch. A program that ignores 
 Standard library only, and no relative import at the top: the relay is started with `-I`, outside the package."""
 import argparse
 import contextlib
+import fcntl
 import ipaddress
+import json
 import os
 import re
 import select
@@ -44,6 +46,11 @@ SAYS = "sandbox egress: "   # how the proxy's own answers begin
 UNLISTED = "this sandbox's list of allowed hosts does not have "        # both are read back by `refusal`
 PRIVATE = " is at a private address"
 TOLD_MAX = 20               # hosts an agent is told by name
+LOG_MAX = 5_000_000         # bytes of the log of what agents asked for, before it is put aside and begun anew
+LOG_WAIT = 5                # seconds to wait for another process that writes to it
+# Hosts that take uploads from anybody with an account there: allowed, they are a way out for what an agent can read.
+# So are the hosts of the model providers (drive.Harness.hosts), which `ham egress` marks as well.
+UPLOADS = ("github.com", "api.github.com", "registry.npmjs.org")
 
 
 class Refused(Exception):
@@ -187,6 +194,110 @@ def listed(way) -> list:
     rules = [("*." if under else "") + joined(host, port)
              for under, host, port in map(parse_rule, way.get("allow") or ())]
     return list(dict.fromkeys(rules + [joined(*exact_pair(p)) for p in way.get("exact") or ()]))
+
+
+def allows(way, host, port) -> bool:
+    """Is this host on the list of `way`, by name? (A listed name that leads to a private address is still refused;
+    that is not looked up here: a query would carry a name that an agent chose out of this machine.)"""
+    return (host, port) in {exact_pair(p) for p in way.get("exact") or ()} or any(
+        matches(parse_rule(r), host, port) for r in way.get("allow") or ())
+
+
+def word_for(host, port) -> str | None:
+    """What a member gives to `--allow` for exactly this host, or None where no word lets a closed sandbox reach it:
+    a name with no dot or of this machine, one no program takes as a name, a port here that cannot be forwarded."""
+    from .ws import HamError
+    try:
+        ipaddress.ip_address(host)
+        word = joined(host, port)               # with its port, always: a private address needs it
+        if loopback(host) and port < 1024:
+            return None
+    except ValueError:
+        if "." not in host or host.startswith(("-", ".")):
+            return None
+        word = host if port == PORT else joined(host, port)
+    try:
+        member_word(word)
+    except HamError:
+        return None
+    return word
+
+
+def same_word(word) -> frozenset:
+    """What a member's word lets through; two words that let the same through are one."""
+    rules, exact = member_word(word)
+    return frozenset(listed({"allow": rules, "exact": exact}))
+
+
+# ---- the log: what each run's agent asked for
+
+_logging = threading.Lock()
+
+
+def record(path, entry):
+    """Append `entry` to the log at `path` as one line, whole however many runs end at once, in this process or
+    another. A log that would pass LOG_MAX is first renamed to `NAME.1.jsonl`, in place of the one before. OSError
+    where it cannot be written."""
+    path = str(path)
+    line = json.dumps(entry, separators=(",", ":")).encode() + b"\n"
+    with _logging:
+        lock = os.open(path + ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            # An agent may read the node's directory, and so could hold this lock: after LOG_WAIT it is not waited for.
+            end = time.monotonic() + LOG_WAIT
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() > end:
+                        break
+                    time.sleep(0.02)
+            with contextlib.suppress(FileNotFoundError):
+                size = os.stat(path, follow_symlinks=False).st_size
+                if size and size + len(line) > LOG_MAX:
+                    os.replace(path, set_aside(path))
+            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+            try:
+                wrote = os.write(fd, line)
+                if wrote != len(line):          # a full disk: no half line, which would spoil the next one too
+                    os.ftruncate(fd, os.fstat(fd).st_size - wrote)
+                    raise OSError("the disk is full")
+            finally:
+                os.close(fd)
+        finally:
+            os.close(lock)
+
+
+def set_aside(path) -> str:
+    return str(path).removesuffix(".jsonl") + ".1.jsonl"
+
+
+def records(path, since=0) -> list:
+    """The log's entries from the time `since` on, the oldest first, with only what is plainly one: `hosts` are
+    (host, port, verdict, count) with a plain host, and `more` counts the requests that were not listed one by one."""
+    out = []
+    for p in (set_aside(path), str(path)):
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                lines = f.readlines()
+        except FileNotFoundError:
+            continue
+        for line in lines:
+            try:
+                e = json.loads(line)
+                hosts, more = [], 0
+                for host, port, verdict, n in e["hosts"]:
+                    if [host, port] == list(OTHERS[:2]):
+                        more += int(n)
+                    elif host_port(joined(host, int(port))) == (host, port):
+                        hosts.append((host, port, str(verdict), int(n)))
+                if e["at"] >= since:
+                    out.append({"at": int(e["at"]), "task": str(e["task"]), "attempt": e.get("attempt"),
+                                "program": str(e["program"]), "mode": str(e["mode"]), "hosts": hosts, "more": more})
+            except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+                continue                        # not a line of ours, or half of one
+    return out
 
 
 # ---- what an agent in a closed sandbox is told

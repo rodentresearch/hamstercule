@@ -2114,6 +2114,11 @@ class Node:
             if t["id"] in self.sessions():          # not one whose lease went meanwhile
                 self.sessions(t["id"], state="ended", fresh=bool(getattr(ran, "loop", None)))
         print("  " + ran, flush=True)
+        shut = list(getattr(ran, "shut_out", ()))
+        if shut:
+            print(f"  {t['id']}: its closed network refused {', '.join(shut[:5])}"
+                  + (f" and {len(shut) - 5} more" if len(shut) > 5 else "")
+                  + " (`ham egress` shows them, and how to allow one)", flush=True)
         return ran
 
     def refocuser(self, t, ws):
@@ -2252,12 +2257,8 @@ class Node:
                 raise HamError(f"which hosts {program} needs is not known here, so with its network closed it could "
                                "not reach its model: name them (`--allow HOST`, once for each), or run it with "
                                "`--egress log` first, which refuses nothing")
-        hosts = h.hosts + (h.connected if self.cfg.get("connectors") is True else ())
-        rules, exact = egress.allowlist(hosts, words, os.environ)
-        try:
-            hub = egress.url_pair(str(self.cfg.get("hub") or ""))
-        except ValueError as e:
-            raise HamError(f"node.json: this node's hub is {e}; run `ham join` again") from None
+        rules, exact = egress.allowlist(self.own_hosts(h), words, os.environ)
+        hub = self.hub_pair()
         for host, port in dict.fromkeys([hub, *exact]) if mode == "closed" else ():
             if egress.loopback(host) and port < 1024:
                 raise HamError(f"{'the hub' if (host, port) == hub else 'a server'} at {egress.joined(host, port)} "
@@ -2266,6 +2267,25 @@ class Node:
                                "new address), or use `--egress log`")
         return {"mode": mode, "allow": rules, "exact": [list(p) for p in dict.fromkeys([hub, *exact])],
                 "log": str(self.host / "egress.jsonl")}
+
+    def own_hosts(self, h) -> tuple:
+        """The hosts the agent program `h` needs, with its account's connectors when the member lets them in."""
+        return h.hosts + (h.connected if self.cfg.get("connectors") is True else ())
+
+    def hub_pair(self) -> tuple:
+        try:
+            return egress.url_pair(str(self.cfg.get("hub") or ""))
+        except ValueError as e:
+            raise HamError(f"node.json: this node's hub is {e}; run `ham join` again") from None
+
+    def list_from(self, h, words) -> list:
+        """The parts of the list `way_out` makes for the program `h`, each as (where it comes from, a dict with
+        `allow` and `exact`). It refuses nothing that only a sandbox's making would: it is for showing."""
+        parts = [(f"the program ({h.name})", egress.allowlist(self.own_hosts(h))), ("the hub", ([], [self.hub_pair()]))]
+        parts += [(f"the base URL {v} in this shell", egress.allowlist(env={v: os.environ.get(v, "")}))
+                  for v in egress.BASE_URLS]
+        parts += [(f"you (--allow {w})", egress.allowlist(words=[w])) for w in words]
+        return [(where, {"allow": allow, "exact": exact}) for where, (allow, exact) in parts if allow or exact]
 
     def keep_egress(self, mode=None, allow=None):
         """Write what `--egress` and `--allow` say to node.json, whose other settings stay as they are."""

@@ -2283,6 +2283,152 @@ def cmd_agent(args):
     return 0
 
 
+LOG_ONLY = ("`log` protects nothing: it refuses no host, and it does not see a program that ignores proxy settings. Only "
+            "`closed` limits where an agent connects.")
+
+
+def cmd_egress(args):
+    """The member's limit on their agents' network: with no mode, what it is and what the agents asked for; with one,
+    written to node.json. It never allows a host by itself: a log's hosts were chosen by agents."""
+    from . import node as nodemod
+    if not args.mode:
+        if args.allow or args.remove:
+            raise HamError("say which mode too: `ham egress closed --allow HOST` (or log, or off)")
+        return _egress_report(args)
+    if args.json or args.since is not None:
+        raise HamError("--since and --json are for the report: `ham egress` with no mode")
+    return _egress_set(args, nodemod.find_node(args.C))
+
+
+def _egress_set(args, proj):
+    from . import egress, node as nodemod
+    d = proj / nodemod.DIR
+    cannot = (f"cannot write {d / 'node.json'}: only the member who runs this node can change its agents' network, "
+              "from outside a sandbox")
+    if not os.access(d, os.W_OK):           # said first: in a sandbox every later check would fail for its own reason
+        raise HamError(cannot)
+    n = nodemod.Node(proj)
+    words = nodemod.egress_settings(n.cfg, args.mode)[1]
+    gone, new = [egress.same_word(w) for w in args.remove or ()], [egress.same_word(w) for w in args.allow or ()]
+    if set(gone) & set(new):
+        raise HamError("the same host is given to --allow and to --remove")
+    have = [egress.same_word(w) for w in words]
+    for word, what in zip(args.remove or (), gone):
+        if what not in have:
+            raise HamError(f"{word} is not among the hosts you allowed ({', '.join(words) or 'none'}): only those can be "
+                           "removed, each as it is there (a set by its name). The hub and the program's own hosts stay")
+    words = [w for w, what in zip(words, have) if what not in gone]
+    have = [what for what in have if what not in gone]
+    for word, what in zip(args.allow or (), new):
+        if what not in have:
+            words.append(word)
+            have.append(what)
+    n.way_out(None, args.mode, words)       # the refusals of `ham agent`, before anything is written
+    try:
+        n.keep_egress(args.mode, words)
+    except OSError as e:
+        raise HamError(f"{cannot} ({e.strerror or e})") from None
+    print(f"kept in node.json: egress {args.mode}" + (f", allowed besides its program's hosts: {', '.join(words)}"
+                                                      if words else ""))
+    if args.mode == "log":
+        print(LOG_ONLY)
+    elif args.mode == "off" and words:
+        print("the list limits nothing while the mode is off")
+    up = [w for w, what in zip(words, have) if any(_takes_uploads(x) for x in what)]
+    if up and args.mode == "closed":
+        print(f"note: {', '.join(up)} can take uploads from anybody with an account there: what an agent can read could "
+              "leave that way")
+    print("An agent that is running keeps the network it started with: restart it (`ham agent --background` again, or stop "
+          "`ham agent` and start it).")
+    return 0
+
+
+def _takes_uploads(entry) -> bool:
+    """Does this entry of a list, or host, let through one that takes uploads from anybody with an account?"""
+    from . import drive, egress
+    under, name, _ = egress.parse_rule(entry)
+    known = {*egress.UPLOADS, *(x for h in drive.HARNESSES.values() for x in h.hosts + h.connected)}
+    return any(x.endswith("." + name) for x in known) if under else name in known
+
+
+def _egress_report(args):
+    from . import drive, egress, node as nodemod
+    n = nodemod.Node(nodemod.find_node(args.C))
+    mode, words = nodemod.egress_settings(n.cfg)
+    log = n.host / "egress.jsonl"
+    try:
+        runs = egress.records(log, time.time() - args.since * 86400 if args.since is not None else 0)
+    except OSError as e:
+        raise HamError(f"cannot read {log}: {e.strerror or e}") from None
+
+    def ways(program):          # each program is judged by the list it would run with: its own hosts differ
+        h = n.harness if program == n.harness.name else drive.HARNESSES.get(program) or drive.Harness(program, "", "")
+        return n.list_from(h, words)
+    entries = [{"host": x, "from": where, "uploads": _takes_uploads(x)}
+               for where, way in ways(n.harness.name) for x in egress.listed(way)]
+    programs, accept, never = [], {}, {}
+    for name in sorted({r["program"] for r in runs}):
+        mine, parts, rows = [r for r in runs if r["program"] == name], [way for _, way in ways(name)], {}
+        for r in mine:
+            for host, port, _, count in r["hosts"]:
+                row = rows.setdefault((host, port), {"requests": 0, "tasks": set(), "last": 0})
+                row["requests"] += count
+                row["last"] = max(row["last"], r["at"])
+                if r["task"] != "probe":
+                    row["tasks"].add(r["task"].partition(".copy-")[0])      # a copy works on its worker's task
+        hosts = []
+        for (host, port), row in sorted(rows.items(), key=lambda x: (-len(x[1]["tasks"]), -x[1]["requests"], x[0])):
+            ok = any(egress.allows(way, host, port) for way in parts)
+            hosts.append({"host": host, "port": port, "requests": row["requests"], "tasks": len(row["tasks"]),
+                          "last": row["last"], "allowed": ok, "uploads": _takes_uploads(egress.joined(host, port))})
+            if not ok:
+                word = egress.word_for(host, port)
+                (accept if word else never)[word or egress.joined(host, port)] = True
+        programs.append({"program": name, "runs": len(mine), "hosts": hosts, "more": sum(r["more"] for r in mine),
+                         "asked_nothing": sum(not r["hosts"] and not r["more"] for r in mine)})
+    line = "ham egress closed " + " ".join(f"--allow {shlex.quote(w)}" for w in accept) if accept else None
+    if args.json:
+        print(json.dumps({"mode": mode, "list": entries, "programs": programs, "accept": line,
+                          "cannot_allow": list(never)}, indent=1))
+        return 0
+    print({"off": "egress off: the agents have this machine's network as it is, and nothing is noted.",
+           "log": "egress log: the agents have this machine's network as it is, and the hosts they ask for are noted.",
+           "closed": "egress closed: the agents reach the hosts on this list and no other."}[mode]
+          + " (From node.json; an agent started with --egress or --allow of its own differs.)")
+    print("\nThe list" + ("" if mode == "closed" else ", which only `closed` would hold them to") + ":")
+    _egress_table([[x["host"], "from " + x["from"], "takes uploads" if x["uploads"] else ""] for x in entries])
+    span = f" in the last {args.since:g} day(s)" if args.since is not None else ""
+    if not runs:
+        print(f"\nNo run is logged{span}." + (" `ham egress log`, then a restart of the agent, begins a log."
+                                              if mode == "off" else ""))
+    for p in programs:
+        print(f"\nAsked for by {p['program']}{span}: {p['runs']} run(s), {p['asked_nothing']} of them for nothing through "
+              "the proxy")
+        if p["hosts"]:
+            _egress_table([["HOST", "REQUESTS", "TASKS", "LAST SEEN", "TODAY'S LIST", ""]] + [
+                [egress.joined(x["host"], x["port"]), str(x["requests"]), str(x["tasks"] or "check only"),
+                 time.strftime("%Y-%m-%d %H:%M", time.localtime(x["last"])), "allows" if x["allowed"] else "refuses",
+                 "takes uploads" if x["uploads"] else ""] for x in p["hosts"]])
+        if p["more"]:
+            print(f"  and {p['more']} request(s) for further names, too many to list one by one")
+    if line:
+        print("\nRead the list first: agents chose these hosts, and one may be there because text an agent read told it to "
+              "go there. Leave out what you do not know. This would allow all that the list lacks:\n\n  " + line)
+    if never:
+        print("\nNot to be allowed by these names (a server here or on the local network is allowed by its address and "
+              f"port, from 1024 up on this machine): {', '.join(never)}")
+    if any(x["uploads"] for x in [*entries, *(x for p in programs for x in p["hosts"])]):
+        print("\n`takes uploads`: anybody with an account there can receive what an agent sends to it.")
+    print("\n" + LOG_ONLY)
+    return 0
+
+
+def _egress_table(rows):
+    wide = [max(map(len, col)) for col in zip(*rows)]
+    for r in rows:
+        print(("  " + "  ".join(x.ljust(w) for x, w in zip(r, wide))).rstrip())
+
+
 def _agent_nodes(args, roots, mark, off, emit):
     """The nodes of `ham agent`, ready to serve, and their shared Pool. With `mark` (self-update is not `off`),
     every node shares one selfupdate.Keep: the code of this process follows the hub's."""
@@ -2671,6 +2817,15 @@ def main(argv=None) -> int:
             raise argparse.ArgumentTypeError(str(e)) from None
         return word
 
+    def days(text):
+        try:
+            n = float(text)
+        except ValueError:
+            n = -1
+        if not 0 < n < 1e5:
+            raise argparse.ArgumentTypeError(f"not a number of days: {text!r}")
+        return n
+
     def sandbox_flags(p):
         p.add_argument("--no-sandbox", action="store_true",
                        help="run each task's agent with no sandbox: it can do anything this user can (the default "
@@ -2986,6 +3141,19 @@ def main(argv=None) -> int:
                         "(`\"follow_clone\": true` in .ham-node/node.json keeps this for the clone)")
     harness_flags(p)
     sandbox_flags(p)
+    p = add("egress", cmd_egress, "your agents' network: which hosts they asked for and which the list allows; or set it: "
+                                  "off | log | closed")
+    p.description = ("With no mode: the mode, the list and where each entry comes from, the hosts agents asked for, and the "
+                     "line that would allow those the list lacks (read them first: agents chose them). With a mode: keep "
+                     "it in this clone's node.json; a running agent must be restarted. " + LOG_ONLY)
+    p.add_argument("mode", nargs="?", choices=("off", "log", "closed"),
+                   help="off: the network as it is; log: as it is, and the hosts asked for are noted; closed: only the "
+                        "hub, the agent program's own hosts and those you allow")
+    p.add_argument("--allow", action="append", metavar="HOST", type=allowed,
+                   help="add a host to those kept (repeat it), given as to `ham agent --allow`, which replaces them")
+    p.add_argument("--remove", action="append", metavar="HOST", type=allowed, help="take one you allowed off again")
+    p.add_argument("--since", type=days, metavar="DAYS", help="the report: only runs that ended in the last DAYS days")
+    p.add_argument("--json", action="store_true", help="the report as JSON")
     p = add("notes", cmd_notes, "notes left on the board task(s) this node holds since they were last read")
     p.add_argument("task", nargs="?")
     p.add_argument("--peek", action="store_true")
