@@ -2445,6 +2445,8 @@ def _egress_set(args, proj):
 def _takes_uploads(entry) -> bool:
     """Does this entry of a list, or host, let through one that takes uploads from anybody with an account?"""
     from . import drive, egress
+    if egress.takes_logs(entry):
+        return True
     under, name, _ = egress.parse_rule(entry)
     known = {*egress.UPLOADS, *(x for h in drive.HARNESSES.values() for x in h.hosts + h.connected)}
     return any(x.endswith("." + name) for x in known) if under else name in known
@@ -2465,7 +2467,7 @@ def _egress_report(args):
         return n.list_from(h, words)
     entries = [{"host": x, "from": where, "uploads": _takes_uploads(x)}
                for where, way in ways(n.harness.name) for x in egress.listed(way)]
-    programs, accept, never = [], {}, {}
+    programs, accept, left_out, never = [], {}, {}, {}
     for name in sorted({r["program"] for r in runs}):
         mine, parts, rows = [r for r in runs if r["program"] == name], [way for _, way in ways(name)], {}
         for r in mine:
@@ -2481,14 +2483,14 @@ def _egress_report(args):
             hosts.append({"host": host, "port": port, "requests": row["requests"], "tasks": len(row["tasks"]),
                           "last": row["last"], "allowed": ok, "uploads": _takes_uploads(egress.joined(host, port))})
             if not ok:
-                word = egress.word_for(host, port)
-                (accept if word else never)[word or egress.joined(host, port)] = True
+                word, full = egress.word_for(host, port), egress.joined(host, port)
+                (never if not word else left_out if egress.takes_logs(full) else accept)[word or full] = True
         programs.append({"program": name, "runs": len(mine), "hosts": hosts, "more": sum(r["more"] for r in mine),
                          "asked_nothing": sum(not r["hosts"] and not r["more"] for r in mine)})
     line = "ham egress closed " + " ".join(f"--allow {shlex.quote(w)}" for w in accept) if accept else None
     if args.json:
         print(json.dumps({"mode": mode, "list": entries, "programs": programs, "accept": line,
-                          "cannot_allow": list(never)}, indent=1))
+                          "left_out": list(left_out), "cannot_allow": list(never)}, indent=1))
         return 0
     print({"off": "egress off: the agents have this machine's network as it is, and nothing is noted.",
            "log": "egress log: the agents have this machine's network as it is, and the hosts they ask for are noted.",
@@ -2512,7 +2514,10 @@ def _egress_report(args):
             print(f"  and {p['more']} request(s) for further names, too many to list one by one")
     if line:
         print("\nRead the list first: agents chose these hosts, and one may be there because text an agent read told it to "
-              "go there. Leave out what you do not know. This would allow all that the list lacks:\n\n  " + line)
+              "go there. Leave out what you do not know. This would allow all that the list lacks"
+              + (", telemetry apart" if left_out else "") + ":\n\n  " + line)
+    if left_out:
+        print(f"\n{', '.join(left_out)}: telemetry, not needed for the work: left out of the line")
     if never:
         print("\nNot to be allowed by these names (a server here or on the local network is allowed by its address and "
               f"port, from 1024 up on this machine): {', '.join(never)}")

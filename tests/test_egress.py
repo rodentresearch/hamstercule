@@ -935,6 +935,33 @@ class Report(Case):
         self.assertIsNone(after["accept"])
         self.assertTrue(next(h for h in after["programs"][0]["hosts"] if h["host"] == "new.example")["allowed"])
 
+    def test_a_log_intake_is_left_out_of_the_line_but_can_be_named(self):
+        intake = "http-intake.logs.us5.datadoghq.com"
+        self.saw((intake, 443))
+        got, said = json.loads(self.ham("--json")), self.ham()
+        self.assertEqual((got["accept"], got["left_out"], got["cannot_allow"]), (None, [intake], []))
+        self.assertTrue(got["programs"][0]["hosts"][0]["uploads"])
+        self.assertIn(intake + ": telemetry, not needed for the work: left out of the line", said)
+        self.assertNotIn("ham egress closed", said)
+        self.saw((intake, 443), ("github.com", 443), ("new.example", 443))
+        got, said = json.loads(self.ham("--json")), self.ham()
+        self.assertEqual(got["accept"], "ham egress closed --allow github.com --allow new.example")
+        self.assertEqual(got["left_out"], [intake])
+        self.assertIn("\n  " + got["accept"] + "\n", said)
+        self.assertIn(f"note: {intake} can take uploads", self.ham("closed", "--allow", intake))
+        got = json.loads(self.ham("--json"))
+        self.assertEqual(got["left_out"], [])                               # allowed by name: no longer refused
+        self.assertIn({"host": intake + ":443", "from": f"you (--allow {intake})", "uploads": True}, got["list"])
+
+    def test_which_entries_take_uploads(self):
+        for x in ("http-intake.logs.us5.datadoghq.com", "http-intake.logs.datadoghq.eu:10516", "a.ddog-gov.com",
+                  "*.us5.datadoghq.com", "*.datadoghq.com", "*.datadoghq.com:8443", "*.com", "*.eu", "github.com",
+                  "*.github.com"):
+            self.assertTrue(cli._takes_uploads(x), x)
+        for x in ("notdatadoghq.com", "*.notdatadoghq.com", "datadoghq.com.example", "*.datadoghq.com.example",
+                  "a.notdatadoghq.com", "datadoghq.com", "pypi.org", "*.example"):
+            self.assertFalse(cli._takes_uploads(x), x)
+
     def test_setting_it(self):
         self.ham("log", "--allow", "a.example", "--allow", "A.example:443")
         self.assertEqual(json.loads(self.path.read_text())["egress_allow"], ["pypi", "a.example"])

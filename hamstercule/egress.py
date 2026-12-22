@@ -51,6 +51,9 @@ LOG_WAIT = 5                # seconds to wait for another process that writes to
 # Hosts that take uploads from anybody with an account there: allowed, they are a way out for what an agent can read.
 # So are the hosts of the model providers (drive.Harness.hosts), which `ham egress` marks as well.
 UPLOADS = ("github.com", "api.github.com", "registry.npmjs.org")
+# Log intakes, open to anybody with an account (Datadog's: https://docs.datadoghq.com/api/latest/logs/). No work needs
+# them, so `ham egress` does not suggest them.
+INTAKES = ("*.datadoghq.com", "*.datadoghq.eu", "*.ddog-gov.com")
 
 
 class Refused(Exception):
@@ -119,6 +122,13 @@ def parse_rule(text) -> tuple:
 def matches(rule, host, port) -> bool:
     under, name, p = rule
     return port == p and (host.endswith("." + name) if under else host == name)
+
+
+def takes_logs(entry) -> bool:
+    """Is this host under one of INTAKES, or does this wildcard entry overlap one? The port does not matter."""
+    under, name, _ = parse_rule(entry)
+    name = "." + name if under else name            # so `*.x` is under `*.x` itself, and the name `x` is not
+    return any(name.endswith(x[1:]) or under and x.endswith(name) for x in INTAKES)
 
 
 def public(address) -> bool:
