@@ -1,0 +1,15 @@
+{
+ "id": "T007.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T007/report.md"
+ },
+ "ctx": {
+  "item": "T007",
+  "part": "do",
+  "kind": "do",
+  "title": "The board shows which change the hub is checking now and which are queued",
+  "difficulty": "medium"
+ }
+}

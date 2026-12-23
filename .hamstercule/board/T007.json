@@ -1,0 +1,25 @@
+{
+ "id": "T007",
+ "title": "The board shows which change the hub is checking now and which are queued",
+ "body": "A handed-in task shows only `[checking]`, whether the hub is running its check or has not started it. It has no holder,\nso people read it as abandoned, and a task that depends on it looks blocked by something nobody is doing.\n\nWhat happened on this run (events.jsonl, 2026-12-22, US Eastern):\n- 22:10:16 T001 handed in, check `tests`. 22:13:03 T003 handed in, check `quick`.\n- 22:25:16 T001's check timed out after 900 s. 22:25:26 T003's check passed in 9.9 s, and T006, which waits on T003, opened.\nFor 12 minutes T003 showed `[checking]` with nobody on it, though its check had not begun, and nothing said why.\n\nWanted: `ham status`, `ham task list`, `ham task show` and the status page say which change the hub is checking now,\nwith which check and since when, and which changes are queued behind it. Wording is yours; for example:\n\n    T001 [checking: running `tests`, 13 min of at most 15]\n    T003 [checking: queued behind T001]\n    T006 [waiting on T003, which is queued for its check]\n\nWhere: hamstercule/board.py `work` (picks what to check, one change or one batch at a time), `run_check`, `batch`,\n`rows` and `text`; hamstercule/httpd.py `pill` and the status reply. Members see the board through the hub, so the\nfacts must reach them, not only the hub machine (`local/` files stay on the hub).\n\nMust not change: the order or rules of checking and landing, and the stored state names (`checking` and the rest are\ncompared as strings in many places, and `rows` feeds other code). Add to what is shown; do not rename states. A hub\nthat restarts in the middle of a check must not go on showing it as running. Batches, and checks run in parallel, on\nGitHub or on the cluster, must read correctly too: name every change being checked.\n\nNot part of this task: letting short checks go ahead of long ones, or changing check timeouts.\n\nNote: board.py and hub.py are `hot` files, so the hub also runs the full `tests` check on this change. That check timed\nout at 900 s for T001, so the run's owner may have to raise its limit before this can land.\n",
+ "kind": "do",
+ "check": "quick",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1797996363,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/board.py",
+  "hamstercule/hub.py",
+  "hamstercule/httpd.py",
+  "tests/test_board.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "While the hub runs a check, the task line names the check and how long it has run",
+  "A handed-in change whose check has not started is shown as queued, with the task or tasks it is behind",
+  "A task waiting on a dependency that is being checked or queued says so",
+  "A check past its time limit is shown as overdue, and one cut off by a hub restart is not shown as running",
+  "A joined member sees the same information as the hub machine"
+ ]
+}
