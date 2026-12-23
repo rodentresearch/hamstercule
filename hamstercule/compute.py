@@ -60,6 +60,7 @@ import fcntl
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -99,6 +100,55 @@ def host_wait(ws) -> int:
     except (TypeError, ValueError):
         sec = HOST_WAIT
     return max(STALE, sec)
+
+
+def budget(ws) -> tuple:
+    """(seconds a day, live jobs) one node may use: [compute] node_seconds_per_day and node_jobs, 0 for no limit."""
+    cfg = (getattr(ws, "cfg", None) or {}).get("compute") or {}
+    got = tuple(cfg.get(k, 0) for k in ("node_seconds_per_day", "node_jobs"))
+    if any(type(v) is not int or v < 0 for v in got):
+        raise HamError("[compute] node_seconds_per_day and node_jobs: whole numbers, 0 for no limit")
+    return got
+
+
+def exempt(by, priority) -> bool:
+    """The hub's own checks and evaluations, which no node's budget holds. Members never get these priorities."""
+    return by == "hub" and priority in ("check", "eval")
+
+
+def charged(j) -> int:
+    """Seconds a job counts for: its timeout while it is live, then what it ran (at most its timeout); none if it
+    was never placed. What it ran is what its executor measured (`run_seconds`); with no such word (it was canceled,
+    its executor went silent or is on older code), all the time since its placement: `started` is only when a beat
+    first named it, which can be as late as its end."""
+    if j["state"] in LIVE:
+        return j["timeout"]
+    if j.get("placed") is None:
+        return 0
+    ran = seconds(j.get("run_seconds"))
+    return min(j["timeout"], max(0, (j.get("ended") or 0) - j["placed"]) if ran is None else ran)
+
+
+def seconds(v) -> int | None:
+    """A run time an executor reports, in whole seconds rounded up; None when it is not one."""
+    if type(v) not in (int, float) or not math.isfinite(v) or v < 0:
+        return None
+    return math.ceil(v)
+
+
+def node_usage(jobs, by, now, spent=None) -> dict:
+    """What a node uses of its budget: {"active": its live jobs, "seconds": of the jobs it sent this UTC day}.
+    `jobs` are compute.json's, by id; `spent` its record of the jobs of the day it no longer keeps."""
+    day, active, seconds = now // 86400, 0, 0
+    if spent and spent.get("day") == day:
+        seconds = spent["nodes"].get(by, 0)
+    for j in jobs.values():
+        if j["by"] != by or exempt(by, j.get("priority")):
+            continue
+        active += j["state"] in LIVE
+        if j["t"] // 86400 == day:
+            seconds += charged(j)
+    return {"active": active, "seconds": seconds}
 
 
 HOME_INVENTORY = Path.home() / ".config" / "hamstercule" / "cluster.toml"      # for every run on this machine
@@ -249,6 +299,15 @@ def doctor(ws, broker, now=None) -> list:
     return out
 
 
+def check_link(name) -> str:
+    """One path of [round] link as a job carries it, which its executor joins to its data folder and to the job's:
+    relative, normalized, with no way out of either. Returned as given, or refused."""
+    if not isinstance(name, str) or not name or "\0" in name or os.path.isabs(name) \
+            or any(p in ("", ".", "..") for p in name.split("/")):
+        raise HamError(f"[round] link {name!r}: a path relative to the project, with no . or .. in it")
+    return name
+
+
 def request(body, ws) -> dict:
     """What a job asks for, checked: the command, the tar of its files (a blob), its resources and limits."""
     def num(k, default, lo, hi):
@@ -277,7 +336,8 @@ def request(body, ws) -> dict:
             "vram_gb": num("vram_gb", 1 if gpu else 0, 0, 1024) if gpu else 0.0,
             "ram_gb": num("ram_gb", 4, 0.1, 4096), "arch": str(body.get("arch") or "")[:20],
             "timeout": int(num("timeout", 3600, 10, 7 * 86400)),
-            "links": [str(x) for x in ws.cfg["round"]["link"]]}
+            "links": [check_link(Path(x).as_posix() if isinstance(x, str) and x else x)     # `data/` is `data`
+                      for x in ws.cfg["round"]["link"]]}
 
 
 def tar_names(ws, sha) -> set:
@@ -389,6 +449,37 @@ def fits(job, inv) -> str:
     return ""
 
 
+def able(job, name, inv) -> bool:
+    """Whether executor `name` of the inventory, with nothing else on it, has all this job asks for at once: its
+    GPU, RAM (its own and its host's), and that it is the one the job names, if it names one."""
+    ex = inv["executors"].get(name)
+    if ex is None or job.get("host") and job["host"] != name:
+        return False
+    if job["gpu"]:
+        if not any(g["vram_gb"] >= job["vram_gb"] and (not job["arch"] or g["arch"] == job["arch"]) for g in ex["gpus"]):
+            return False
+    elif job["heavy"] and ex["hub"]:
+        return False
+    host = inv["hosts"][ex["host"]]
+    return not (ex["ram_gb"] and job["ram_gb"] > ex["ram_gb"]
+                or host["ram_gb"] and job["ram_gb"] > host["ram_gb"] - host["reserve_gb"])
+
+
+def no_isolation(job, inv, seen) -> str:
+    """Why no executor that has registered (`seen`: each one's last beat) could run this isolated job, or "". One
+    that is only offline just now counts: the job waits for it."""
+    boxed = [n for n in inv["executors"] if (seen.get(n) or {}).get("isolated") is True and seen[n].get("runtime")]
+    if not boxed:
+        return "no isolated executor with a container runtime has registered"
+    if any(able(job, n, inv) for n in boxed):
+        return ""
+    asks = ([f"host {job['host']}"] if job.get("host") else []) + (
+        [f"a GPU with {job['vram_gb']:g} GB" + (f" and arch {job['arch']}" if job["arch"] else "")] if job["gpu"] else
+        ["a heavy CPU job"] if job["heavy"] else []) + [f"{job['ram_gb']:g} GB of RAM"]
+    return (f"this job must run isolated, and no isolated executor can take it ({', '.join(asks)}); the isolated "
+            f"ones: {', '.join(sorted(boxed))}")
+
+
 def fastest(inv) -> str | None:
     """The executor `--host fastest` names: the one a heavy CPU job goes to first when all are free (not the
     hub's guest; a CPU guest before a GPU one; the most cpu_speed x cpus)."""
@@ -434,6 +525,10 @@ def place(jobs, inv, live, now) -> list:
             if ex["ram_gb"] and sum(j["ram_gb"] for j in held[n]) + job["ram_gb"] > ex["ram_gb"]:
                 continue                                # the guest's own memory, as well as its host's
             if "heavy" in kinds[ex["host"]] or (job["heavy"] and not job["gpu"] and kinds[ex["host"]]):
+                continue
+            if job.get("isolated") and beat.get("isolated") is not True:
+                continue
+            if beat.get("isolated") and not job.get("container"):
                 continue
             if job.get("container") and not beat.get("runtime"):
                 continue                                # its image is built and run only where a runtime is
@@ -488,6 +583,8 @@ def reserve(job, exes, hosts, kinds, live, now) -> str | None:
             continue
         if now - beat.get("t", 0) > STALE or beat.get("draining") or job.get("container") and not beat.get("runtime"):
             continue
+        if job.get("isolated") and beat.get("isolated") is not True:        # it never goes there: nothing to keep
+            continue
         if low_disk(beat, ex):
             continue
         host = hosts[ex["host"]]
@@ -511,7 +608,7 @@ def code_of(seen) -> str:
 
 _LOCKS, _GUARD = {}, threading.Lock()       # the record's lock within this process, beside its flock across them
 SLIM = ("id", "state", "executor", "gpu_index", "ram_gb", "gpu", "heavy", "vram_gb", "arch", "priority", "t",
-        "requeued", "host")
+        "requeued", "host", "isolated")
 
 
 def slim(j) -> dict:
@@ -571,7 +668,9 @@ class Machine:
             for jid, j in mine.items():         # placed for this run at another's turn: taken as it was placed
                 own = st["jobs"].get(jid)
                 if own and own["state"] == "queued" and j.get("executor") in inv["executors"] \
-                        and j.get("requeued") == own.get("requeued"):  # not one sent back to the queue since
+                        and j.get("requeued") == own.get("requeued") \
+                        and not (own.get("isolated")        # nor one that must run isolated now, and was placed as not
+                                 and (rec["executors"].get(j["executor"]) or {}).get("isolated") is not True):
                     out.append((jid, j["executor"], j.get("gpu_index")))
             pool = {jid: slim(j) for jid, j in st["jobs"].items() if j["state"] in LIVE}
             for jid, n, i in out:
@@ -625,7 +724,14 @@ class Broker:
 
     def save(self, st):
         done = [j for j in st["jobs"].values() if j["state"] not in LIVE]
+        limited = ((getattr(self.ws, "cfg", None) or {}).get("compute") or {}).get("node_seconds_per_day")
         for j in sorted(done, key=lambda j: j.get("ended") or j["t"])[:max(0, len(done) - KEEP_JOBS)]:
+            day = self.clock() // 86400
+            if limited and j["t"] // 86400 == day and not exempt(j["by"], j.get("priority")):
+                if (st.get("spent") or {}).get("day") != day:       # a job forgotten still counts until its day ends
+                    st["spent"] = {"day": day, "nodes": {}}
+                nodes = st["spent"]["nodes"]
+                nodes[j["by"]] = nodes.get(j["by"], 0) + charged(j)
             st["jobs"].pop(j["id"], None)
             self.ws.p("local", "compute", f"{j['id']}.log").unlink(missing_ok=True)
         self.ws.p("local").mkdir(parents=True, exist_ok=True)
@@ -657,6 +763,13 @@ class Broker:
                                + ": a job that names it would wait for it; send it once it is back (`ham compute "
                                  "status`), or without --host")
         job["container"] = container(self.ws, tar_names(self.ws, job["tar"]))
+        if self.must_isolate():
+            job["isolated"] = True
+            if not job["container"]:
+                raise HamError("runner.require_wrap requires a project container for remote compute")
+            why = no_isolation(job, inv, self.load()["executors"])
+            if why:
+                raise HamError(why)
         if job["container"] and not any(e.get("runtime") for e in self.load()["executors"].values()):
             raise HamError(f"this project runs its jobs in a container ({job['container']}), and no executor of the "
                            "cluster has a container runtime yet: install one on a guest with `sh "
@@ -666,11 +779,52 @@ class Broker:
                    gpu_index=None, exit=None, outputs={}, error="")
         with self.ws.lock():
             st = self.load()
+            self.within_budget(st, job)
             st["jobs"][job["id"]] = job
             self.save(st)
         self.ws.event("compute_job", job=job["id"], by=by, gpu=job["gpu"], heavy=job["heavy"], task=task,
                       **({"host": job["host"]} if job["host"] else {}))
         return job
+
+    def must_isolate(self) -> bool:
+        """Whether the run's jobs run only isolated: [runner] require_wrap, as it is now."""
+        return bool(((getattr(self.ws, "cfg", None) or {}).get("runner") or {}).get("require_wrap"))
+
+    def isolate(self, j, now, must) -> bool:
+        """Hold a job that has not started to the isolation the run asks for now (`must`), whatever it asked for
+        when the job was sent. One with no container can never run isolated: it fails. Whether the job changed."""
+        was = j.get("isolated")
+        if must:
+            j["isolated"] = True
+        if j.get("isolated") and not j.get("container"):
+            j.update(state="failed", ended=now, executor=None, gpu_index=None, placed=None,
+                     error="runner.require_wrap requires a container on an isolated executor, and this job has none: "
+                           "give the project a Dockerfile or [compute] image, and send it again")
+            self.ws.event("compute_not_isolated", job=j["id"])
+            return True
+        return j.get("isolated") != was
+
+    def within_budget(self, st, job):
+        """Refuses a job that would take its node past the run's limits (`budget`). Called under the lock."""
+        if exempt(job["by"], job["priority"]):
+            return
+        most, live = budget(self.ws)
+        if not (most or live):
+            return
+        got = node_usage(st["jobs"], job["by"], job["t"], st.get("spent"))
+        if live and got["active"] >= live:
+            raise HamError(f"{job['by']} has {got['active']} compute job(s) queued or running, and the limit is {live} "
+                           "([compute] node_jobs): wait for one to end, or cancel one")
+        if most and got["seconds"] + job["timeout"] > most:
+            raise HamError(f"this job reserves {job['timeout']}s (its timeout), and {job['by']} has "
+                           f"{max(0, most - got['seconds'])}s left of {most}s today ([compute] node_seconds_per_day): "
+                           "give it a shorter timeout, wait for a running job to end and free what it did not use, or "
+                           "send it after 00:00 UTC")
+
+    def usage(self, by) -> dict:
+        """`node_usage` of one node now, with the jobs of the day no longer kept."""
+        st = self.load()
+        return node_usage(st["jobs"], by, self.clock(), st.get("spent"))
 
     def orphans(self, st, now) -> list:
         """Fails each queued job whose named executor (`host`) has not been heard from for the host wait
@@ -716,7 +870,7 @@ class Broker:
         with self.ws.lock():
             st = self.load()
             st["executors"][name] = {**{k: seen.get(k) for k in ("load", "free_ram_gb", "gpus", "cpus", "code", "draining",
-                                                                  "runtime", "images", "disk", "image_disk")
+                                                                  "runtime", "images", "disk", "image_disk", "isolated")
                                         if k in seen}, "t": now}
             if now - (st.get("heard") or 0) > STALE:    # it heard no executor before this one: silence counts from now
                 st["resumed"] = now
@@ -725,6 +879,10 @@ class Broker:
                 j = st["jobs"].get(str(f.get("id")))
                 if j and j.get("executor") == name and j["state"] in LIVE:
                     self.finish(j, f, now)
+            must = self.must_isolate()
+            for j in st["jobs"].values():
+                if j["state"] == "queued":
+                    self.isolate(j, now, must)
             self.orphans(st, now)
             stop = []
             for j in st["jobs"].values():
@@ -766,6 +924,14 @@ class Broker:
                     j["told"] = True
                 if j.get("executor") == name and j["state"] == "placed" and j["id"] in ran:
                     j.update(state="running", started=now)      # the hub's lease ceiling follows it from here
+            for job in list(start):             # the last word before it is handed over: a job placed earlier, too
+                self.isolate(job, now, must)
+                if job["state"] == "placed" and job.get("isolated") and seen.get("isolated") is not True:
+                    job.update(state="queued", executor=None, gpu_index=None, placed=None,
+                               requeued=(job.get("requeued") or 0) + 1)
+                    job.pop("told", None)
+                if job["state"] != "placed":
+                    start.remove(job)
             self.save(st)
         slots = (inventory(self.ws)["executors"].get(name) or {}).get("slots", 1)
         return {"start": start, "stop": stop, "every": BEAT, "slots": slots}
@@ -794,6 +960,9 @@ class Broker:
         j.update(state="done" if f.get("exit") == 0 else "failed", exit=f.get("exit"), ended=now,
                  outputs={str(k): str(v) for k, v in outs.items() if re.fullmatch(r"[0-9a-f]{64}", str(v))},
                  error=str(f.get("error") or "")[:500], timed_out=bool(f.get("timed_out")))
+        ran = seconds(f.get("run_seconds"))
+        if ran is not None:
+            j["run_seconds"] = min(ran, j["timeout"])
         image = f.get("image") if isinstance(f.get("image"), dict) else None
         if image:                                       # what it ran in, by digest
             j["image"] = {k: str(image[k])[:200] for k in ("ref", "id", "digest", "hash", "runtime") if image.get(k)}
@@ -827,10 +996,13 @@ class Broker:
         """One job; while it waits, with `ahead`: how many queued jobs are placed before it."""
         jobs = self.load()["jobs"]
         j = jobs.get(jid)
-        if j and j["state"] == "queued" and j.get("host"):     # its executor gone: no beat of it would end it
+        must = self.must_isolate()
+        # Its executor gone, or no container to run isolated in: no beat may come that would end it.
+        if j and j["state"] == "queued" and (j.get("host") or (must or j.get("isolated")) and not j.get("container")):
             with self.ws.lock():
-                st = self.load()
-                if self.orphans(st, self.clock()):
+                st, now = self.load(), self.clock()
+                changed = [x for x in st["jobs"].values() if x["state"] == "queued" and self.isolate(x, now, must)]
+                if self.orphans(st, now) or changed:
                     self.save(st)
                 jobs = st["jobs"]
                 j = jobs.get(jid)

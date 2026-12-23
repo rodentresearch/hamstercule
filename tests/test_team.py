@@ -143,12 +143,15 @@ class Shared(unittest.TestCase):
         self.assertTrue(all(m["qualified"] for m in t.hub.team()["members"].values()))
         idea = t.nodes["carol"].share("idea", "warm start", summary="starting from the champion beats starting from zero")
         self.assertEqual((idea["ok"], idea["id"]), (True, "K001"))
-        v = t.play()
+        with unittest.mock.patch.dict(os.environ, HAM_RESEARCH_MODEL="test-model"):
+            v = t.play()
         st = t.ws.state()
         self.assertEqual(v["status"], "done")
         self.assertAlmostEqual(st["champion"]["score"], -38 * 0.25 ** 2)
         rec = t.ws.record()
         self.assertTrue(all(e["node"] in t.nodes for e in rec))
+        self.assertTrue(all(e.get("model") == "test-model" for e in rec))
+        self.assertTrue(all(e.get("family") == t.hub.team()["members"][e["node"]]["family"] for e in rec))
         self.assertIn(st["champion"]["node"], t.nodes)
         # independence: nobody solo-verified their own draft
         prover = {e["task"]: e["node"] for e in t.events("leased") if ".prove." in e["task"]}

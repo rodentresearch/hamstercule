@@ -836,6 +836,63 @@ def cmd_metrics(args):
     print(json.dumps(m, indent=1) if args.json else metrics.text(m) + (f"\n\n{extra}" if extra else ""))
 
 
+def cmd_audits(args):
+    """`ham audits [--json]`: the attempts sampled for review, the dead ends deferred, signals, activity alerts and
+    replays, read from the run's records. Changes nothing. `--run-one` replays one pending attempt instead."""
+    from .audits import review_rows, source
+    ws = _ws(args)
+    from . import monitor, replay, signals
+    # Members' words, each a label on one line of ours: control characters written out, then no live fence tag.
+    esc = lambda x: messages.defuse(standing.visible(str(x), ""))
+    if args.run_one:
+        why = replay.blocked(ws)
+        if why:
+            raise HamError(why)
+        result = replay.run_once(ws)
+        if args.json:
+            print(json.dumps(result, indent=1))
+        elif result is None:
+            print("no replay ready within budget")
+        else:
+            was, now = (esc("none" if result.get(k) is None else result[k]) for k in ("original_score", "rerun_score"))
+            print(f"{esc(result.get('source'))} replay {esc(result.get('status'))}: {esc(result.get('reason'))}\n"
+                  f"  original_score {was}; rerun_score {now}")
+        return 0
+    records = ws.record()
+    flagged = set(signals.report(ws, records)["investigate"])
+    events = ws.read_jsonl(ws.p("events.jsonl"))
+    rows = review_rows(records, events)
+    selected = {r["source"] for r in rows if r["kind"] == "sample"}
+    for e in records:
+        src = source(e)
+        if src in flagged and src not in selected:
+            rows.append({"source": src, "kind": "signal", "reason": "score gap or repeated losses",
+                         "draft": e.get("draft"), "commit": e.get("commit")})
+    rows += monitor.alerts(events, int(time.time()))        # advisory: listed here, and nothing acts on them
+    for row in ws.read_jsonl(ws.p("local", "audit-results.jsonl")):
+        if isinstance(row, dict):
+            rows.append({**row, "kind": "replay"})
+    if args.json:
+        print(json.dumps(rows, indent=1))
+        return 0
+    if not rows:
+        print("no audits yet: no samples, deferred dead ends, signals, activity alerts or replays")
+        return 0
+    for r in rows:
+        src, kind = esc(r.get("source")), esc(r.get("kind"))
+        # An alert's source is a name its owner chose: our words go first, so it cannot start the line as a heading.
+        print((f"activity alert for {src}" if kind == "activity" else f"{src} {kind}") + f": {esc(r.get('reason'))}")
+        details = [f"{k} {esc(r[k])}" for k in ("node", "gate_score", "claimed_score", "commit", "verifier", "status", "original_score", "rerun_score")
+                   if r.get(k) is not None and not (k == "node" and r.get("kind") == "activity")]     # its source is the node
+        if r.get("draft"):
+            details.append(f"draft {esc(r['draft'])}")
+        if details:
+            print("  " + "; ".join(details))
+        if r.get("statement"):
+            print(f"  statement: {esc(r['statement'])}")
+    return 0
+
+
 INIT_NEXT = "next: ham hub password --url <address members reach>   then   ham hub serve"
 
 
@@ -3322,6 +3379,9 @@ def main(argv=None) -> int:
     add("resume", locked(cmd_resume), "continue a halted run")
     add("metrics", cmd_metrics, "what the run can say about itself: lapsed leases, rework, disagreement, self-checks"
         ).add_argument("--json", action="store_true")
+    p = add("audits", cmd_audits, "list samples, deferred findings, signals, activity alerts and local replay evidence")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--run-one", action="store_true", help="run one pending evaluator replay within budget")
 
     p = add("hub", cmd_hub, "host shared runs: setup | new REPO | invite EMAIL | link --people N | link off L1 | links | "
             "people | vouch PERSON [--undo] | notes [PERSON] | remove PERSON | runs | init | password | mirror REPO|code-only|everything|off | revoke AGENT | key | serve | cycle | discord URL | require-code [SHA|hub|off] | "

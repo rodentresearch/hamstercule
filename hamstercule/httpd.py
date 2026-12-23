@@ -1219,6 +1219,9 @@ def serve(hub, host="127.0.0.1", port=8790, every=None, out=None, trust_headers=
                 with hub.changed:
                     hub.changed.wait(2)
         hub.spawn(worker)                   # shutdown() stops it before the last publish
+        if hub.ws.cfg["round"].get("audit_runs_per_day"):
+            from . import replay
+            hub.spawn(replay.worker, hub)
 
         out(f"hub for {hub.ws.cfg['problem']['name'] or hub.root.name}: http://{host}:{server.server_address[1]}/ "
             f"(clock tick every {every}s)")

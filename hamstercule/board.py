@@ -2366,6 +2366,9 @@ def run_check(hub, name, commit) -> dict:
         wall = round(time.time() - t0, 1)
         ran = got.pop("ran", None)          # the job record's run time; its queue time is `queued`, apart from it
         return {**res, **got, "seconds": wall if ran is None else ran}
+    why = gate.unwrapped(ws.cfg)
+    if why:                                 # infra: the change waits for the config, and is not sent back for it
+        return {**res, "ok": False, "exit": None, "tail": why, "error": why}
     if wrap and "{cmd}" not in wrap:
         return {**res, "ok": False, "tail": "[runner] wrap has no {cmd} placeholder"}
     tmp = Path(tempfile.mkdtemp(prefix="ham-check-"))
@@ -2558,7 +2561,7 @@ def sent_back(item, by="", most=10) -> str:
 # it, or GitHub Actions did not run it (compute.py, run_remote and actions.py write these). A check the executor
 # itself timed out is not here: a change can hang.
 INFRA = ("no longer runs it", "went silent", "it ran past its time", "the job is gone", "not run on the cluster",
-         "not run on GitHub Actions", "has not been heard from")
+         "not run on GitHub Actions", "has not been heard from", gate.NO_WRAP)      # the last: the hub's own config
 
 
 def infra(check) -> str:

@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import gate, messages, render
+from . import audits, gate, messages, render
 from .standing import ids_in, named_withheld     # `standing` is a run's standing instructions here
 from .ws import WS, HamError, Workspace
 
@@ -283,12 +283,13 @@ def check_claim(ws, st, t):
                     "three, the chosen one included")
     slot = t.ctx.get("slot") or {}
     mine = {slot.get("base"), *(slot.get("also") or [])}        # building on these is the assignment
-    twin = nearest(label, [e for e in ws.record() if e["round"] < st["round"] and key(e) not in mine])
+    blind = render.blind(slot)      # told of no other attempt, so not compared with any
+    twin = None if blind else nearest(label, [e for e in ws.record() if e["round"] < st["round"] and key(e) not in mine])
     if twin and not (isinstance(c.get("differs"), str) and c["differs"].strip()):
         errs.append(f"approach: {key(twin)} already tried nearly this ({twin['approach']!r}; it ended {twin['status']}). "
                     "Choose another approach, or keep this one and say in `differs` what this attempt changes and "
                     "why the result that ended the earlier one does not apply to it")
-    taken = sibling(ws, st, t.id, label) if label and not ws.cfg["round"]["control"] else None
+    taken = sibling(ws, st, t.id, label) if label and not blind and not ws.cfg["round"]["control"] else None
     if taken:
         errs.append(f"approach: {taken[0].rsplit('.', 1)[1]} of this round took nearly this approach first ({taken[1]!r}). "
                     "Two provers of one round do not hand in the same approach: this draft has to take another")
@@ -299,9 +300,12 @@ def check_claim(ws, st, t):
     else:
         led = ws.ledger()
         known, gone = {e["id"] for e in led}, superseded(led)
+        lost = unsupported(led, gone) if gone else {}
         for x in uses:
             if x not in known:
                 errs.append(f"uses: {x} is not in the ledger; ledger.md lists the entries there are")
+            elif x in lost:
+                errs.append(f"uses: {x} no longer stands: it depends on {', '.join(lost[x])}, overturned by {gone[x]}")
             elif x in gone:
                 errs.append(f"uses: {x} was superseded by {gone[x]}, which replaces it: build on {gone[x]} instead")
     ids = set()
@@ -371,7 +375,8 @@ def check_verdict(ws, st, t):
         _req(c, "what", str, errs, w)
         _req(c, "result", str, errs, w, ("pass", "fail", "not_checked"))
     objections = _objections(v, errs)
-    ledger_ids = {e["id"] for e in ws.ledger()}
+    led = ws.ledger()
+    ledger_ids = {e["id"] for e in led}
     for key in ("confirmed", "refuted"):      # what is confirmed enters the ledger as written: text, nothing else
         for i, f in enumerate(_list(v, key, errs)):
             w = f"{key}[{i}]."
@@ -388,11 +393,24 @@ def check_verdict(ws, st, t):
                 for x in f.get("supersedes", []):
                     if x not in ledger_ids:
                         errs.append(f"{w}supersedes: {x} is not in the ledger; name an entry ledger.md lists")
-    dirs = ws.directions()
+    dirs, gone = ws.directions(), None
     for i, f in enumerate(v.get("confirmed") or []):
         w = f"confirmed[{i}]."
         if not isinstance(f, dict):
             continue
+        deps = f.get("depends_on", [])
+        if not isinstance(deps, list) or not all(isinstance(x, str) for x in deps):
+            errs.append(f"{w}depends_on: a list of ledger ids, e.g. [\"E004\"]")
+        elif deps:
+            if gone is None:    # what falls once this verdict's own findings are in
+                olds = [x for c in v["confirmed"] if isinstance(c, dict) and isinstance(c.get("supersedes"), list)
+                        for x in c["supersedes"] if isinstance(x, str)]
+                gone = superseded([*led, {"id": "this verdict", "supersedes": olds}])
+            for x in deps:
+                if x not in ledger_ids:
+                    errs.append(f"{w}depends_on: {x} is not in the ledger; name an entry ledger.md lists")
+                elif x in gone:
+                    errs.append(f"{w}depends_on: {x} no longer stands (overturned by {gone[x]}); depend only on live entries")
         kind = f.get("kind", "fact")
         if kind not in ("result", "fact", "dead_end"):
             errs.append(f"{w}kind: result, fact or dead_end")
@@ -603,6 +621,41 @@ def starts(ws, st, asked) -> list:
     return out
 
 
+def independent(ws, st, asked, begin, dirs):
+    """Turn slots the plan already has into blind ones, in place; none is added, and a slot with `from` is kept.
+
+    round.blind_pair_percent: the chance that the last slot takes the direction of the one before it, both from the
+    same bare start, to see what two provers who know of no other attempt make of one claim. Otherwise
+    round.revisit_percent: the chance that one slot goes, from a bare start, to a still open direction off the plan
+    where an earlier attempt was scored or rejected. Neither takes a plan's only slots on untried directions, nor
+    uses a direction whose own words cite the run's results."""
+    cfg = ws.cfg["round"]
+    pair, again = cfg.get("blind_pair_percent", 0), cfg.get("revisit_percent", 0)
+    if not (pair or again) or cfg["control"] or len(asked) < 2:
+        return
+    rng, rec = random.Random(f"{st.get('created')}/{st['round']}/blind"), ws.record()
+    now, bare = [s["direction"] for s in asked], {"mode": "control", "base": None, "also": []}
+    new = set(now) - {e["direction"] for e in rec}
+    covers = lambda left: not new or bool(new & set(left))
+
+    def plain(did):
+        d = dirs.get(did) or {}
+        return d.get("status") == "open" and d.get("kind") != "combine" \
+            and not CITE.search(f"{d.get('title')} {d.get('claim')}")
+
+    if rng.random() * 100 < pair and not any(s.get("from") for s in asked[-2:]) and plain(now[-2]) and covers(now[:-1]):
+        for i in (-2, -1):      # the plan's note may say what others tried: a blind slot gets none
+            asked[i], begin[i] = {"direction": now[-2], "note": ""}, {**bare, "blind_pair": True}
+        return
+    if rng.random() * 100 >= again:
+        return
+    spot = next((i for i in reversed(range(len(asked))) if not asked[i].get("from") and covers(now[:i] + now[i + 1:])), None)
+    found = [e for e in rec if e["status"] in ("scored", "rejected") and e["direction"] not in now and plain(e["direction"])]
+    if spot is not None and found:
+        e = rng.choice(found)
+        asked[spot], begin[spot] = {"direction": e["direction"], "note": ""}, {**bare, "revisit_of": key(e)}
+
+
 def sibling(ws, st, tid, label):
     """Another prover of the same round who took nearly this approach first: (its task, its label), or None.
     A draft already accepted came first, whatever anyone reserved after it. Among the rest, first is whoever
@@ -615,6 +668,8 @@ def sibling(ws, st, tid, label):
         if other == tid or "item" in rec or other.rsplit(".", 1)[0] != tid.rsplit(".", 1)[0]:
             continue
         if rec.get("state") == "failed" or other in st["failed"]:     # it handed in nothing: it took nothing
+            continue
+        if rec.get("blind"):        # a blind slot's approach is compared with nobody's
             continue
         theirs = rec.get("approach")
         if rec.get("state") in ("submitted", "done"):      # what it handed in is what it took
@@ -636,6 +691,8 @@ def reserve(ws, st, tid, label, now) -> tuple:
     if ws.cfg["round"]["control"]:
         return True, "This round is a control: approaches are not compared."
     slot = t.ctx["slot"]
+    if render.blind(slot):
+        return True, "This slot is a control: its approach is not compared with any other."
     was = {k: rec[k] for k in ("approach", "approach_t") if k in rec}
     rec.update(approach=label, approach_t=rec.get("approach_t", now) if rec.get("approach") == label else now)
     taken = sibling(ws, st, tid, label)
@@ -824,6 +881,7 @@ def exit_plan(ws, st):
     asked = [{"direction": s["direction"], "note": s.get("note", ""), **({"from": s["from"]} if s.get("from") else {})}
              for s in plan["slots"]]
     begin = starts(ws, st, asked)
+    independent(ws, st, asked, begin, dirs)
     control = ws.cfg["round"]["control"]        # a control round stays plain: nothing is added to it
     pair = combination(ws) if st.pop("combine_due", False) and not control else None
     st.pop("respread", None)
@@ -933,7 +991,23 @@ def run_gates(ws, todo):
 
     def one(job):
         try:
+            capture = not job.get("final") and ws.cfg["round"].get("audit_runs_per_day")
+            if capture:
+                try:                # bookkeeping for a later replay: its errors never cost a candidate its score
+                    from . import replay
+                    digest = replay.artifact_digest(ws, job["artifact"])
+                    evaluator = replay.evaluator_digest(ws)
+                    capture = digest and not ws.tampered()
+                except Exception:
+                    capture = False
             res = evaluate(ws, job, incumbent)
+            if capture:
+                try:                # kept only if what was scored, and what scored it, stood still the whole time
+                    if (not ws.tampered() and evaluator == replay.evaluator_digest(ws)
+                            and digest == replay.artifact_digest(ws, job["artifact"])):
+                        res.update(artifact_sha256=digest, evaluator_sha256=evaluator)
+                except Exception:
+                    pass
             if held and res.get("ok") and not job.get("final"):
                 score_heldout(ws, job["source"], job["artifact"])
             return res
@@ -969,6 +1043,12 @@ def exit_verify(ws, st):
              "resume": "", "t": int(time.time()), "mode": s.get("mode", "refine"), "parent": s.get("base"),
              "also": s.get("also") or [], "approach": "", "near": None,
              "node": task_field(st, f"{R}.prove.{slot}", "node"), "commit": task_field(st, f"{R}.prove.{slot}", "sub")}
+        # Descriptive labels captured at submission. They never affect who can verify a result.
+        for label in ("family", "model", "model_source"):
+            value = task_field(st, f"{R}.prove.{slot}", label)
+            if value:
+                e[label] = value
+        e.update({k: s[k] for k in ("blind_pair", "revisit_of") if s.get(k)})
         entries.append(e)
         if not claim:
             continue
@@ -983,6 +1063,8 @@ def exit_verify(ws, st):
         if cand:
             g = ws.read_json(d / "gate.json", {"ok": False, "error": "the gate did not run"})
             e.update(gate_ok=bool(g.get("ok")), gate_score=g.get("score"))
+            if g.get("artifact_sha256"):
+                e.update(artifact_sha256=g["artifact_sha256"], evaluator_sha256=g["evaluator_sha256"])
             beat = [before[k] for k in (e["parent"], *e["also"]) if k in before] if e["mode"] == "combine" else []
             if not g.get("ok"):
                 e["objections"].append({"by": "gate", "severity": "fatal", "text": g.get("error", "gate failed")})
@@ -1038,6 +1120,7 @@ def exit_verify(ws, st):
         if mode == "satisfy":
             st["solved"] = True
         ws.event("champion", **st["champion"])
+    audits.sample(entries, ws.cfg["round"]["audit_percent"])
     for e in entries:
         ws.append_jsonl(ws.p("record.jsonl"), e)
     ws.write_json(rd / "results.json", entries)
@@ -1176,8 +1259,13 @@ def enter_ledger(ws, st, verdicts, results) -> list:
 
     Nothing enters from a draft held back for a person to look at (the held-out evaluator or a surprising jump),
     nor what a verifier who accepted a draft confirmed when another verifier of it rejected it, nor a statement
-    one of the draft's verifiers refuted."""
+    one of the draft's verifiers refuted, nor one that depends on an entry that no longer stands (the event
+    `finding_unsupported` says so). With round.independent_dead_ends, a dead end enters only from an accepted
+    draft, with a rerun reported by a different verified owner. Deferred findings are available in ham audits."""
     r, R, dirs, added = st["round"], rid(st["round"]), ws.directions(), []
+    strict = ws.cfg["round"].get("independent_dead_ends", False)
+    members = ((ws.team() or {}).get("members") or {}) if strict else {}
+    deferred = []
     led = ws.ledger()
     known = {x["id"] for x in led}
     refuted = {}                # slot -> (claim ids, statements) that one of its verifiers found false
@@ -1197,7 +1285,19 @@ def enter_ledger(ws, st, verdicts, results) -> list:
                 continue
             if f.get("claim") and str(f["claim"]) in ids or near(f["statement"], said):
                 continue
-            kind = f.get("kind", "fact")
+            kind, deps = f.get("kind", "fact"), list(dict.fromkeys(f.get("depends_on", [])))
+            if deps:            # the ledger may have moved since the verdict was checked
+                gone = superseded([*led, {"id": "this finding", "supersedes": f.get("supersedes", [])}])
+                lost = [x for x in deps if x not in known or x in gone]
+                if lost:
+                    ws.event("finding_unsupported", source=f"{R}/{slot}", verifier=tid,
+                             statement=f["statement"][:300], depends_on=lost)
+                    continue
+            if strict and kind == "dead_end":
+                why = audits.dead_end_hold(members, made, ver, e, v, f)
+                if why:
+                    deferred.append((slot, tid, f["statement"], why))
+                    continue
             how = ("checked" if kind == "result" and e["status"] == "accepted" and e.get("gate_ok") else
                    "reproduced" if f.get("basis") == "reran" else "interpretive")
             apart = bool(ver and not ver.get("self_check") and ver["owner"] != (made or {}).get("owner"))
@@ -1208,17 +1308,23 @@ def enter_ledger(ws, st, verdicts, results) -> list:
                    "round": r, "verified_by": tid, "t": int(time.time()), "claim_type": how,
                    "wording": wording({"kind": kind, "statement": f["statement"], "conditions": str(f.get("conditions") or "")}),
                    "supersedes": [x for x in f.get("supersedes", []) if x in known],
+                   **({"depends_on": deps} if deps else {}),
                    "produced_by": [made] if made else [], "verifier": ver, "independent": int(apart),
                    "families": [ver["family"]] if apart and ver.get("family") else []}
             ws.append_jsonl(ws.p("ledger.jsonl"), new)
             led.append(new)
             known.add(new["id"])
             ws.event("ledger_added", id=new["id"], what=kind, how=how, statement=new["statement"][:300])
-            supersede(ws, dirs, new)
+            supersede(dirs, new, led)
             for d in new["excludes"]:
                 if d in dirs:
                     dirs[d].update(status="excluded", excluded_by=new["id"])
             added.append(new)
+    for slot, tid, statement, why in deferred:
+        if not any(a["origin"] == f"{R}/{slot}" and a["kind"] == "dead_end" and a["statement"] == statement
+                   for a in added):  # another verifier may have independently confirmed it
+            ws.event("dead_end_deferred", source=f"{R}/{slot}", verifier=tid,
+                     statement=statement[:300], reason=why)
     ws.write_json(ws.p("directions.json"), dirs)
     return added
 
@@ -1349,6 +1455,15 @@ def policy(ws, st, t: Task) -> dict:
         out["deny"] = deny
     if other:
         out["other_family"] = True
+    if t.role == "prover" and render.blind(slot):       # better done by another model family than its pair's, or
+        out["blind"] = True                             # than the attempt it revisits (see `Hub.on_want`)
+        if slot.get("blind_pair"):
+            out["pair"] = next((f"{R}.prove.{s['slot']}" for s in slots(ws, st["round"])
+                                if s.get("blind_pair") and s["slot"] != slot["slot"]), None)
+        else:
+            old = next((e for e in ws.record() if key(e) == slot["revisit_of"]), {})
+            member = ((ws.team() or {}).get("members") or {}).get(old.get("node")) or {}
+            out["avoid_family"] = old.get("family") or member.get("family")
     return out
 
 
@@ -1369,14 +1484,23 @@ def who(ws, st, tid) -> dict | None:
             **({"self_check": True} if rec.get("self_check") else {})}
 
 
-def supersede(ws, dirs, entry):
-    """A new entry replaces older ones. Nothing is deleted: the old entries stay in the ledger, marked by what
-    replaced them. A direction that only an overturned dead end excluded is open again."""
-    for old in entry.get("supersedes", []):
-        for d in dirs.values():
-            if d.get("excluded_by") == old and d["id"] not in entry.get("excludes", []):
-                d.update(status="open", reopened_by=entry["id"])
-                d.pop("excluded_by", None)
+def supersede(dirs, entry, ledger):
+    """A new entry replaces older ones, and what depended on those falls with them. Nothing is deleted: the old
+    entries stay in the ledger, marked by what overturned them. A direction that only fallen dead ends excluded is
+    open again; one that a standing dead end also excludes stays excluded, by that one. `ledger` has the new entry."""
+    if not entry.get("supersedes"):
+        return
+    gone = superseded(ledger)
+    standing = {d: e["id"] for e in ledger if e.get("kind") == "dead_end" and e["id"] not in gone
+                for d in e.get("excludes") or []}
+    for d in dirs.values():
+        if gone.get(d.get("excluded_by")) != entry["id"] or d["id"] in entry.get("excludes", []):
+            continue
+        if d["id"] in standing:
+            d["excluded_by"] = standing[d["id"]]
+        else:
+            d.update(status="open", reopened_by=entry["id"])
+            d.pop("excluded_by")
 
 
 def issue(ws, st, t: Task, errors, now=0):
@@ -1610,7 +1734,7 @@ def ledger_add(ws, kind, statement, conditions, evidence, excludes=(), supersede
              "wording": wording({"kind": kind, "statement": statement, "conditions": conditions})}
     ws.append_jsonl(ws.p("ledger.jsonl"), entry)
     ws.event("ledger_added", id=eid, what=kind, how="vouched", statement=statement[:300])
-    supersede(ws, dirs, entry)
+    supersede(dirs, entry, ws.ledger() if supersedes else [])
     if kind == "dead_end":
         for d in excludes:
             dirs[d].update(status="excluded", excluded_by=eid)
@@ -1621,8 +1745,23 @@ def ledger_add(ws, kind, statement, conditions, evidence, excludes=(), supersede
 
 
 def superseded(ledger) -> dict:
-    """{old id: the id that replaced it}."""
-    return {old: e["id"] for e in ledger for old in e.get("supersedes", [])}
+    """{id that no longer stands: the id that overturned it}. An entry falls when another supersedes it, or when one
+    it depends on, at any remove, falls. One pass is enough: an entry only ever depends on earlier ones."""
+    gone = {old: e["id"] for e in ledger for old in e.get("supersedes", [])}
+    if gone:
+        for e in ledger:
+            if e.get("depends_on") and e["id"] not in gone:
+                lost = next((x for x in e["depends_on"] if x in gone), None)
+                if lost:
+                    gone[e["id"]] = gone[lost]
+    return gone
+
+
+def unsupported(ledger, gone) -> dict:
+    """{id: the dependencies it lost}, for the entries of `gone` (superseded(ledger)) that nothing replaced."""
+    replaced = {old for e in ledger for old in e.get("supersedes", [])}
+    return {e["id"]: [x for x in e.get("depends_on") or [] if x in gone] for e in ledger
+            if e["id"] in gone and e["id"] not in replaced}
 
 
 def near(statement, ledger) -> list:

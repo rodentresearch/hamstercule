@@ -84,6 +84,18 @@ class Placement(unittest.TestCase):
         return {"id": f"J{n:012x}", "state": "queued", "t": n, "gpu": False, "heavy": False, "vram_gb": 0.0,
                 "ram_gb": 4.0, "arch": "", "priority": "train", **kw}
 
+    def test_isolation_survives_shared_placement(self):
+        inv = self.inv()
+        live = {n: {"t": 1000, "runtime": "podman"} for n in NAMES.values()}
+        job = compute.slim(self.job(1, container=True, isolated=True))
+        jobs = {job["id"]: job}
+        self.assertFalse(compute.place(jobs, inv, live, 1000))
+        live["pve2-cpu"]["isolated"] = True
+        self.assertEqual(compute.place(jobs, inv, live, 1000), [(job["id"], "pve2-cpu", None)])
+        for x in live.values():
+            x["isolated"] = True
+        self.assertFalse(compute.place({"raw": self.job(2)}, inv, live, 1000))
+
     def test_each_job_goes_where_the_rules_say(self):
         inv, now = self.inv(), 1000
         live = {n: {"t": now} for n in NAMES.values()}

@@ -1077,6 +1077,7 @@ class Hub:
         x = (turn.board["items"].get(item) or {}) if item else {}
         open_ = [f"the reasons the last attempt was sent back: {'; '.join(map(str, x['why'][:4]))}"] if x.get("why") else []
         point = [f"`ham task show {item}` and the notes above" if item else "`record.md` and `ledger.md` in the workspace"]
+        point = [] if rec.get("blind") else point       # a blind slot is pointed at no other attempt
         lease = lease or rec.get("lease")
         if rec.get("last_node") in standing.strangers(self.ws):     # its note line and its file names are its words
             beat = {**(beat or {}), "note": "", "files": []}
@@ -1231,7 +1232,8 @@ class Hub:
                 # to another owner who is around and could take it. The same goes for a check of work that a
                 # model of this node's own family wrote, when a node of another family is around.
                 group = self.twin(tid, rec)
-                wrote = ({family(turn.tasks[j].get("node")) for j in rec.get("judges", []) if j in turn.tasks}
+                # So does the second of a blind pair (engine.independent), after the family that has the first.
+                wrote = ({family(turn.tasks[j].get("node")) for j in [*rec.get("judges", []), rec.get("pair")] if j in turn.tasks}
                          | {rec.get("avoid_family")}) - {None}
                 better = [lambda n: self.owner(turn.team, n) != mine] if group in twins else []
                 # A node on stale code (behind the hub, dirty even on the hub's own commit, failed to update, or
@@ -1513,6 +1515,11 @@ class Hub:
             rec["used"] = used
         self.context_scored(tid, attempt, rec, body)
         if task.role == "prover":       # published so that a verifier on another machine can start from it
+            for label, value in (("family", turn.team["members"][node].get("family")), ("model", body.get("model"))):
+                if isinstance(value, str) and value.isprintable() and 0 < len(value) <= 100:
+                    rec[label] = value
+            if rec.get("model"):
+                rec["model_source"] = "reported" if body.get("model_source") == "reported" else "label"
             git(self.root, "update-ref", f"refs/heads/ham/draft/{tid[:4]}-{task.ctx['slot']['slot']}", sha)
         self.ws.event("submitted", task=tid, node=node, sha=sha)
         return {"ok": True}
@@ -2093,6 +2100,9 @@ class Hub:
             sub = (turn.tasks.get(rec["judges"][0]) or {}).get("sub")
             if sub:
                 return sub
+        mate = turn.tasks.get(rec["pair"]) if rec.get("pair") else None
+        if mate and mate.get("base"):       # a blind pair starts from the same code, whatever landed in between
+            return mate["base"]
         # Everything else starts from the one line of code, the integration branch: it has every change the
         # board landed and the champion's code. While the champion's code is not on it yet (it conflicted, and
         # someone is merging it by hand), a round's tasks start from the champion: a round builds on its best

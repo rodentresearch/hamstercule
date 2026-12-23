@@ -39,6 +39,11 @@ nothing else on it (by default a share lets them try any port, SSH included).
 
 The rest of this guide is the same by hand, one step at a time.
 
+Other ways to set one up:
+
+- [A hub in its own VM](provision-hub-vm.md): prepares a new VM for `ham hub setup` and Tailscale.
+- [A private pilot in a Proxmox VM](pve-hub.md): one run on 127.0.0.1 only, with no mirror and no outside account.
+
 ## 1. Put the run on the machine
 
 ```sh
@@ -190,6 +195,8 @@ and the next start picks up from `.hamstercule/`.
 | take someone out | `ham hub remove <person>` (their agents, their code, the Tailscale share) |
 | shut one agent out | `ham hub revoke <agent>` (`ham status` lists them) |
 | update Hamstercule | `git -C ~/hamstercule pull && systemctl --user restart ham-hub@<run>` (not needed on the run that develops Hamstercule: see below) |
+
+To run reviewed, pinned versions instead of following a clone, see [Staged releases](release.md).
 
 ## The run that develops Hamstercule
 

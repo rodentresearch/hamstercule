@@ -21,6 +21,10 @@ their symbols with exact line numbers, its tests and the headings of its long re
 from the commit checked out in the worktree each time the section is written, so it holds no provisional claim and
 no path from another commit. It comes after the trusted records and only takes the room they leave. With nothing
 trusted yet and a small repository, nothing is written.
+
+A blind task (a control: node.blind) measures what an agent does without the run's shared memory, so its section
+holds none of it: no trusted records, and no words that point at them. What is left is the code map and the general
+advice on context, and the project's own instructions stay as they are.
 """
 from __future__ import annotations
 
@@ -48,7 +52,8 @@ MIN_MAP_HEADROOM = 800      # room the trusted records must leave for a code map
 # 2609.37725: a plain-language skill document steers how a model keeps and drops context). It goes into the
 # section after the trusted records and before the code map, unless the task is in the A/B split's off arm
 # (`context_skill_off`, board.issue) or [board] context_skill is false. Kept under 1,200 characters.
-CONTEXT_SKILL = """## Managing your context
+# BLIND_SKILL is the part a blind task gets: all but the item that sends its reader to the run's shared memory.
+BLIND_SKILL = """## Managing your context
 
 Your context is finite and everything in it competes for attention. Keep it to what the next step needs.
 
@@ -58,7 +63,8 @@ ruled out, what is next. Re-read it instead of scrolling back through the conver
 answer your question.
 - Never paste a whole file or a long log into the conversation. Grep for, or read, the lines you need; reduce a \
 long output to the part that matters before you move on.
-- When a subtask ends, write its result into the note in a line or two, then stop carrying its details.
+- When a subtask ends, write its result into the note in a line or two, then stop carrying its details."""
+CONTEXT_SKILL = BLIND_SKILL + """
 - To find what the run knows, use `ham recall` with a precise query rather than reading the library index top \
 to bottom."""
 
@@ -71,13 +77,16 @@ When your task misses one specific fact another task may already have found, `ha
 an attempt); not for general reading."""
 
 
-def section(ws, wt=None, with_map=True, with_skill=False) -> str:
+def section(ws, wt=None, with_map=True, with_skill=False, blind=False) -> str:
     """The shared section's text: what the run trusts, then CONTEXT_SKILL when `with_skill`, then the code map of
     the worktree `wt` in the room left within BUDGET (none when `with_map` is False); "" when there is neither
-    trusted record nor map (the skill alone never makes a project's worktree get an AGENTS.md)."""
-    trusted = _trusted(ws)
-    ask = ASK_PEER if len(trusted) + len(ASK_PEER) + 2 <= BUDGET else ""
-    skill = CONTEXT_SKILL if with_skill and len(trusted) + len(ask) + len(CONTEXT_SKILL) + 4 <= BUDGET else ""
+    trusted record nor map (the skill alone never makes a project's worktree get an AGENTS.md). With `blind`,
+    nothing of the run's shared memory: no trusted records, no ASK_PEER, and BLIND_SKILL for CONTEXT_SKILL."""
+    trusted = "" if blind else _trusted(ws)
+    ask = ASK_PEER if not blind and len(trusted) + len(ASK_PEER) + 2 <= BUDGET else ""
+    skill = BLIND_SKILL if blind else CONTEXT_SKILL
+    if not with_skill or len(trusted) + len(ask) + len(skill) + 4 > BUDGET:
+        skill = ""
     cmap = ""
     if wt is not None and with_map:
         room = BUDGET - len(trusted) - (2 if trusted else 0) - (len(ask) + 2 if ask else 0) \
@@ -217,10 +226,10 @@ def _skill_enabled(ws, wt, tid=None) -> bool:
     return _arm_on(ws, wt, tid, "context_skill", "context_skill_off")
 
 
-def write(wt, ws, tid=None) -> list:
+def write(wt, ws, tid=None, blind=False) -> list:
     """Write the shared section into AGENTS.md at the root of a task's worktree, and the imports that let Claude
-    Code and Gemini CLI read it. Returns the names written."""
-    body = section(ws, wt=wt, with_map=_map_enabled(ws, wt, tid), with_skill=_skill_enabled(ws, wt, tid))
+    Code and Gemini CLI read it. `blind`: the section of a blind task (see `section`). Returns the names written."""
+    body = section(ws, wt=wt, with_map=_map_enabled(ws, wt, tid), with_skill=_skill_enabled(ws, wt, tid), blind=blind)
     if not body:
         return []
     root = Path(wt).resolve()

@@ -117,15 +117,25 @@ def fill(wrap, **values) -> str:
     return re.sub(r"\{(dir|tmp|cmd)\}", lambda m: values.get(m.group(1), ""), wrap)
 
 
+NO_WRAP = "not run here: [runner] require_wrap is on, but wrap is empty or has no {cmd}; set it in config.toml"
+
+
+def unwrapped(cfg) -> str:
+    """Why this run's commands may not run on this machine (`runner.require_wrap` with no usable wrap), or ""."""
+    r = cfg["runner"]
+    return NO_WRAP if r.get("require_wrap") and "{cmd}" not in (r.get("wrap") or "") else ""
+
+
 def run_eval(ws, artifact, cmd=None) -> dict:
     """Run the evaluator (eval.cmd, or the command given) on one artifact from the repo root. No state changes.
 
     The artifact's path replaces {artifact} in the command and is in the evaluator's environment as HAM_ARTIFACT;
     `artifact_path` decides which paths are allowed. With a [runner] wrap configured the evaluator runs inside it,
-    as the board's checks do; without one it runs as it is. A NoVerdict from `ws.offload` goes to the caller: a
+    as the board's checks do; without one it runs as it is, or, with `runner.require_wrap`, not at all (NoVerdict:
+    the candidate is not to blame). A NoVerdict from `ws.offload` goes to the caller: a
     candidate sent elsewhere is never run here instead. `ws.offload` is asked too before a command that reads private
-    data runs here (`private=True`). A workspace without one, opened on the hub's machine by `ham score` or `ham
-    baseline`, uses the hub's when the checks are on GitHub."""
+    data runs here (`private=True`). A workspace without one, opened on the hub's machine by `ham score`, `ham
+    baseline` or `ham audits --run-one`, uses the hub's when the checks are on GitHub or eval.compute names the cluster."""
     cfg, mode = ws.cfg["eval"], ws.cfg["problem"]["mode"]
     template = cmd or cfg["cmd"]
     if not template:
@@ -139,10 +149,12 @@ def run_eval(ws, artifact, cmd=None) -> dict:
     if "{artifact}" in template and not path.exists():
         return {**res, "error": "artifact path does not exist"}
     from . import actions
-    on_github = (ws.team() or {}).get("check_on") == "github"
+    team = ws.team()
+    on_github = (team or {}).get("check_on") == "github"
     if hasattr(ws, "offload"):
         away = ws.offload
-    elif on_github and ws.p("local").is_dir():      # the hub never publishes local/: a member's copy has none
+    elif (on_github or team and cfg.get("compute") in ("gpu", "cpu-heavy")) and ws.p("local").is_dir():
+        # the hub never publishes local/: a member's copy has none
         from .hub import Hub
         away = Hub(ws.root).offload_eval
     else:
@@ -169,6 +181,9 @@ def run_eval(ws, artifact, cmd=None) -> dict:
             if score is None or math.isnan(score) or math.isinf(score):
                 return {**res, "error": "could not parse a finite score from the evaluator's output"}
             return {**res, "ok": True, "score": score}
+    why = unwrapped(ws.cfg)
+    if why:
+        raise NoVerdict(why)
     wrap, tmp = ws.cfg["runner"]["wrap"], None
     env, full = {**os.environ, "HAM_ARTIFACT": shown}, cmd
     if wrap:

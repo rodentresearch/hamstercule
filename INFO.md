@@ -792,7 +792,7 @@ What the hub enforces for the board:
   format: a change's report needs the sections `## What changed` and `## How it was checked`; a round's draft
   needs every section of its template; ids cited where the format asks for an id (a direction's source, the
   attempts a standing instruction names, the ledger entries a draft `uses`, the entries a verdict supersedes)
-  must exist, and a draft may not build on a superseded ledger entry. Each failure says what is missing.
+  must exist, and a draft may not build on a ledger entry that was superseded or lost what it depends on. Each failure says what is missing.
 - **Nothing halts.** A task waiting for a person does not stop the others.
 
 **Messages, as they happen.** `ham msg --to T007|<owner>|maintainers|team --text …` leaves a note. The hub
@@ -1387,6 +1387,95 @@ thing is said once; the first call starts from then.
 
 ## Rounds
 
+### Optional research safeguards
+
+Every setting here that samples, replays, pairs or enforces is optional and off by default. They go in the existing
+`[round]` table of `config.toml`; run `ham freeze` after a change, and restart the hub. For a team run with verified
+logins, this is a starting point:
+
+```toml
+audit_percent = 5
+independent_dead_ends = true
+```
+
+**Samples and dead ends**
+
+- **`audit_percent`** is the chance that a scored candidate which did not become the champion is marked in the
+  record. Each is drawn on its own. A mark adds no task and changes no score or decision.
+- **`independent_dead_ends`** lets an agent's dead end into the ledger only from an accepted draft and an accepting
+  verifier who reports a rerun. Producer and verifier must have distinct owners and distinct verified logins, and
+  any exclusion must concern only the tested direction. Otherwise the finding is deferred: it does not enter the
+  ledger or close a direction. The rerun is the verifier's word; the hub does not establish that it happened. The
+  rule applies to new findings only. On a solo run or without verified logins, a person adds established dead ends
+  with `ham ledger add`.
+- **`ham audits`** lists the marked attempts, deferred dead ends, comparison signals, activity alerts and replay
+  results. `--json` gives them all as data, with source ids, draft paths and commits where there are any. Listing
+  changes nothing; only `--run-one` (below) runs something.
+
+**Replays.** With `audit_runs_per_day` above 0, the hub scores listed attempts a second time, at most that many in any
+24 hours. One replay takes `eval.confirm` runs (one in mode `satisfy`) and compares their mean; each run counts toward
+that limit, and with `eval.confirm` above it nothing is replayed.
+
+- It takes attempts marked by `audit_percent` and those the comparison signals list, the latter first. With none of
+  either there is nothing to replay. `ham hub serve` starts the worker only if the setting is on when it starts; it looks
+  every 15 seconds and replays one attempt at a time. `ham audits --run-one`, on the hub's machine, does one now,
+  within the same daily limit. A lock keeps the two apart: whichever comes second does nothing and does not wait.
+- It needs a `[runner] wrap` with `{cmd}`, or checks on GitHub. When `[eval] compute` names the cluster, GitHub is not
+  enough and a wrap is required. A replay that goes to the cluster (`gpu`, `cpu-heavy`) runs outside that wrap, so it
+  also needs `[runner] require_wrap = true`, which sends it to isolated executors only. An `eval.cmd` that names `.hamstercule/local` is never replayed.
+- The result is `matched` when the two scores differ by at most `audit_tolerance`, `mismatch` when they differ by
+  more, and `inconclusive` when nothing can be said. It is added to `.hamstercule/local/audit-results.jsonl`, which
+  stays on the hub. The champion, the scores and the ledger stay as they are, whatever it says.
+- A replay counts only for the same file and the same evaluator. The hub records the sha256 of both when it first
+  scores a candidate (the evaluator's covers `eval.confirm`), and only while `audit_runs_per_day` is on, so earlier attempts come out `inconclusive`. So does
+  an artifact that is a folder, has a link in its path or is over 256 MiB: those are scored as always, but not hashed.
+- When the evaluator could not be run, the attempt is tried again after an hour, up to 3 times in all. Every try counts
+  its `eval.confirm` runs toward the daily limit. An evaluator that ran and gave no score is `inconclusive` at once.
+
+A replay scores the saved artifact again. It does not repeat the method that made it, so a match says that the score
+is stable, not that the draft's account of it is true. The wrap is required, not inspected: whether it isolates
+anything depends on the command in it.
+
+**Comparison signals.** `ham metrics` and `ham audits` compare attempts of different families or models that the gate
+scored in the same round on the same direction (modes `max` and `min`).
+
+- A model is marked "review suggested" when it lost more comparisons than it won in each of its latest
+  `min_comparisons` (5) comparable rounds. `ham audits` then lists the attempts that lost those rounds.
+- With `gap_limit` above 0, an attempt whose claimed score is more than that from the measured one is listed too.
+- These are advice. They rank nobody, reject nothing and never affect which tasks a node gets. What they can do is put
+  an attempt in line for a replay. Slots usually have different directions, so without blind pairs there may be little
+  to compare.
+
+The record keeps `model_source` with a prover's model: `reported` when the agent program's own JSON output named exactly
+one model, `label` when the name came from `HAM_RESEARCH_MODEL` on the prover's machine. That variable only labels: it
+selects no model, and is used only when the program reported none. Either way the member's node sends the name, and the
+hub cannot authenticate it. `ham metrics --json` has the counts per node, family and model under `research` (attempts,
+measured, champions, rejected, and the mean distance between claimed and measured scores; `unknown` where a name is
+missing) and the comparisons under `comparisons`.
+
+**Blind pairs and revisits.** Both turn slots the plan already has into controls; neither adds a slot.
+
+- **`blind_pair_percent`** is the chance per round that the last slot takes the direction of the one before it. Both
+  start bare and from the same commit. The second goes to a node of another model family for a moment if one is
+  around, then to anyone, so a pair can end up with one family.
+- **`revisit_percent`** is the chance, in a round without such a pair, that one slot goes back to a direction that is
+  still open, is not in the plan, and has an earlier scored or rejected attempt. It starts bare, not from that attempt,
+  and prefers another family than that attempt's in the same way.
+- A round is left as planned when it has fewer than two slots, when `round.control` is set, or when no slot fits. A slot
+  that continues an earlier attempt (`from`) is never taken, nor the only slots on untried directions.
+- The prompt of such a slot leaves out the run's scores, the approaches tried, the plan's note and the standing
+  instructions, and its approach is compared with nobody's. The section the harness writes into `AGENTS.md`,
+  `CLAUDE.md` or `GEMINI.md` for any blind task likewise leaves out the run's shared research (ledger, library, skills
+  and the pointers to `ham recall` and `ham ask-peer`). This is prompt and instruction blinding, not filesystem
+  secrecy: the worktree still holds the project's code with the champion's work and the run's `.hamstercule/` files,
+  and nothing stops an agent reading them.
+
+**Activity alerts.** `ham metrics` and `ham audits` say when, within the last hour, a node had 3 or more
+`compute_refused` events (a job for a task refused because the executor it names is down) or 3 or more leases that ran
+out, both counted since its last hand-in, or when 3 or more of a member's compute jobs ended with a nonzero exit. A job
+that has not ended is not a failure. The alerts are always on and only advice: nothing is paused, and a refusal by a
+compute budget is not counted.
+
 ### One round
 
 | Phase | Agents | What is written |
@@ -1511,7 +1600,14 @@ These are rules of `ham`, not requests in a prompt.
   other than its producer. An entry no independent checker passed is marked as a lead.
 - **Nothing in the ledger is deleted.** An entry that turns out wrong is superseded by a new one (from a
   verifier, or `ham ledger add --supersedes E007`); the old one stays, marked, and leaves the index that agents
-  load. A direction that only an overturned dead end had excluded is open again.
+  load. A direction that only an overturned dead end had excluded is open again; one that another standing dead end
+  also excludes stays closed.
+- **What rested on an overturned entry falls with it.** A verifier can list in `depends_on` the ledger entries a
+  finding needs to hold. When one of them is superseded, the finding no longer stands, nor does what depends on it in
+  turn: `ledger.md` shows it as stale with the entry it lost, no draft may build on it, and a direction it alone
+  excluded opens again. A new finding that depends on an entry that no longer stands is not added
+  (`finding_unsupported` in the event log). Only links a verifier wrote count. Nothing is inferred from the wording,
+  entries without `depends_on` are unaffected, and `ham ledger add` has no option for it.
 - **Standing instructions keep their wording.** The orchestrator adds an instruction, with the attempts that
   call for it, or retires one by its id, with the reason. It cannot rewrite the list: a rule reworded every round
   drifts. At most 25 are in force per role; `standing/log.json` keeps every one ever given. Each prover's and
@@ -1596,6 +1692,7 @@ crashes: the hub picks up from the files.
   skills/proposed/<name>/  approved/<name>/  skills agents proposed, and the ones a person approved
   skills/index.json                          who proposed each, from which task, who approved or rejected it
   local/                                     never published: token hashes, heartbeats, HTTP replies, rate counters
+  local/audit-results.jsonl                  what replays found; audit-state.json has their tries and daily count
 ```
 
 In a shared run everything above except `local/` (and scratch directories) is published on the branch
@@ -1673,7 +1770,7 @@ have live there (canceled, ended, or unknown to it, say after its records were l
 gone; a job the hub has running there that the executor no longer names, three beats in a row, fails. Unless the
 job sets it, `CARGO_BUILD_JOBS` is set as the job starts to the free RAM over 2 GB (one at least, the CPUs at most),
 so one Rust build cannot push the machine into swap. Its output streams to the hub, and the files it names come back. A job has the
-machine's network, in a container too.
+machine's network, in a container too, unless the executor is isolated ([Execution boundaries](#execution-boundaries)).
 
 From a task's worktree, an agent (or you) runs `ham compute run --gpu --vram 6 --output model.pt -- python
 train.py`: the worktree's files (tracked and untracked, not what git ignores) go up, the command says how many
@@ -1720,6 +1817,83 @@ A check written as a table, `train = { cmd = "...", compute = "gpu", vram_gb = 6
 machine has a GPU, for `team.spread_seconds`, and its prompt says how to use the cluster where the machine taking
 it has none.
 
+### A budget per node
+
+Two settings under `[compute]` limit what one node may use of the cluster. Both are 0, no limit, by default.
+
+- **`node_jobs`**: how many of its jobs may be queued or running at once.
+- **`node_seconds_per_day`**: seconds of compute per UTC day, for the jobs it sent that day. A job counts its whole
+  timeout while it is queued or running, then only the time it ran, so a shorter `--timeout` leaves room for more. A job
+  that never reached an executor counts nothing.
+
+A job over either limit is refused when it is sent, with the reason. The hub's own checks and evaluations are exempt.
+The limits hold per run and per node: a person with two nodes has two budgets, and a node on two runs has one in each.
+Seconds are wall time, whatever hardware the job holds.
+
+## Execution boundaries
+
+By default a run trusts its members' code: checks and the evaluator run as the hub's user, cluster jobs as the
+executor's. Three optional switches narrow that. Each covers only what is said here, and none changes
+[the agents' sandbox](#the-agents-sandbox).
+
+**`[runner] require_wrap = true`**, for the run:
+
+- A board check or an evaluator does not run on the hub's machine unless `[runner] wrap` has `{cmd}`. Without one it
+  waits, and neither the change nor the candidate is blamed. The setting checks that a wrap is there, not what it does:
+  `wrap = "sh -c {cmd}"` would pass and isolate nothing.
+- Every cluster job, the hub's own included, needs a project container (`[compute] image` or `dockerfile`, or a
+  `Dockerfile` at the top of the job's files) and goes only to an isolated executor (below). With none registered, it
+  is refused.
+- `team.setup_cmd` is not run on a member's machine, since it would run outside any wrap. The node prints the command
+  once and goes on.
+- Checks on GitHub Actions run there as before, with no wrap.
+
+**`HAM_ALLOW_SETUP=1`**, in a member's environment, lets that machine run `team.setup_cmd` all the same, unwrapped, as
+the member's user. Read the command first.
+
+**`HAM_ISOLATED_JOBS=1`**, in an executor's environment, makes it run jobs in a container or not at all, for every run
+it serves. It does not start without a working container runtime.
+
+- The job and the steps of its image's build have no network. The runtime itself still pulls base images and a ready
+  `image`.
+- The container has no capabilities, cannot gain privileges, and is limited in processes, CPUs and RAM.
+- The run's data is mounted read-only, and only the folder given with `ham executor --data` on that machine, not one the hub
+  names. A folder that would share a system path or a control socket is refused. The job's own scratch folder is
+  writable.
+- A Dockerfile that could get round this is refused: `ADD`, `RUN` with flags other than `--network=none`, a `syntax` or
+  `escape` directive. So a build that downloads packages fails; use an image that has them.
+
+A container is not a virtual machine. It shares the host's kernel, and a GPU job the GPU's driver, so a hole in either
+is a way out. For code you do not trust at all, give the executor a VM of its own.
+
+## Releases and deployment
+
+On a run whose project is Hamstercule itself, what lands on `ham/main` reaches the hub and its executors by itself
+(`self_update` under `[team]`). These are optional ways to decide which code runs. No other part of Hamstercule
+needs them.
+
+**`HAM_RELEASE_ALLOWLIST`** names a file, by absolute path, of the commits self-update may take. Set it in the
+environment of each process it should bind (hub, index, node, executor). `stage-release.sh --allow` reads the same
+grammar: one full commit id per line (40 or 64 hex digits, either case, read as lowercase), alone or followed by
+whitespace and a `# comment`; blank lines and lines starting with `#` say nothing. Any other line, or a file that its
+group or others can write, and nothing in it is approved, by either.
+
+- The file is read at every decision. A commit that is not listed is neither tried nor run; the process stays on its
+  code, says what it waits for, and takes the commit once it is listed.
+- A file that is missing, unreadable or not a regular file approves nothing.
+- Only the commit `ham/main` is at is looked at. If it is not listed, an older listed one is not taken instead.
+- It is a list of commit ids, not a verification of signed artifacts: it says which commit you approved, not who wrote it
+  or that it is safe. It does not check the code already installed when a process starts, nor what you pull by hand.
+  Keep the file outside every clone, writable by you alone.
+
+**Scripts in `deploy/`**, each run by hand:
+
+| Script | What it does | What it does not do |
+|---|---|---|
+| [`stage-release.sh`](deploy/release.md) | keeps approved commits side by side as read-only copies, and points `stable` at the one you `promote`, also to go back | fetch, move a clone, restart a service or verify a signature; approved code runs as your user |
+| [`provision-hub-vm.sh`](deploy/provision-hub-vm.md) | makes one Debian 13 VM for a hub on Proxmox VE 9; prints its commands unless given `--apply` | verify the image's checksum, set up a firewall or install the hub. Its node (`pve1`), VM id (203) and sizes are fixed in the script |
+| [`pve-hub.sh`](deploy/pve-hub.md) | turns a clean Debian 13 VM into a private hub: one run on 127.0.0.1, an unprivileged service, no mirror, self-update off | make the VM, run on the Proxmox host or set up Tailscale. The service has no network, so a check that downloads something fails |
+
 ## How many agents
 
 `tests/load.py` runs a real hub (`ham hub serve`, serving its code) with scripted agents, each its own person with
@@ -1755,7 +1929,9 @@ newcomers' changes were ever held, it says how many, how many were released one 
 many people were vouched for, how many changes wait now, and the median and longest wait of those let through. For the
 rounds it also says how wide they went: the number of method families per round, how many attempts repeated an
 earlier approach, how many started away from the champion, and how many champions came from such a start. That
-last number says whether keeping provers apart pays on the problem at hand.
+last number says whether keeping provers apart pays on the problem at hand. Attempts per node, family and model, how
+models compare on the same direction, and activity alerts are described under
+[Optional research safeguards](#optional-research-safeguards).
 It also lists what it cannot measure, chiefly the catch rate on deliberately planted errors and the same work
 done by one agent on the same budget. No published study covers verified collaboration between agents of
 different owners, so these are the numbers to watch before adding agents.
@@ -1828,7 +2004,8 @@ and run each setup several times: single runs differ from each other by as much 
   use its program's login, one set on it (or a program of the run's own named in `[drive]`) could start a session
   with them on. With `--no-sandbox` it can
   read and write all that its member's user can. Board checks, the evaluator and executor jobs run members' code with no
-  sandbox, unless someone sets a `[runner] wrap` (board checks and `eval.cmd` can go to GitHub Actions: `ham hub checks github`). So every agent on a run is trusted: run `ham agent`, and host a
+  sandbox, unless someone sets a `[runner] wrap` for the first two or `HAM_ISOLATED_JOBS=1` on the executors (see
+  [Execution boundaries](#execution-boundaries); board checks and `eval.cmd` can go to GitHub Actions: `ham hub checks github`). So every agent on a run is trusted: run `ham agent`, and host a
   hub, as a user you trust with that.
 - In shared rounds the candidate artifact must be a file or directory inside the prover's slot directory, because
   the hub scores exactly what was submitted. Work whose test is the code tree itself (a test suite) belongs on

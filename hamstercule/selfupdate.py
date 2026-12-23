@@ -33,18 +33,28 @@ each looks whether HERE has moved past the commit it imported to one that the pr
 found well (shared record `ok`), and at the same safe moment restarts onto it (`moved_by_sibling`, `join`). When that
 start fails, HERE stays where it is and the process runs the commit it ran before from a copy of its own in its
 workspace (`run_copy`, marker `copy`), until a later commit reaches HERE and is found well.
+
+With HAM_RELEASE_ALLOWLIST set in a process's environment (hub, index, node or executor, each its own), that process
+tries and moves to only the commits listed in that file (`approval`, which gives its grammar; deploy/stage-release.sh
+reads the same). Keep it outside every clone; one that the group or others can write approves nothing. It is read at
+every decision, the last one under the clone's lock right before the restart. A commit not listed, or a list that
+cannot be used, leaves the process at work on the code it has: nothing is recorded as failed, and the commit is taken
+once it is listed. Only the commit ham/main is at is looked at, not listed ones before it. Code already installed in
+HERE is not checked when a process starts, and the process may restart onto it (`exec_again`).
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 try:
@@ -68,6 +78,10 @@ ACTIVE = "ham-selfupdate-active.lock"               # shared while a process run
 MOVING = "ham-selfupdate-moving.lock"               # held while a process moves the clone (`moving`)
 COMMITS = "ham-selfupdate-commits.json"             # shared per-clone commit states (trying, ok, failed)
 SIBLING_GRACE = 300                                 # seconds a sibling's `trying` start is waited for
+ALLOWLIST = "HAM_RELEASE_ALLOWLIST"                 # absolute path of the commits that may be taken (`approval`)
+# A line of it that lists a commit. deploy/stage-release.sh has the same: change both.
+LISTED = re.compile(rb"([0-9a-fA-F]{40}|[0-9a-fA-F]{64})(\s+#.*|\s*)")
+_RAN: dict = {}                                     # {clone: the commit this process runs of it} (`running`)
 
 # Run in a copy of the new commit: every module imports, and the command line answers. Its own folder is first on
 # sys.path (cwd, and PYTHONPATH), and it checks that the package came from there and not from the running clone.
@@ -100,9 +114,10 @@ def head(d=HERE) -> str | None:
 def running(d=HERE) -> str | None:
     """The commit this process runs of the clone `d`: the one it imported, also when that is a copy (`run_copy`).
     Read it once, at the start: `d` may move under the process later."""
-    if _COPIED and Path(d).resolve() == HERE.resolve():
-        return _COPIED[1]
-    return head(d)
+    at = Path(d).resolve()
+    got = _COPIED[1] if _COPIED and at == HERE.resolve() else head(d)
+    _RAN.setdefault(at, got)                # the first read is the one from the start (`exec_again`)
+    return got
 
 
 def _dirty_status(d=HERE) -> tuple[list[str], str]:
@@ -272,6 +287,54 @@ def sibling_moving(d=HERE) -> bool:
         _close(fd)
 
 
+def approval(commit) -> str:
+    """Why `commit` may not be tried or run yet, or '' (always, with no HAM_RELEASE_ALLOWLIST). The file is read
+    each time. It must be a regular file that neither the group nor others can write. Blank lines, and lines whose
+    first character after any whitespace is `#`, say nothing; every other line is a full commit id (40 or 64 hex
+    digits, in either case), alone or followed by whitespace and a `# comment`. One line that is anything else, and
+    the whole file approves nothing. Never a failure to remember (`fail`): the maintainer may list the commit any
+    moment."""
+    name = os.environ.get(ALLOWLIST)
+    if name is None:
+        return ""
+    wait = "waiting for release approval: "
+    try:
+        if not os.path.isabs(name):
+            return f"{wait}{ALLOWLIST} is not an absolute path"
+        # what is checked is what is read; O_NONBLOCK: a fifo would block here
+        fd = os.open(name, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        try:
+            mode = os.fstat(fd).st_mode
+            if not stat.S_ISREG(mode):
+                return f"{wait}{ALLOWLIST} is not a regular file"
+            if mode & 0o022:
+                return f"{wait}others can write the file {ALLOWLIST} names, so it approves nothing: chmod go-w it"
+            with open(fd, "rb", closefd=False) as f:
+                lines = f.read().split(b"\n")
+        finally:
+            os.close(fd)
+    except (OSError, ValueError) as e:
+        return f"{wait}{ALLOWLIST} cannot be read ({type(e).__name__})"
+    listed = set()
+    for n, line in enumerate(lines, 1):
+        if not line.strip() or line.lstrip().startswith(b"#"):
+            continue
+        m = LISTED.fullmatch(line)
+        if not m:
+            return f"{wait}line {n} of {ALLOWLIST} is not a full commit id, so none of it counts"
+        listed.add(m[1].decode().lower())
+    return "" if commit and commit in listed else f"{wait}not listed in {ALLOWLIST}"
+
+
+def not_runnable(d, commit) -> str:
+    """Why starting the code in `d` now would not run `commit`, approved, or ''. The last check before a restart:
+    the caller holds `clone_lock(d)`, and keeps it until the restart is made."""
+    at = rev(d, "HEAD")
+    if at != commit:
+        return f"{d} is at {str(at)[:10]} now, not {commit[:10]}"
+    return approval(commit)
+
+
 def follows(d, old, new) -> bool:
     return git_rc(d, "merge-base", "--is-ancestor", old, new)[0] == 0
 
@@ -342,7 +405,7 @@ def commit_state(d, sha) -> dict | None:
 
 def _put_commit(d, sha, state, why=""):
     """Record `state` (`trying`, `ok` or `failed`) for `sha` in `<git_common(d)>/ham-selfupdate-commits.json`,
-    keeping at most the 20 newest entries by `at` (always keeping `sha`). Callers must already hold
+    keeping at most the 20 newest entries by `at` (always keeping `sha`); a `state` of None forgets `sha`. Callers must already hold
     `clone_lock(d)` (`clone_lock` is not reentrant; never nest it)."""
     if not sha:
         return
@@ -356,7 +419,8 @@ def _put_commit(d, sha, state, why=""):
     except (OSError, ValueError):
         data = {}
     data.pop(sha, None)
-    data[sha] = {"state": state, "why": str(why)[:600], "at": int(time.time()), "pid": os.getpid()}
+    if state is not None:
+        data[sha] = {"state": state, "why": str(why)[:600], "at": int(time.time()), "pid": os.getpid()}
     if len(data) > 20:
         at = lambda v: v.get("at", 0) if isinstance(v, dict) and isinstance(v.get("at", 0), (int, float)) else 0
         others = [k for k in data if k != sha]
@@ -394,14 +458,31 @@ def _pythonpath(first=None) -> str:
     return os.pathsep.join(([str(first)] if first else []) + parts)
 
 
-def exec_again():
+def exec_again(d=None, target=None, old=None, locked=False):
     """Replace this process with its own command line, run again: same pid (a service manager sees no stop),
     same environment. Files and sockets Python opened are not inherited, so locks and the port are let go. A
-    process that ran from a copy (`run_copy`) runs the clone's code again."""
-    _flush()
-    if _COPIED:
-        os.execve(sys.executable, argv(), {**os.environ, "PYTHONPATH": _pythonpath()})
-    os.execv(sys.executable, argv())
+    process that ran from a copy (`run_copy`) runs the clone's code again.
+
+    The lock of the clone `d` (HERE) is held until the exec itself lets it go (it is close-on-exec), so no sibling
+    moves `d` between the check and the exec; `locked`: the caller holds it already. With HAM_RELEASE_ALLOWLIST set,
+    HamError is raised, and nothing runs, when `d` has another commit than `target`, or `target` is not approved.
+    With no `target`, `d` may have any approved commit, or `old`: the one gone back to, or by default the one this
+    process runs (installed before, listed or not)."""
+    d = HERE if d is None else d
+    with nullcontext() if locked else clone_lock(d):
+        if ALLOWLIST in os.environ:
+            if target:
+                why = not_runnable(d, target)
+            else:
+                at, old = head(d), old or _RAN.get(Path(d).resolve(), "")
+                why = "" if at == old else approval(at)
+                why = why and f"{d} is at {str(at)[:10]} now: {why}"
+            if why:
+                raise HamError(f"not restarting: {why}")
+        _flush()
+        if _COPIED:
+            os.execve(sys.executable, argv(), {**os.environ, "PYTHONPATH": _pythonpath()})
+        os.execv(sys.executable, argv())
 
 
 def run_copy(d, commit, where) -> str:
@@ -454,9 +535,15 @@ def switch(path, new, d=HERE, running=None, restart=None) -> str:
     with why; then nothing moved. When `d` is at `new` already (a sibling process or the hub moved it), nothing is
     merged and the marker says `moved_head` false, with `from` the commit this process runs (`running`).
     With `restart` (a callable giving why it could not, or ''), that starts the new code instead of an exec of this
-    process, which goes on: '' once it did; when it could not, `d` goes back as after a failed start."""
-    why = ""
+    process, which goes on: '' once it did; when it could not, `d` goes back as after a failed start.
+    A `new` that is not approved (`approval`) is refused, and no failure is remembered; so is one that `d` no longer
+    has, or that was taken off the list, right before the restart (`not_runnable`). The clone's lock is held from the
+    first check until the new code is started, so `restart` must not take it or wait for a process that does."""
+    why = failed = ""
     with clone_lock(d):
+        held = approval(new)
+        if held:
+            return held
         st = commit_state(d, new) or {}
         if st.get("state") == "failed":
             why = f"another ham process on {d} found {new[:10]} broken: {st.get('why', '')}"
@@ -481,30 +568,54 @@ def switch(path, new, d=HERE, running=None, restart=None) -> str:
             m.update({"phase": "switching", "to": new, "at": int(time.time()), **mark})
             m.pop("copy", None)             # a commit that fails here goes back by moving `d` (or not at all)
             write(path, m)
+            stale, failed = _start(d, new, restart)
+            if stale:
+                if mark["moved_head"]:
+                    _put_commit(d, new, None)
+                    if rev(d, "HEAD") == new:       # else somebody moved it since: not ours to put back
+                        rc, _, err = git_rc(d, "reset", "-q", "--keep", mark["from"])
+                        if rc:
+                            stale += f"; and git reset --keep {mark['from'][:10]} in {d} failed: {err[-300:]}"
+                write(path, before)
+                return stale
     if why:
         fail(path, new, why)
         return why
+    if failed and mark["moved_head"]:       # `back` takes the lock itself
+        back(path, f"no process could be started on it: {failed}", d, out=lambda *_: None, restart=False)
+    elif failed:
+        write(path, before)
+    return failed
+
+
+def _start(d, new, restart=None) -> tuple:
+    """Start the code in `d`, which must be `new` and approved: by `restart`, or by an exec of this process. The
+    caller holds `clone_lock(d)`. Returns (why it may not run, why `restart` could not start it), '' for neither."""
+    stale = not_runnable(d, new)
+    if stale:
+        return stale, ""
     if restart is not None:
-        why = restart()
-        if why and mark["moved_head"]:
-            back(path, f"no process could be started on it: {why}", d, out=lambda *_: None, restart=False)
-        elif why:
-            write(path, before)
-        return why
-    exec_again()
-    return "exec returned"                  # never: execv replaces the process or raises
+        return "", restart()
+    try:
+        exec_again(d, new, locked=True)
+    except HamError as e:                   # it changed since the line above
+        return str(e), ""
+    return "", "exec returned"              # never: execv replaces the process or raises
 
 
 def join(path, new, d=HERE, running=None, restart=None, copy=None) -> str:
     """Run this process's command again on `new`, which a sibling process already moved `d` to and found healthy
     (its shared commit record says `ok`): nothing is merged and `d` does not change, so no exclusive active lock is
     needed. The marker says `moved_head` false, with `from` the commit this process runs (`running`). Returns only
-    when it could not (`d` is not at `new`, or `new` is not `ok` there), with why; no failure is remembered, so the
-    next pass tries again or finds the commit failed. `restart`: as for `switch` (the marker is put back when it
+    when it could not (`d` is not at `new`, or `new` is not `ok` there, or not approved), with why; no failure is
+    remembered, so the next pass tries again or finds the commit failed. `restart`: as for `switch` (the marker is put back when it
     could not). `copy`: a folder of this process's own; when the start on `new` fails, `back` runs `running` again
-    from a copy put there (`run_copy`) rather than go on with `new`."""
-    before = None
+    from a copy put there (`run_copy`) rather than go on with `new`. Both checks are made again right before the
+    restart, under the clone's lock, as for `switch`."""
     with clone_lock(d):
+        held = approval(new)
+        if held:
+            return held
         cur = head(d)
         if cur != new:
             return f"{d} is at {str(cur)[:10]}, not {new[:10]}"
@@ -519,22 +630,22 @@ def join(path, new, d=HERE, running=None, restart=None, copy=None) -> str:
         if copy:
             m["copy"] = str(copy)
         write(path, m)
-    if restart is not None:
-        why = restart()
-        if why:
+        stale, failed = _start(d, new, restart)
+        if stale or failed:
             write(path, before)
-        return why
-    exec_again()
-    return "exec returned"                  # never: execv replaces the process or raises
+        return stale or failed
 
 
 def join_or_stay(path, new, d, running, copy) -> str:
     """`join` `new` (with `copy`), for a process that does not move `d`. When it could not because `d` moved
     again meanwhile (to a commit that may still be starting), run `running` again from a copy rather than whatever
-    `d` has now (`run_copy`). Returns only when neither could, with why: then an exec runs what `d` has."""
+    `d` has now (`run_copy`). Returns only when neither could, with why: then an exec runs what `d` has. Raises
+    HamError instead when what `d` has is not approved (`approval`)."""
     why = join(path, new, d, running=running, copy=copy)
     if running and head(d) != running:
         why = f"{why}; and could not run {running[:10]} from a copy either: {run_copy(d, running, copy)}"
+        if approval(head(d)):
+            raise HamError(f"{why}; {d} has a commit that is not approved: not run")
     return why
 
 
@@ -587,7 +698,7 @@ def back(path, why, d=HERE, out=print, restart=True):
     write(path, m)
     out(f"{str(new)[:10]} failed while starting: {why}. Back on {str(old)[:10]}")
     if restart:
-        exec_again()
+        exec_again(d, old=old)
 
 
 def boot(path, d=HERE, out=print):
@@ -653,6 +764,7 @@ class Follow:
         self.commit = running(self.d)
         self.seen, self.ready, self.cycled = None, None, False
         self.joins, self.said = None, ""    # a commit another process moved HERE to (`sibling`); said once
+        self.pending, self.told = None, None    # ham/main's commit, when it waits for approval (`held`); said once
         self.bundling = threading.Lock()   # two executors asking at once get one bundle made
         self.why_off = self.off()
         # what executors are told to run: this hub's own commit, when it follows ham/main with a clean clone
@@ -695,7 +807,21 @@ class Follow:
         """Restart onto `new`, which `poll` gave (it execs). Returns only when it could not, with why."""
         if new == self.joins:
             return join_or_stay(self.path, new, self.d, self.commit, self.hub.ws.p("local", "code"))
-        return switch(self.path, new, self.d, running=self.commit)
+        why = switch(self.path, new, self.d, running=self.commit)
+        cur = head(self.d)
+        if cur != self.commit and approval(cur):    # a sibling moved HERE: the caller's exec would run that
+            why = f"{why}; {run_copy(self.d, self.commit, self.hub.ws.p('local', 'code'))}"
+            raise HamError(f"{why}; {self.d} has a commit that is not approved: not run")
+        return why
+
+    def held(self, commit) -> bool:
+        """Does `commit` wait for approval (`approval`)? Said once, and on the status page while it does."""
+        why = approval(commit)
+        self.pending = {"commit": commit, "why": why} if why else None
+        if why and self.pending != self.told:
+            self.out(f"ham/main is at {commit[:10]}, and the hub stays on its code: {why}")
+        self.told = self.pending
+        return bool(why)
 
     def sibling(self) -> str | None:
         """The commit another process moved HERE to (`moved_by_sibling`), when this hub may follow it; else None."""
@@ -712,14 +838,17 @@ class Follow:
         commit is fetched and tried; None while there is none."""
         main = rev(self.hub.root, MAIN)
         if not main or main == self.seen:
-            return self.ready
-        self.seen, self.ready = main, None
+            return self.ready if self.ready and not self.held(self.ready) else None
+        self.seen, self.ready, self.pending = main, None, None
         self.why_off = self.off()
         if self.why_off or main == self.commit:
             return None
         if git_rc(self.d, "cat-file", "-e", f"{main}^{{commit}}")[0] == 0 and follows(self.d, main, self.commit):
             return None                     # the hub's code has that commit already
         if (read(self.path).get("failed") or {}).get("commit") == main:
+            return None
+        if self.held(main):
+            self.seen = None                # looked at again at the next poll
             return None
         why = unmovable(self.d)
         if not why:
@@ -732,6 +861,9 @@ class Follow:
             why = (f"{self.d} has commits ham/main does not ({self.commit[:10]} is not in it): it is not moved. "
                    "Bring them onto ham/main through the board, or reset that clone to ham/main")
         if not why:
+            if self.held(main):             # taken off the list during the fetch: none of it runs
+                self.seen = None
+                return None
             why = trial(self.d, main)
         if why:
             fail(self.path, main, why)
@@ -746,7 +878,8 @@ class Follow:
         failed = m.get("failed") or {}
         return {"commit": self.commit, "dir": str(self.d), "follows": not self.why_off,
                 "off": self.why_off, "ready": self.ready or self.joins,
-                "failed": failed if shown(failed, self.commit) else None}
+                "failed": failed if shown(failed, self.commit) else None,
+                **({"pending": self.pending} if self.pending else {})}
 
     def bundle_path(self) -> Path:
         """The file of the commit this hub runs, as a git bundle, made once (an HTTP handler can stream it)."""
@@ -797,6 +930,9 @@ def moved_by_sibling(d, commit, path) -> tuple:
     if not follows(d, commit, cur):
         return None, (f"{d} is at {cur[:10]}, which does not follow {commit[:10]} that this process runs: "
                       "it keeps running that")
+    held = approval(cur)
+    if held:
+        return None, f"{d} was moved to {cur[:10]}, and this process keeps running {commit[:10]}: {held}"
     return cur, (f"{d} was moved to {cur[:10]} and runs well there: this process restarts onto it at its next "
                  "safe moment")
 
@@ -830,6 +966,7 @@ class Keep:
         self.proj = proj                    # the joined project's clone (a worker node): not moved unless...
         self.follow_clone = follow_clone    # ...its person opted in (`"follow_clone": true` in node.json)
         self._commit, self.said, self.want = running(self.d) or "", "", None
+        self.told = {}                      # {commit: why it waits for approval}, each said once
 
     @property
     def commit(self):
@@ -868,14 +1005,23 @@ class Keep:
     def report(self) -> dict:
         failed = read(self.path).get("failed") or {}
         status = _dirty_status(self.d)              # one git status gives both what follows
+        # a commit that waits for approval counts as unmovable: the hub then gives work, not "update first"
+        why = self.why_unmovable(status, self.want) or (approval(self.want) if self.want else "")
         return {"commit": self.commit or None, "failed": failed if shown(failed, self.commit) else None,
-                "unmovable": self.why_unmovable(status, self.want) or None, "dirty": bool(status[0])}
+                "unmovable": why or None, "dirty": bool(status[0])}
 
     def wants(self, want) -> bool:
         """Should this executor move to the commit `want` its hub runs?"""
         if not want or not isinstance(want, str) or want == self.commit:
             return False
         if (read(self.path).get("failed") or {}).get("commit") == want:
+            return False
+        held = approval(want)
+        if held:                            # not draining meanwhile: the next beat or pass asks again
+            self.want = want
+            if self.told.get(want) != held:
+                self.told[want] = held
+                self.out(f"not moving to {want[:10]} yet: {held}")
             return False
         st = commit_state(self.d, want) or {}
         if st.get("state") == "failed":
@@ -893,6 +1039,9 @@ class Keep:
     def take(self, want, fetch, restart=None) -> str:
         """Fetch `want` (fetch() gives the hub's bundle), try it and restart onto it. Returns only when it did
         not, with why. `restart`: as for `switch`."""
+        held = approval(want)
+        if held:
+            return held
         if self.is_proj():
             why = self.why_clone_stays()
             if why:
@@ -918,6 +1067,9 @@ class Keep:
         if not why and self.is_proj():          # the clone's branch or files may have changed since `wants`
             why = self.why_unmovable(want=want)
         if not why:
+            held = approval(want)               # taken off the list during the fetch: none of it runs
+            if held:
+                return held
             trial_why = trial(self.d, want)
             if trial_why:
                 with clone_lock(self.d):

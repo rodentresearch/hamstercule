@@ -45,6 +45,23 @@ copy_champion = true         # keep a copy of each champion artifact under .hams
 protected = []
 
 [round]
+audit_percent = 0            # percent of scored, unverified attempts listed by ham audits (0–100). No extra calls.
+# audit_runs_per_day = 0       # attempts listed by ham audits that the hub scores a second time in the background, at
+#                              # most this many in any 24 hours. Needs a [runner] wrap with {cmd}, or checks on
+#                              # GitHub when [eval] compute does not name the cluster. What comes out is evidence: it
+#                              # changes no score, champion or ledger entry. 0: none
+# audit_tolerance = 0.0        # how far such a second score may be from the first and still count as matched (set it
+#                              # to the evaluator's noise)
+# blind_pair_percent = 0       # the chance, in percent per round, that the last two slots of the plan take one
+#                              # direction, both from a bare start and told of no other attempt. No slot is added
+# revisit_percent = 0          # the chance, in percent per round without such a pair, that one slot of the plan goes
+#                              # back, from a bare start, to an open direction off the plan where an earlier attempt
+#                              # was scored or rejected. No slot is added
+# gap_limit = 0.0              # an attempt whose claimed score is more than this from the measured one is listed by
+#                              # ham audits. 0: off
+# min_comparisons = 5          # a model is marked for review once it lost to others in each of its latest this many
+#                              # comparable rounds (same round, same direction); 2 or more. Advice only
+independent_dead_ends = false  # require a separate verified login reporting a rerun before recording a dead end
 provers = 3                  # prover slots per round, at most
 solo_verifiers = 1           # verifiers per draft that is verified, each with its own lens; all must accept. A
                              # draft is verified when its candidate would replace the champion, or when it makes
@@ -254,6 +271,11 @@ max_build = 6               # tasks proposed by one track's blueprint, at most
 # around them instead (a container, a remote shell): {cmd} is the command, {dir} where it runs, {tmp} a scratch
 # directory.
 # wrap = "docker run --rm -v {dir}:{dir} -w {dir} python:3.12 sh -c {cmd}"
+# require_wrap = false         # true: checks and the evaluator do not run on the hub's machine without a wrap that has
+#                              # {cmd}; they wait for one. Cluster jobs then need a project container and an executor
+#                              # started with HAM_ISOLATED_JOBS=1, and team.setup_cmd runs on a member's machine only
+#                              # with HAM_ALLOW_SETUP=1 there. Checks on GitHub go on as before. Nothing tests that the
+#                              # wrap isolates: that is up to its command
 
 [compute]
 # The hub's compute cluster (cluster.toml). A job that names its executor (`ham compute run --host X`) is refused
@@ -261,6 +283,11 @@ max_build = 6               # tasks proposed by one track's blueprint, at most
 # placed or running on an executor silent this long stops holding it: back to the queue if it never started, failed
 # if it ran. A run whose heavy jobs have one host raises it (60) so they queue through that host's outage.
 host_wait_minutes = 5
+# node_seconds_per_day = 0     # compute seconds one node may use in this run per UTC day. A job counts its whole timeout
+#                              # while it is queued or running, then the time it ran. The hub's own checks and
+#                              # evaluations are exempt. 0: no limit
+# node_jobs = 0                # jobs one node may have queued or running at once in this run, the hub's own checks and
+#                              # evaluations exempt. 0: no limit
 
 [drive]
 # Unattended agents (`ham agent`) run every task as a headless `claude -p` with no permission prompts, inside a

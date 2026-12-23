@@ -36,6 +36,14 @@ labels the containers of its jobs with its token, and keeps a record of each run
 (`jobs/<job>.json`) until the job ends. A starting executor (`reap`) kills what such a record or label names when
 its owner's lock is free, its owner dead, and says each; what a live executor of the same work folder runs is
 left alone, as is anything not started for a job.
+
+With HAM_ISOLATED_JOBS=1 in this machine's environment (off by default) a job runs in a container or not at all:
+one without a container fails, checks included. The container, and the steps of an image's build, have no network;
+the container has no capabilities, can gain no privileges, and is bounded in processes, CPUs and RAM (`limits`).
+The run's data is only the folder given here (`--data`, not one the hub names), mounted read-only, and refused
+where it would show a control socket or the system (`check_data`). Images built this way have tags of their own
+and take no layer from the others' cache. Base images and a ready `image` are still pulled over the network, by
+the runtime itself; a job and its host still share a kernel.
 """
 from __future__ import annotations
 
@@ -44,6 +52,7 @@ import errno
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -69,6 +78,8 @@ IMAGE_REPO = "ham-env"              # the images built here: ham-env:<the start 
 IMAGES_EVERY = 60                   # seconds between two listings of the images, unless a job ended
 DISCOVER = 30                       # seconds between two askings of the address's root which runs it serves
 NOSPACE_HOLD = 60                   # seconds a beat says the disk is full after a job found no space here
+PIDS, PIDS_MAX = 512, 4096          # an isolated job's processes: unless it asks (`pids`), and at most
+ISOLATED_CPUS = 4                   # its CPUs unless it asks (`cpus`); a heavy CPU job has them all
 RUSTC_GB = 2                        # RAM one rustc of a build takes, about: see CARGO_JOBS
 # Run as a job leaves the queue: unless the job's environment sets it, cargo runs no more compilers at once than
 # the RAM free then holds at RUSTC_GB each (one at least, the CPUs at most), so one build cannot push the machine
@@ -150,6 +161,65 @@ def context_hash(root, dockerfile) -> str:
     return h.hexdigest()
 
 
+def limits(job) -> tuple:
+    """What an isolated job may use, from its request: (processes, CPUs, MB of RAM)."""
+    def num(k, default, most):
+        try:
+            v = float(default if job.get(k) is None else job[k])
+        except (TypeError, ValueError):
+            v = 0.0
+        if not 0 < v < math.inf:
+            raise HamError(f"{k}: a number above 0")
+        return min(v, most)
+    have = os.cpu_count() or 1
+    cpus = num("cpus", have if job.get("heavy") and not job.get("gpu") else ISOLATED_CPUS, have)
+    return max(1, int(num("pids", PIDS, PIDS_MAX))), cpus, max(1, int(num("ram_gb", 4, 4096) * 1024))
+
+
+def check_dockerfile(text: str):
+    """Refuse what would give an isolated build the network in spite of `--network none` (ADD, which can fetch a
+    URL; a RUN with flags of its own; another frontend), and what could hide it from this reading of the file."""
+    text = text.removeprefix("\ufeff")
+    if text.lstrip().startswith("{") or re.search(r"(?im)^\s*(#|//)\s*(syntax|escape)\s*=", text):
+        raise HamError("an isolated build takes no syntax or escape directive in its Dockerfile")
+    lines, cur = [], ""
+    for raw in text.split("\n"):
+        raw = raw.rstrip()
+        if not raw or raw.lstrip().startswith("#"):         # skipped inside a continued line too
+            continue
+        if raw.endswith("\\\\"):
+            raise HamError("an isolated build takes no Dockerfile line that ends in two backslashes")
+        if raw.endswith("\\"):
+            cur += raw[:-1]
+            continue
+        lines.append(cur + raw)
+        cur = ""
+    for line in [*lines, cur]:
+        m = re.match(r"\s*(?:ONBUILD\s+)*(ADD|RUN)\s+((?:--\S+\s+)*)", line, re.I)
+        if m and m.group(1).upper() == "ADD":
+            raise HamError("an isolated build takes no ADD, which can use the network: use COPY")
+        if m and set(m.group(2).split()) - {"--network=none"}:
+            raise HamError(f"an isolated build takes no RUN flag but --network=none: {m.group(2).strip()[:100]}")
+        if re.search(r"<<(?!-?([\"']?)\w+\1(\s|$))", line):
+            raise HamError("an isolated build takes only here-documents ended by a plain word")
+
+
+def check_data(data, private):
+    """Refuse a data folder that is, holds or lies in a system folder or one of the `private` paths, or that holds
+    a socket bound on this machine: a read-only mount does not stop a job from connecting to one."""
+    top = os.path.realpath(data)
+    inside = lambda a, b: a == b or a.startswith(b.rstrip("/") + "/")
+    for q in ("/dev", "/etc", "/proc", "/run", "/sys", "/var/run", *map(str, private)):
+        q = os.path.realpath(q)
+        if inside(top, q) or inside(q, top):
+            raise HamError(f"an isolated job cannot mount {data} as its data: it would share {q}")
+    with contextlib.suppress(OSError):
+        for row in Path("/proc/net/unix").read_text(errors="replace").splitlines()[1:]:
+            path = (row.split(None, 7) + [""] * 8)[7]
+            if path.startswith("/") and inside(os.path.realpath(path), top):
+                raise HamError(f"an isolated job cannot mount {data} as its data: it holds the socket {path}")
+
+
 def image_of(info, runtime) -> dict:
     """What a job's result and a beat say of an image, from `<runtime> image inspect`: its tag, id, digest (the
     manifest's where the runtime has one, else the id, itself the sha256 of the image's config), the hash of
@@ -206,6 +276,9 @@ class Executor:
             if not self.version:
                 self.out(f"{self.runtime} does not answer `--version`: jobs here run without containers")
                 self.runtime = None
+        self.isolated = os.environ.get("HAM_ISOLATED_JOBS", "").strip() not in ("", "0")
+        if self.isolated and (self.wrap or not self.runtime):
+            raise HamError("HAM_ISOLATED_JOBS is set, and this machine has no working container runtime to run jobs in")
         self.token, self.lockf = self.own()
 
     # ---- what an earlier executor of this work folder left running ----------------
@@ -388,7 +461,7 @@ class Executor:
             own = [jid for jid, r in self.running.items() if r.get("hub") == hub]  # its own: it says which are dead
         try:
             return self.http("POST", "/v1/compute/beat", {**compute.here(), "running": running, "own": own,
-                                                           "finished": done,
+                                                           "finished": done, "isolated": self.isolated,
                                                            "code": self.keep.report(), "draining": self.draining,
                                                            "disk": self.disk(),
                                                            **({"image_disk": d} if (d := self.image_disk()) else {}),
@@ -617,13 +690,44 @@ class Executor:
         self.images_seen = [image_of(i, name) for i in infos if isinstance(i, dict)][:50]
         return self.images_seen
 
+    def refuse_raw(self, job):
+        """With HAM_ISOLATED_JOBS, no job runs outside a container, whatever sent it."""
+        if job.get("isolated") and not self.isolated:
+            raise HamError("this job requires an isolated executor")
+        if self.isolated and (self.wrap or not self.runtime or not job.get("container")):
+            raise HamError("this executor runs jobs only in a container (HAM_ISOLATED_JOBS), and this one has none: "
+                           "give the project a Dockerfile or [compute] image")
+
+    def isolate(self, job, wt, data) -> tuple:
+        """The flags of an isolated job's build and of its run, its mounts checked."""
+        pids, cpus, mb = limits(job)
+        if data and data.is_dir():
+            hosts = [self.env.get(k) or "" for k in ("DOCKER_HOST", "CONTAINER_HOST")]
+            check_data(data, [self.dir, self.env["TS_SOCKET"], *filter(None, [self.env.get("XDG_RUNTIME_DIR")]),
+                              *(h[7:] for h in hosts if h.startswith("unix:///"))])
+        if ":" in f"{wt}{os.path.abspath(data) if data else ''}":
+            raise HamError("an isolated job's folders cannot have a colon in their path")
+        ram = ["--memory", f"{mb}m", "--memory-swap", f"{mb}m"]
+        proxy = [] if self.docker else ["--http-proxy=false"]       # Podman hands the host's proxy settings in
+        return (["--no-cache", *ram, "--cpu-period", "100000", "--cpu-quota", str(int(cpus * 100000)), *proxy],
+                ["--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", str(pids),
+                 "--cpus", f"{cpus:g}", *ram, *proxy])
+
     def in_container(self, job, wt, tmp, data) -> str:
         """The shell lines that make the job's image here (build it, or pull it, unless this machine has it) and
         run its command in it. The image's `inspect` is left in tmp/image.json for the result."""
         c, rt, jid, wt = job["container"], self.runtime, job["id"], wt.resolve()
         q = shlex.quote
+        net, (build_flags, run_flags) = "host", ([], [])
+        if self.isolated:
+            net, (build_flags, run_flags) = "none", self.isolate(job, wt, data)
         if c.get("image"):
             ref = c["image"]
+            # Not an option, another transport, or an image of this machine's own: its id, or one built here.
+            named = r"[A-Za-z0-9][\w.-]*(:\d+)?(/[\w.-]+)*(:[\w.-]+)?(@sha256:[0-9a-f]{64})?"
+            if self.isolated and (not re.fullmatch(named, ref, re.A) or re.fullmatch(r"(sha256:)?[0-9a-f]+", ref)
+                                  or re.search(rf"(^|/){IMAGE_REPO}([:@]|$)", ref)):
+                raise HamError(f"an isolated job cannot use the image {ref!r}: name one of a registry")
             with self.mu:
                 self.pulled.add(ref)
             make = f"{q(rt)} pull {q(ref)}"
@@ -633,8 +737,15 @@ class Executor:
                 raise HamError(f"no Dockerfile {c['dockerfile']} in the job's files")
             h = context_hash(wt, c["dockerfile"])
             ref = f"{IMAGE_REPO}:{h[:24]}"
+            if self.isolated:                           # never an image, or a layer, that was built with the network
+                if df.suffix == ".in":                  # Podman runs those through cpp, which can include any file
+                    raise HamError("an isolated build takes no Dockerfile named *.in")
+                check_dockerfile(df.read_text(errors="replace"))
+                h = hashlib.sha256(f"isolated 1\0{h}".encode()).hexdigest()
+                ref = f"{IMAGE_REPO}:isolated-{h[:24]}"
             say = f"[ham] building {ref} from {c['dockerfile']} here: no job on this machine has used it yet"
-            build = [rt, "build", "--network", "host", "--tag", ref, "--label", f"ham.hash={h}", "-f", str(df), str(wt)]
+            build = [rt, "build", "--network", net, "--tag", ref, "--label", f"ham.hash={h}", *build_flags,
+                     "-f", str(df), str(wt)]
             make = f"echo {q(say)} && {shlex.join(build)}"
         have = f"{q(rt)} image inspect {q(ref)} >/dev/null 2>&1"
         make = f"{have} || {{ {make}; }}"
@@ -642,12 +753,12 @@ class Executor:
             (self.dir / "images").mkdir(exist_ok=True)
             lock = self.dir / "images" / (hashlib.sha256(ref.encode()).hexdigest()[:24] + ".lock")
             make = f"flock {q(str(lock))} sh -c {q(make)}"
-        run = [rt, "run", "--rm", "--name", f"ham-{jid}", "--pull", "never", "--network", "host",
+        run = [rt, "run", "--rm", "--name", f"ham-{jid}", "--pull", "never", "--network", net, *run_flags,
                "--label", f"ham.job={jid}", "--label", f"ham.owner={self.token}", "--label", f"ham.dir={self.dir_id}",
                "-v", f"{wt}:{wt}", "-w", str(wt), "-e", f"HAM_JOB={jid}", "-e", "TMPDIR=/tmp"]
         run += ["-e", "CARGO_BUILD_JOBS"]               # as CARGO_JOBS set it outside (unset: not passed)
         if data and data.is_dir():                     # where the links to the run's data lead, as they name it
-            run += ["-v", f"{os.path.abspath(data)}:{os.path.abspath(data)}"]
+            run += ["-v", f"{os.path.abspath(data)}:{os.path.abspath(data)}" + (":ro" if self.isolated else "")]
         if self.docker:                                 # files it writes stay ham's
             run += ["--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp"]
         if job.get("gpu"):
@@ -662,11 +773,33 @@ class Executor:
             f"exec {shlex.join([*run, ref, 'sh', '-c', job['cmd']])}"])
 
     # ---- one job -----------------------------------------------------------
+    def link_data(self, links, wt, data):
+        """Link the run's data into the job's files, as this machine keeps it. Every link is checked before the
+        first is made: neither end may lead out of its folder, by its name or through a symlink there."""
+        top, todo = wt.resolve(), []
+        for name in map(compute.check_link, links):
+            dst = wt / name
+            for p in (dst.parent, dst):
+                if not p.resolve().is_relative_to(top):
+                    raise HamError(f"the link {name!r} leads out of the job's folder")
+            if dst.resolve() == top:
+                raise HamError(f"the link {name!r} is the job's folder itself")
+            src = data / name if data else None
+            if src and src.exists():
+                if not src.resolve().is_relative_to(data.resolve()):
+                    raise HamError(f"the link {name!r} leads out of the data folder {data}")
+                todo.append((src, dst))
+        for src, dst in todo:
+            if not os.path.lexists(dst):
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.symlink_to(src)
+
     def line(self, job, wt, tmp, data=None) -> list | str:
         """The command line a job runs: its command in its files' folder (or in its image: `in_container`),
         through the machine's task-spooler queue where there is one (`-f`: we wait for it; `-n`: its output comes
         to us, not to a file of tsp's). The first thing it does is leave `started`, which is when its time starts
         to count, the image's build included; the next sets CARGO_BUILD_JOBS from the RAM free then (CARGO_JOBS)."""
+        self.refuse_raw(job)
         if self.wrap:
             return gate.fill(self.wrap, dir=shlex.quote(str(wt)), tmp=shlex.quote(str(tmp)),
                              cmd=shlex.quote(job["cmd"]))
@@ -680,17 +813,24 @@ class Executor:
             hub = (self.running.get(jid) or {}).get("hub") or self.hub     # the run it came from
         tmp, started = None, False
         try:
+            links = job.get("links") or []
+            if not isinstance(links, list):
+                raise HamError("the job's links: a list of paths")
+            for name in links:
+                compute.check_link(name)
+            self.refuse_raw(job)
+            if self.isolated and job.get("data") and not self.data:
+                raise HamError(f"the hub names the data folder {job['data']}, and an isolated executor mounts only "
+                               "its own: start it with --data")
             tmp = Path(tempfile.mkdtemp(prefix=f"ham-job-{jid}-", dir=self.dir))
             wt = tmp / "files"
+            data = self.data or (Path(job["data"]) if job.get("data") else None)
+            if self.isolated:
+                self.isolate(job, wt, data)             # its mounts and limits refused before anything is made
             wt.mkdir()
             (tmp / "home").mkdir()
             compute.untar(self.http("GET", f"/v1/blob/{job['tar']}", timeout=600, hub=hub), wt)
-            data = self.data or (Path(job["data"]) if job.get("data") else None)
-            for name in job.get("links") or []:         # the run's data, as this machine keeps it
-                src = (data / name) if data else None
-                if src and src.exists() and not os.path.lexists(wt / name):
-                    (wt / name).parent.mkdir(parents=True, exist_ok=True)
-                    (wt / name).symlink_to(src)
+            self.link_data(links, wt, data)
             env = {**self.env, "TMPDIR": str(tmp / "home"), "HAM_JOB": jid}
             boxed = bool(job.get("container")) and not self.wrap
             if boxed and not self.runtime:
@@ -710,8 +850,11 @@ class Executor:
                 if stopped:
                     self.kill(p, (), jid if boxed else None)
                 end, sent, kids = None, time.time(), ()
+                began = time.monotonic()                # when it was last seen still in the queue
                 while p.poll() is None:
-                    if end is None and (self.wrap or (tmp / "started").exists()):     # out of the queue: it runs
+                    if end is None and not (self.wrap or (tmp / "started").exists()):
+                        began = time.monotonic()
+                    elif end is None:                   # out of the queue: it runs
                         end, kids = time.time() + job["timeout"], self.kids(p)
                         self.record(jid, [p.pid, *kids], boxed)
                         with self.mu:
@@ -725,6 +868,8 @@ class Executor:
                         self.send_log(jid, tail, hub)
                         sent = time.time()
                 p.wait()
+                if self.wrap or (tmp / "started").exists():     # what the budget counts: not its wait in the queue
+                    result["run_seconds"] = min(max(1, math.ceil(time.monotonic() - began)), job["timeout"])
                 self.kill(p, kids, jid if boxed else None)      # what it left running ends with it
                 self.send_log(jid, tail, hub)
                 result["exit"] = None if result.get("timed_out") else p.returncode

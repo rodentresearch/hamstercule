@@ -1523,7 +1523,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
                   {"session": session, "timeout": f"{max(60, int(limit) - 60)}s"})
     log = new_log(Path(logs) if logs else ws.p("logs"), f"{task['id']}.{task['attempt']}")
     errs = log.with_suffix(".err")
-    t0, limited, denied, feed, login = time.time(), None, [], None, None
+    t0, limited, denied, feed, login, reported = time.time(), None, [], None, None, None
     grace = float(cfg.get("result_grace", 300) or 0)
     quiet, idle, rest = None, None, b""     # since when it has shown no progress after its result; how long it did
     pool = way = None
@@ -1632,6 +1632,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
                 fe.seek(0)
                 out, err = fo.read().decode(errors="replace"), fe.read().decode(errors="replace")
                 evs = events(out)               # read once: the checks below all look at the same report
+                reported = reported_model(h, evs)
                 # Ended here after its result (`result_grace`): it finished as its result says, not as killed.
                 rc = p.returncode if idle is None else 0 if str(reader.status or "success").lower() == "success" else 1
                 limited = usage_limit(evs if evs else out, err, rc)
@@ -1667,7 +1668,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     line = f"{task['id']} {note} ({time.time() - t0:.0f}s)"
     done = Done(line, limited, denied, loop=reader.loop if reader is not None else None, session=session,
                 login=login)
-    done.log = log
+    done.log, done.model = log, reported
     done.shut_out = list(dict.fromkeys((way.shut_out() if way else []) + (pool.shut_out if pool else [])))
     return done
 
@@ -1928,8 +1929,9 @@ class Done(str):
     (`limited`: when to try again, and what to say), which calls it was refused for lack of permission
     (`denied`, as the program named them; empty when it names none), why it was stopped as stuck (`loop`), and
     its session's id (`session`) when its program said one. `shut_out`: the hosts its closed network refused, its
-    copies' too."""
+    copies' too. `model`: the one model its program's report names (reported_model), or None."""
     shut_out = ()
+    model = None
 
     def __new__(cls, line, limited=None, denied=(), loop=None, session=None, login=None):
         s = super().__new__(cls, line)
@@ -2119,6 +2121,28 @@ def events(stdout) -> list:
             if isinstance(e, dict):
                 out.append(stream.flat(e))
         return out
+
+
+def reported_model(h: Harness, evs) -> str | None:
+    """The model a run used, as its program's own JSON report names it: the only one in its results' usage by model
+    (Claude Code's `modelUsage`, Gemini CLI's `stats.models`), else, with no such usage, the only one its session's
+    opening events name. None when it names none or several: never a guess, and never from what an agent wrote (a
+    program that prints no JSON, or a command of the member's own, reports nothing here)."""
+    if h.custom or not any("json" in w for w in h.run):
+        return None
+    used, opened = set(), set()
+    for e in evs:
+        t, stats = e.get("type") or e.get("event"), e.get("stats")
+        for by in (e.get("modelUsage") if t == "result" else None,
+                   stats.get("models") if h.name == "gemini" and isinstance(stats, dict) else None):
+            if isinstance(by, dict):
+                used.update(by)
+        if (t in ("init", "thread.started") or t == "system" and e.get("subtype") == "init") \
+                and isinstance(e.get("model"), str):
+            opened.add(e["model"])
+    names = used or opened
+    name = next(iter(names)).strip() if len(names) == 1 else ""
+    return name if name.isprintable() and 0 < len(name) <= 100 else None
 
 
 def _num(x) -> float:

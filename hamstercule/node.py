@@ -505,6 +505,7 @@ class Node:
     clone_at = 0.0                  # when it last looked
     clone_seen = None               # what it saw: the commit the clone moved to, or None
     hub_code = None                 # the commit the hub named in the last task list `idle` read
+    setup_refused = None            # the setup command it said it will not run (setup_here)
     box = None                      # the sandbox its headless agents run in (see ready); None: none
 
     def __init__(self, proj):
@@ -881,12 +882,21 @@ class Node:
     def setup_here(self, ws=None, out=None) -> bool:
         """Run the run's setup command (team.setup_cmd: what installs the project's tools and libraries) in this
         clone, when this node has not run that command yet: at join, when an agent starts, and when it
-        changes. A failure is said, not fatal: the tasks may still manage, and the next change runs it again."""
+        changes. A failure is said, not fatal: the tasks may still manage, and the next change runs it again.
+        With `runner.require_wrap` it is not run, since it would run outside the wrap, unless this machine's person
+        set HAM_ALLOW_SETUP=1: False, and how to do it by hand is said once."""
         out = out or (lambda line: print(line, flush=True))
         ws = ws or Workspace(self.dir / "state")
         cmd = ws.cfg["team"]["setup_cmd"]
         if not cmd or self.cfg.get("setup_done") == cmd:
             return True
+        if ws.cfg["runner"].get("require_wrap") and os.environ.get("HAM_ALLOW_SETUP") != "1":
+            if self.setup_refused != cmd:
+                self.setup_refused = cmd
+                out(f"WARNING: setup command NOT run, as this run requires isolation (runner.require_wrap): {cmd}. "
+                    "Provision this machine by hand, or read the command and, if you trust it, let it run here "
+                    "unwrapped with HAM_ALLOW_SETUP=1. Until then tasks may miss what it installs.")
+            return False
         out(f"setting this machine up for the run: {cmd}")
         p = subprocess.run(cmd, shell=True, cwd=self.proj)
         if p.returncode:
@@ -909,6 +919,9 @@ class Node:
             self.worktree(wt, base, ws.cfg["round"]["link"])
             local = self.materialise(wt)
             return gate.run_eval(local, artifact).get("score")
+        except gate.NoVerdict as e:         # joining goes on without the comparison
+            print(f"the champion was not scored here: {e}", flush=True)
+            return None
         finally:
             self.discard(wt)
 
@@ -1080,10 +1093,11 @@ class Node:
             self.discard(wt)            # what an earlier lease left (its prompt, its drafts' trees) starts over
             self.worktree(wt, lease["base"], ws0.cfg["round"]["link"])
             ws = self.materialise(wt, tar=tar)
-            instructions.write(wt, ws)      # AGENTS.md's shared section, from what the run trusts
         task, st, rec = board.find(ws, tid)
         if task is None:
             raise HamError(f"{tid} is not a current task on the hub any more; release it with `ham work release {tid}`")
+        if fresh:       # AGENTS.md's shared section, from what the run trusts; a blind task's has none of that
+            instructions.write(wt, ws, tid, blind=self.blind(lease, task, rec))
         failed = None
         if fresh and (rec or {}).get("rebase"):     # sent back for a conflict: its earlier change, on the new base
             failed = self.rebase(wt, rec["rebase"])
@@ -1091,8 +1105,8 @@ class Node:
                 self.discard(wt)
                 self.worktree(wt, lease["base"], ws0.cfg["round"]["link"])
                 ws = self.materialise(wt, tar=tar)
-                instructions.write(wt, ws)
                 task, st, rec = board.find(ws, tid)
+                instructions.write(wt, ws, tid, blind=self.blind(lease, task, rec))
                 rec["rebase"] = {**rec["rebase"], "failed": failed}     # the prompt, rendered here, says so
                 try:
                     self.message(task.ctx["item"], f"{tid}: the earlier attempt's change could not be applied on "
@@ -1127,6 +1141,15 @@ class Node:
                 **{k: v for k, v in hint.items() if k.endswith("_model")},
                 "until": lease["until"], "lease": lease["lease"],
                 **({"compute": task.ctx["compute"]} if task.ctx.get("compute") else {})}
+
+    @staticmethod
+    def blind(lease, task, rec) -> bool:
+        """Is this task to be done without the run's shared memory? The lease or the task's record says so
+        (engine.task_meta), or it is a prover's slot that is a control: one of a blind pair, a revisit, or any slot
+        of a control round. A verifier of such a slot is not blind: it judges against what the run knows."""
+        slot = task.ctx.get("slot") or {}
+        return bool(lease.get("blind") or (rec or {}).get("blind")
+                    or task.role == "prover" and (render.blind(slot) or slot.get("mode") == "control"))
 
     def rebase(self, wt, reb) -> str | None:
         """Apply a task's earlier change (`reb`: the commit the hub kept of it, and the files it conflicted in) to
@@ -1201,9 +1224,11 @@ class Node:
     def prompt(ws, st, task, rec, errors) -> str:
         return (board.prompt if "item" in rec else render.prompt)(ws, st, task, errors)
 
-    def submit(self, tid, used=None, scored=None) -> dict:
+    def submit(self, tid, used=None, scored=None, model=None) -> dict:
         """Validate locally, commit exactly what the task may write, push it, and tell the hub. `used` is what
-        `context_used` found its agent used, sent along when there is one; `scored` is `context_scored`'s summary."""
+        `context_used` found its agent used, sent along when there is one; `scored` is `context_scored`'s summary.
+        `model`: the model a prover's own program reported (drive.reported_model), told as `model_source`
+        "reported"; without it the member's HAM_RESEARCH_MODEL, when set, as "label"."""
         lease = self.cfg["leases"].get(tid)
         if not lease:
             raise HamError(f"this node holds no lease on {tid}")
@@ -1230,8 +1255,11 @@ class Node:
                           "GIT_AUTHOR_EMAIL": f"{self.cfg['name']}@agents.hamstercule.invalid"})
         ref = f"refs/heads/ham/sub/{self.cfg['name']}/{tid}.{lease['attempt']}"
         git(wt, "push", "-q", "--force", self.push_remote(), f"{commit}:{ref}", timeout=NET, env=self.net())
+        named = (model or os.environ.get("HAM_RESEARCH_MODEL")) if task.role == "prover" else None
         reply = self.send("submit", {"task": tid, "lease": lease["lease"], "sha": commit,
                                      "attempt": lease["attempt"], **(used or {}),
+                                     **({"model": named, "model_source": "reported" if model else "label"}
+                                        if named else {}),
                                      **({"scored": scored} if scored else {})})
         kept = ""
         if reply.get("ok") or "not leased" in reply.get("error", ""):
@@ -1582,7 +1610,9 @@ class Node:
                         return
                     denied = list(getattr(ran, "denied", None) or [])
                     scored = self.context_scored(t["id"], ran, out)     # this attempt's context use and focus
-                    res = self.submit(t["id"], **told(), **({"scored": scored} if scored else {}))      # a refusal's problems go to the end of the prompt file
+                    model = getattr(ran, "model", None) if t.get("role") == "prover" else None      # this run's own
+                    res = self.submit(t["id"], **told(), **({"scored": scored} if scored else {}),
+                                      **({"model": model} if model else {}))    # a refusal's problems go to the end of the prompt file
                     if not res.get("ok") and not res.get("jobs") and res.get("problems") and waits < self.JOB_WAITS:
                         # refused here, before the hub saw it (no report yet), while the task's own job is queued or
                         # running: released now, that job would be canceled unrun (T176). The agent ended to wait

@@ -68,7 +68,10 @@ you write it, where every later agent treats it as established. So list only wha
 a statement that makes sense without the draft (at least 40 characters), with the conditions it holds under. Pieces of a draft you reject
 belong there too when they stand on their own. Say for each what it is: a `result` (something achieved), a `fact`
 about the problem, or a `dead_end` (something shown not to work, which may `exclude` the direction it closes);
-and whether you `reran` it or `read` it. A few entries that later rounds can build on are worth more than many.
+and whether you `reran` it or `read` it. Use `reran` only for a run you performed yourself during this check.
+Scope each `dead_end` to the tested conditions and limit exclusions to the direction you checked.
+If a finding needs an earlier ledger result to hold, list its IDs in `depends_on` (for example,
+`["E002"]`). Omit background citations. Overturning a dependency retires derived findings too.
 When an entry corrects one already in the ledger, list the old entry's id under `supersedes` (e.g. `["E004"]`):
 the old one stays, marked as replaced, and a direction only it excluded opens again.
 

@@ -142,9 +142,11 @@ def prompt(ws, st, t, errors) -> str:
     lim = ws.cfg["limits"]
     slot = t.ctx.get("slot") or {}
     d = ws.directions().get(slot.get("direction"), {})
+    alone = t.role == "prover" and blind(slot)
     values = {
         "task_id": t.id, "role": t.role, "root": ROOT, "ws": ws.dir, "ham": HAMCMD, "round": r, "R": rid(r),
-        "problem": ws.p("problem.md"), "metric": metric_line(ws), "champion": champion_line(st, apart(t)),
+        "problem": ws.p("problem.md"), "metric": metric_line(ws),
+        "champion": "This slot is a control: the run's scores so far are withheld." if alone else champion_line(st, apart(t)),
         "eval_cmd": ws.cfg["eval"]["cmd"], "record": ws.p("record.md"), "ledger": ws.p("ledger.md"),
         "literature": ws.p("literature"), "rounds": ws.p("rounds"), "rd": rd,
         "prover_minutes": lim["prover_minutes"], "verifier_minutes": lim["verifier_minutes"],
@@ -160,7 +162,7 @@ def prompt(ws, st, t, errors) -> str:
     for k, p in t.outputs.items():
         values[f"out_{k}"] = p
     values.update(EXTRA.get(t.role, lambda *a: {})(ws, st, t, values))
-    values["other_code"] = other_code(ws)
+    values["other_code"] = "" if alone else other_code(ws)
     values["compute"] = compute_text(ws, full=True)
     rec = (st.get("tasks") or {}).get(t.id) or {}
     mine = Path(values["slot_dir"]) / "lessons.json" if t.role == "prover" else None
@@ -320,9 +322,10 @@ def rules(ws, st, t) -> list:
     """Every rule that binds one of a round's tasks: the problem statement's Rules, the standing instructions of
     its role, its slot's note from the plan, and the rules the hub checks in code when it is handed in."""
     out = problem_rules(ws)
-    if t.role in ("prover", "verifier"):
-        out += standing_rules(ws, t.role)
     slot = t.ctx.get("slot") or {}
+    alone = t.role == "prover" and blind(slot)      # standing instructions tell of earlier attempts
+    if t.role in ("prover", "verifier") and not alone:
+        out += standing_rules(ws, t.role)
     if t.role == "prover" and slot.get("note"):
         out.append(rule(slot["note"], f"the plan's note for slot {slot.get('slot')}"))
     out += [rule("Write every output file listed under \"Output files\", in its format; `ham check` validates them",
@@ -330,8 +333,9 @@ def rules(ws, st, t) -> list:
     if t.role == "prover":
         out += [rule("Give the draft every section of its template: Claim addressed, Method, Results, Claims, "
                      "Candidate, What did not work, Open issues", "the hub", quoted=False, checked=True),
-                rule("Reserve your approach with `ham approach` first; an approach another prover of this round "
-                     "took first is refused", "the hub", quoted=False, checked=True),
+                *([] if alone else [
+                    rule("Reserve your approach with `ham approach` first; an approach another prover of this round "
+                         "took first is refused", "the hub", quoted=False, checked=True)]),
                 rule("List under `uses` in claim.json only ledger entries that exist and are not superseded",
                      "the hub", quoted=False, checked=True)]
     elif t.role == "verifier":
@@ -463,8 +467,9 @@ def other_code(ws) -> str:
 
 
 def _isolation(ws, t, v):
-    return ("You are in your own git worktree of the project's code, as it stands with the champion's work and "
-            f"everything the board has landed. Put your draft, evidence and candidate artifact under `{v['slot_dir']}/`. "
+    has = "" if blind(t.ctx["slot"]) else ", as it stands with the champion's work and everything the board has landed"
+    return (f"You are in your own git worktree of the project's code{has}. "
+            f"Put your draft, evidence and candidate artifact under `{v['slot_dir']}/`. "
             "You may also change the project's code anywhere outside the protected files. When the task is handed "
             "in, your code changes, that directory and the candidate are committed and sent to the hub, and a "
             "verifier on another machine must be able to reproduce your result from that commit alone: do not rely "
@@ -472,6 +477,12 @@ def _isolation(ws, t, v):
             "sent (only the candidate artifact is, if you leave it there), so anything in it that a claim rests on "
             "needs a command in your draft that regenerates it. Data directories are symlinked in: read them, "
             "never write through them.")
+
+
+def blind(slot) -> bool:
+    """Is this slot a control of its own in an ordinary round (engine.independent)? Its prover is told of no other
+    attempt, approach or score."""
+    return bool(slot.get("blind_pair") or slot.get("revisit_of"))
 
 
 def apart(t) -> bool:
@@ -509,9 +520,9 @@ def start(ws, st, slot) -> str:
     mode, base, also = slot.get("mode", "refine"), slot.get("base"), slot.get("also") or []
     others = "\n".join(shown(ws, st, k) for k in also)
     if mode == "control":
-        return ("This round is a control: it measures what a prover gets from the problem statement alone, without "
-                "the run's shared memory. Work from the problem statement. Do not read the record, the ledger, the "
-                "library, the literature reviews or any other attempt's directory"
+        return (f"This {'slot' if blind(slot) else 'round'} is a control: it measures what a prover gets from the "
+                "problem statement alone, without the run's shared memory. Work from the problem statement. Do "
+                "not read the record, the ledger, the library, the literature reviews or any other attempt's directory"
                 + (f", except these earlier accepted results, drawn at random:\n\n{others}" if also else "."))
     if mode == "combine":
         return ("This slot **combines** two results that came from different lines of attack:\n\n"
@@ -551,7 +562,7 @@ def tried(ws, slot, cap=10) -> str:
     """The approaches the run has tried, one line each with how it ended: this slot's direction first, then the
     most recent. A capped list to steer away from, in place of the whole history."""
     if slot.get("mode") == "control":
-        return "This round is a control: the list of approaches already tried is withheld."
+        return f"This {'slot' if blind(slot) else 'round'} is a control: the list of approaches already tried is withheld."
     rec = sorted((e for e in ws.record() if e.get("approach")),
                  key=lambda e: (e["direction"] != slot.get("direction"), -e["round"], e["slot"]))
     if not rec:
@@ -681,7 +692,9 @@ EXTRA = {"prover": _prover, "verifier": _verifier, "planner": _planner, "reviewe
 def _began(e) -> str:
     """Where an attempt started, for the record: 'refine from R001/P1'."""
     mode, parent = e.get("mode") or "refine", e.get("parent")
-    return mode + (f" from {parent}" if parent else "") + (f" with {', '.join(e['also'])}" if e.get("also") else "")
+    return (mode + (f" from {parent}" if parent else "") + (f" with {', '.join(e['also'])}" if e.get("also") else "")
+            + (", one of a blind pair" if e.get("blind_pair") else "")
+            + (f", revisits the direction of {e['revisit_of']}" if e.get("revisit_of") else ""))
 
 
 def _attempt_line(e):
@@ -722,9 +735,10 @@ def record_md(ws) -> str:
 
 
 def ledger_md(ws) -> str:
-    from .engine import superseded
+    from .engine import superseded, unsupported
     led = ws.ledger()
     gone = superseded(led)
+    lost = unsupported(led, gone) if gone else {}
     live = [e for e in led if e["id"] not in gone]
     known = lambda e: e.get("claim_type") or ("vouched" if e.get("verified_by") == "human" else "interpretive")
     out = ["# Verified ledger", "",
@@ -757,6 +771,8 @@ def ledger_md(ws) -> str:
             lines.append(f"- Excludes directions: {', '.join(e['excludes'])}")
         if e.get("supersedes"):
             lines.append(f"- Supersedes: {', '.join(e['supersedes'])}")
+        if e.get("depends_on"):
+            lines.append(f"- Depends on: {', '.join(e['depends_on'])}")
         return lines + [""]
     for kind in ("result", "fact", "dead_end"):
         mine = [e for e in live if e["kind"] == kind]
@@ -768,8 +784,9 @@ def ledger_md(ws) -> str:
         out += ["## Superseded (kept for the record; do not build on these)", ""]
         for e in led:
             if e["id"] in gone:
-                out += [f"### {e['id']} (superseded by {gone[e['id']]})", "",
-                        f"- Statement: {label(e['statement'])}", ""]
+                why = (f"stale: depends on {', '.join(lost[e['id']])}, overturned by {gone[e['id']]}" if e["id"] in lost
+                       else f"superseded by {gone[e['id']]}")
+                out += [f"### {e['id']} ({why})", "", f"- Statement: {label(e['statement'])}", ""]
     if not led:
         out.append("Empty so far.")
     return portable(ws, "\n".join(out) + "\n")

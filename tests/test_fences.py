@@ -76,6 +76,8 @@ LABELS = {
     "planner digest, with an attempt": {"oldtitle", "owner", "ledger", "dirtitle", "dirclaim", "dirsource", "approach",
                                         "summary", "objection"},
     "ham record": {"dirtitle", "dirclaim", "approach", "method", "summary", "objection"},
+    "ham audits": {"auditsummary", "auditnode", "auditdraft", "auditcommit", "deadend", "deadreason", "deadnode",
+                   "deadverifier", "deaddraft", "alertnode", "replayreason"},
     "ham task show": {"title", "oldtitle", "owner"},
     "ham task list": {"title", "oldtitle", "owner"},
     "ham library": {"libtitle", "owner"},
@@ -515,6 +517,18 @@ def story(hostile) -> dict:
             outs["ham approach"] = "\n".join(told)
         outs["planner digest, with an attempt"] = render.digest(ws, ws.state())
         outs["ham record"] = said(cli.cmd_record)
+        # One row of each kind that quotes a member: a sampled attempt, a dead end put off, an alert and a replay.
+        ws.append_jsonl(ws.p("record.jsonl"), {
+            "round": 1, "slot": "P3", "status": "scored", "gate_ok": True, "gate_score": 1.0, "audit_sample": True,
+            "summary": m("auditsummary"), "node": m("auditnode"), "draft": m("auditdraft"), "commit": m("auditcommit")})
+        ws.event("dead_end_deferred", source="R001/P1:1", reason=m("deadreason"), statement=m("deadend"),
+                 node=m("deadnode"), verifier=m("deadverifier"), draft=m("deaddraft"))
+        for _ in range(3):
+            ws.event("compute_refused", node=m("alertnode"))
+        ws.p("local").mkdir(exist_ok=True)
+        ws.append_jsonl(ws.p("local", "audit-results.jsonl"),
+                        {"source": "R001/P3", "status": "inconclusive", "reason": m("replayreason")})
+        outs["ham audits"] = said(cli.cmd_audits, run_one=False)            # `said` gives json=False
         note = m("note")
         outs["control: bare"] = f"A note from bob:\n{note}"
         outs["control: not defused"] = f"<member-notes>\n- [note] from bob: {note}\n</member-notes>"
