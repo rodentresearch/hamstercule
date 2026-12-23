@@ -2259,3 +2259,4 @@
 {"t": 1798007936, "event": "submitted", "task": "T017.do", "node": "swiftie-f9cb8e7a", "sha": "519bf112855d6a3e9de4976428f7694431511984"}
 {"t": 1798007937, "event": "compute_job", "job": "J1c2b705ae93b", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798007987, "event": "compute_done", "job": "Ja70db81b6a25", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798007991, "event": "compute_done", "job": "J7829da3132c3", "executor": "pve2-gpu", "exit": 0}
