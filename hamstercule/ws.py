@@ -37,6 +37,10 @@ DEFAULTS = {
               "prove_deadline_minutes": 0, "explore": 1, "spread": 4, "control": "",
               "independent_dead_ends": False, "audit_percent": 0, "audit_runs_per_day": 0, "audit_tolerance": 0.0,
               "blind_pair_percent": 0, "revisit_percent": 0, "gap_limit": 0.0, "min_comparisons": 5},
+    "ablation": {"enabled": False, "surface": "auto", "granularity": "semantic", "max_blocks": 8, "max_evals": 12,
+                 "max_seconds": 1800, "eval_timeout": 0, "keep_margin": 0.0, "drop_tolerance": 0.0,
+                 "prune_harmful": True, "confirm_pruned": True, "heldout_pruned": True, "min_blocks": 2,
+                 "allow_satisfy": False, "max_ledger_entries": 4},
     "budget": {"rounds": 6, "calls": 150, "stall_rounds": 2, "survey": ["internal", "external"]},
     "limits": {"prover_minutes": 45, "verifier_minutes": 20},
     "models": {
@@ -95,6 +99,14 @@ _BOUNDS = {
     ("round", "revisit_percent"): (True, 0, 100),
     ("round", "gap_limit"): (False, 0, None),
     ("round", "min_comparisons"): (True, 2, None),
+    ("ablation", "max_blocks"): (True, 1, 64),
+    ("ablation", "max_evals"): (True, 1, 128),
+    ("ablation", "max_seconds"): (True, 0, None),
+    ("ablation", "eval_timeout"): (True, 0, None),
+    ("ablation", "keep_margin"): (False, 0, None),
+    ("ablation", "drop_tolerance"): (False, 0, None),
+    ("ablation", "min_blocks"): (True, 2, 64),
+    ("ablation", "max_ledger_entries"): (True, 0, 16),
     ("compute", "node_seconds_per_day"): (True, 0, None),
     ("compute", "node_jobs"): (True, 0, None),
     ("board", "dispatch", "soft_reserve_seconds"): (False, 0, 86400),
@@ -207,6 +219,8 @@ def load_config(path: Path) -> dict:
         if section not in cfg or not isinstance(values, dict):
             raise HamError(f"{path}: unknown section [{section}]")
         for key, value in values.items():   # `protected = "eval.py"` would otherwise be read letter by letter
+            if section == "ablation" and key not in DEFAULTS[section]:
+                raise HamError(f"{path}: {section} has no setting {key!r}; it has {', '.join(DEFAULTS[section])}")
             if key in DEFAULTS[section] and _kind(value) != _kind(DEFAULTS[section][key]):
                 raise HamError(f"{path}: {section}.{key} must be {_kind(DEFAULTS[section][key])}, "
                                f"not {_kind(value)}")
@@ -217,6 +231,10 @@ def load_config(path: Path) -> dict:
         raise HamError(f"{path}: problem.mode must be max, min, satisfy or none")
     if cfg["round"]["control"] not in ("", "independent", "random"):
         raise HamError(f'{path}: round.control must be "", "independent" or "random"')
+    if cfg["ablation"]["surface"] not in ("auto", "repo", "artifact"):
+        raise HamError(f"{path}: ablation.surface must be auto, repo or artifact")
+    if cfg["ablation"]["granularity"] not in ("semantic", "hunk", "file"):
+        raise HamError(f"{path}: ablation.granularity must be semantic, hunk or file")
     for name, (whole, least, most) in _BOUNDS.items():
         v = cfg
         for part in name:
