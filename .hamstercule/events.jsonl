@@ -2874,3 +2874,8 @@
 {"t": 1798017376, "event": "compute_job", "job": "J7e051ecdf060", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798017721, "event": "compute_done", "job": "J7e051ecdf060", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798017721, "event": "check_ran", "name": "tests", "commit": "9f233714a60651c94bfc64d869d268c875786aa7", "ok": true, "seconds": 335, "reused": false}
+{"t": 1798017745, "event": "check_ran", "name": "quick", "commit": "9f233714a60651c94bfc64d869d268c875786aa7", "ok": true, "seconds": 23.4, "reused": false}
+{"t": 1798017745, "event": "checked", "task": "T043", "name": "tests", "ok": true, "seconds": 335, "queued": 10}
+{"t": 1798017745, "event": "task_completed", "task": "T043", "by": "swiftie-f9cb8e7a", "commit": "9f233714a60651c94bfc64d869d268c875786aa7"}
+{"t": 1798017745, "event": "seed_scored", "task": "T043", "files": ["hamstercule/drive.py", "tests/test_agents.py", "tests/test_local_copies.py", "INFO.md", "tests/test_multi_harness.py"], "changed": ["hamstercule/drive.py", "tests/test_agents.py"], "recall5": 1.0, "hit": true, "off": true}
+{"t": 1798017745, "event": "lesson", "id": "K026", "what": "lesson", "title": "ham read fails in the sandbox for entries with attachments", "summary": "Do not rely on `ham read` to fetch an attachment from inside an agent's sandbox; put a needed patch in the task text or entry body.", "node": "swiftie-f9cb8e7a"}
