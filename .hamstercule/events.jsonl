@@ -2154,3 +2154,7 @@
 {"t": 1798007069, "event": "compute_job", "job": "J202eeaa152bf", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
 {"t": 1798007069, "event": "compute_job", "job": "Jd06e380fe5d9", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
 {"t": 1798007069, "event": "compute_job", "job": "Jd5929a048cff", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
+{"t": 1798007105, "event": "compute_job", "job": "J246e55bd4e8a", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T001.do"}
+{"t": 1798007105, "event": "compute_job", "job": "J26dc3e5bac86", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T001.do"}
+{"t": 1798007105, "event": "compute_job", "job": "J3e8a7cc3e34a", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T001.do"}
+{"t": 1798007105, "event": "compute_job", "job": "J7b7d8bea0d97", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T001.do"}
