@@ -3841,3 +3841,4 @@
 {"t": 1798056531, "event": "submitted", "task": "T046.do", "node": "Pommedeterre08314-d1061c99", "sha": "0a29eccaf60149524fa41367c9440496a6ed830b"}
 {"t": 1798056531, "event": "task_outside_scope", "task": "T046", "files": ["tests/test_fences.py"]}
 {"t": 1798056532, "event": "compute_job", "job": "J635b589629be", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798056548, "event": "compute_done", "job": "J8486200caa6b", "executor": "pve1-gpu", "exit": 0}
