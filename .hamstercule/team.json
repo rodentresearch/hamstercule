@@ -110,7 +110,10 @@
    "hardware": {
     "cpus": 8,
     "gpus": []
-   }
+   },
+   "quick_releases": [],
+   "quit_releases": 0,
+   "release_backoffs": 0
   },
   "Pommedeterre08314-c5888e7c": {
    "roles": [

@@ -1,0 +1,27 @@
+................................................................................................F............
+======================================================================
+FAIL: test_a_real_exec_lets_the_lock_go (tests.test_next_release.Allowlist.test_a_real_exec_lets_the_lock_go)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/andrew/Rodent Research/hamstercule/hamstercule-dev/.ham-node/wt/T003.do/tests/test_next_release.py", line 298, in test_a_real_exec_lets_the_lock_go
+    self.assertEqual((p.returncode, p.stdout.split()[:1]), (0, ["free"]), p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (1, []) != (0, ['free'])
+
+First differing element 0:
+1
+0
+
+- (1, [])
++ (0, ['free']) : Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDWR); fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB); print('free', [f for f in os.listdir('/proc/self/fd') if os.path.realpath('/proc/self/fd/' + f) == os.path.realpath(sys.argv[1])] == [str(fd)])
+                                                                                                                                           ~~~~~~~~~~^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/proc/self/fd'
+
+
+----------------------------------------------------------------------
+Ran 109 tests in 102.531s
+
+FAILED (failures=1)
+exit 1

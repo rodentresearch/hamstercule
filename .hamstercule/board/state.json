@@ -51,11 +51,29 @@
    "done": 1797995332
   },
   "T003": {
-   "state": "open",
+   "state": "checking",
    "attempt": 1,
    "why": [],
    "reviews": [],
-   "approved": "f90199b84955c5ff"
+   "approved": "f90199b84955c5ff",
+   "brought": {
+    "by": "Pommedeterre08314-d1061c99",
+    "sub": "81d8283e6394eec6213e9380180a15e11c924cb7"
+   },
+   "briefed": [],
+   "seeded": {
+    "files": [
+     "hamstercule/drive.py",
+     "hamstercule/templates/config.toml",
+     "INFO.md",
+     "hamstercule/integrations.py",
+     "ONBOARDING.md"
+    ],
+    "off": true
+   },
+   "sub": "81d8283e6394eec6213e9380180a15e11c924cb7",
+   "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
+   "by": "Pommedeterre08314-d1061c99"
   },
   "T004": {
    "state": "completed",
@@ -423,17 +441,17 @@
    "not_before_node": null
   },
   "T003.do": {
-   "state": "leased",
+   "state": "done",
    "attempt": 1,
    "try": 1,
    "for": 1,
    "item": "T003",
    "node": "Pommedeterre08314-d1061c99",
    "lease": "89e4d139",
-   "until": 1798000555,
+   "until": 0,
    "expiries": 0,
    "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
-   "sub": null,
+   "sub": "81d8283e6394eec6213e9380180a15e11c924cb7",
    "opened": 1797995153,
    "errors": [],
    "last_node": null,
@@ -740,7 +758,11 @@
     "refocus": true
    },
    "leased_at": 1797995155,
-   "self_check": false
+   "self_check": false,
+   "expired_in_a_row": 0,
+   "given_back": {},
+   "node_not_before": {},
+   "not_before_node": null
   }
  }
 }
