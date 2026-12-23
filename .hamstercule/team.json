@@ -53,6 +53,32 @@
     "cpus": 12,
     "gpus": []
    }
+  },
+  "swiftie-946af1ce": {
+   "roles": [
+    "build",
+    "plan",
+    "prove",
+    "research",
+    "review",
+    "verify"
+   ],
+   "maintainer": false,
+   "remote": null,
+   "owner": "justanotherinternetguy@github",
+   "qualified": true,
+   "uuid": "946af1ce-3970-4e94-b1b9-ec757f6d67c8",
+   "label": "swiftie",
+   "joined": 1797994631,
+   "login": "justanotherinternetguy@github",
+   "verified": true,
+   "person": "justanotherinternetguy",
+   "agent": "agy",
+   "family": "gemini",
+   "hardware": {
+    "cpus": 12,
+    "gpus": []
+   }
   }
  },
  "serves_code": true,
