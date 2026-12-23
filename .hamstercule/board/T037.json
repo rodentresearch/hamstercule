@@ -1,0 +1,25 @@
+{
+ "id": "T037",
+ "title": "Add isolated chronological split and two-tier replay benchmark module (meta_replay.py)",
+ "body": "Implement Task M3 from the completed design report K003 (`.hamstercule/board/T013/report.md`, `ham read K003`): the isolated chronological split builder and two-tier replay benchmark module `hamstercule/meta_replay.py` for outer-loop GEPA/Meta-Harness evaluation.\n\nSibling modules T011 (`hamstercule/gates.py`), T012 (`hamstercule/lineage.py`), T033 (`hamstercule/meta_pareto.py`), and T034 (`hamstercule/meta_safety.py`) have already landed; verify their actual merged signatures in the repository before coding.\n\nWhat to do\n1. Create a clean, stdlib-only module `hamstercule/meta_replay.py` (no edits to `ws.py`, `hub.py`, `engine.py`, or `cli.py` in this task):\n   - **Immutable chronological 3-way split builder** `build_splits(ws, discovery_before, val_before, holdout_dir)`:\n     - Partitions settled historical items/records strictly by timestamp so `max(t_discovery) < min(t_val) <= max(t_val) < min(t_holdout)`.\n     - Rejects overlapping, inverted, or leaky cutoffs, and requires `holdout_dir` to reside under `.hamstercule/local/` or an absolute path outside the repository root (matching `eval.heldout_cmd` privacy rules).\n     - Never leaks per-item holdout identifiers, paths, or contents in public summary objects.\n   - **Tier A — Deterministic offline replay runner** over frozen discovery and validation splits:\n     - Wraps `hamstercule/context.py`'s replay mechanics (or pure per-task paired replay vectors) to compute paired `(baseline, candidate)` vectors for `precision`, `recall`, `chars_per_task`, and prompt structural/render metrics.\n     - Returns structured JSON-serializable summary metrics (`quality`, `efficiency`, `robustness` worst-slice score) plus paired per-item delta arrays suitable for T011's `gates.evaluate_gates()` / `bootstrap_delta_ci()`.\n   - **Tier B — Isolated sandboxed micro-benchmark runner**:\n     - Applies a candidate `patch_diff` into a throwaway scratch worktree / temporary clone of `base_commit` without mutating the repository's working tree or `.hamstercule/`.\n     - Refuses to execute patched Python code unless `[runner] wrap` is configured with `{cmd}` (reusing `replay.py:blocked()` semantics), returning a clear structured refusal instead of falling back to unwrapped execution.\n     - Runs `selfupdate.TRY` (module import + `ham --help`) and the security/fence contract test targets inside the wrapped scratch tree, capturing bounded stdout/stderr and exit status.\n   - **Single-use holdout gate with atomic locked budget**:\n     - Integrates T011's `gates.evaluate_gates()` (`bootstrap_delta_ci`) and `gates.HoldoutBudget` with atomic `fcntl.flock`-guarded persistence at `<holdout_dir>/budget.json` (addressing T011's note that `HoldoutBudget` itself is pure/lock-free).\n     - Enforces `HoldoutExhausted` once uses are spent and returns pass/fail aggregate verdicts without leaking per-item holdout details.\n2. Add thorough unit tests in `tests/test_meta_replay.py` covering:\n   - Chronological split ordering and rejection of overlapping/leaky timestamps or repo-tracked `holdout_dir`;\n   - Paired Tier A offline replay scoring and worst-slice `robustness` computation;\n   - Tier B throwaway worktree isolation (never mutating the real repo) and mandatory refusal when `runner.wrap` is absent;\n   - T011 `bootstrap_delta_ci` + `evaluate_gates` integration and `flock`-guarded `HoldoutBudget` persistence and exhaustion (including concurrent lock safety).\n\nMust not change\n- Do not modify `hamstercule/ws.py`, `hamstercule/hub.py`, `hamstercule/board.py`, `hamstercule/engine.py`, `hamstercule/cli.py`, or `hamstercule/gates.py`.\n- Stdlib only; no third-party dependencies.\n\nDone when `tests/test_meta_replay.py` and the full `tests` check pass.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T011",
+  "T012"
+ ],
+ "posted_by": "CrippledJevil-72fa751a",
+ "posted": 1798010416,
+ "owner": "drewshulman63@gmail.com",
+ "scope": [
+  "hamstercule/meta_replay.py",
+  "tests/test_meta_replay.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "build_splits enforces strict chronological separation (discovery < val < holdout), requires private holdout_dir under .hamstercule/local/ or outside the repo, and never leaks holdout item details",
+  "Tier A offline replay produces paired baseline/candidate vectors and (quality, efficiency, robustness) validation metrics suitable for T011 evaluate_gates and bootstrap_delta_ci",
+  "Tier B applies candidate patch_diff in an isolated throwaway worktree inside runner.wrap (refusing unwrapped execution) and runs selfupdate.TRY and security/fence tests",
+  "Integrates T011 HoldoutBudget with atomic flock-guarded persistence at <holdout_dir>/budget.json and enforces HoldoutExhausted cleanly"
+ ]
+}

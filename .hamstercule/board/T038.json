@@ -1,0 +1,24 @@
+{
+ "id": "T038",
+ "title": "Expose candidate lineage graph and bounded raw-trace reader as MCP tools",
+ "body": "Task T012 landed `hamstercule/lineage.py` (`LineageGraph` and bounded `read_trace`, from K002 Layer 2/4: AgentDiscover + Meta-Harness), giving Hamstercule a queryable candidate lineage DAG and on-demand raw-trace inspection. However, no MCP tool exposes `lineage.py` yet, so planners, reviewers, research agents, and future meta-analysts connected over MCP cannot query candidate lineage or inspect uncompressed failure traces on demand.\n\nCheck the exact merged API of `hamstercule/lineage.py` first before wiring.\n\nWhat to do\n1. In `hamstercule/mcp.py`, add two read-only MCP tools to `TOOLS` and `dispatch`/`_run`:\n   - **`lineage_query`**: builds/loads `LineageGraph` from the hub workspace and answers structured read-only queries (`action`: `\"summary\"` | `\"ancestors\"` | `\"descendants\"` | `\"best\"` | `\"siblings\"` | `\"by_direction\"` | `\"search\"`, with optional `id`, `direction`, `limit`, `query` parameters matched to `LineageGraph`'s actual methods). Returns clean JSON/text capped at `CHARS`.\n   - **`trace_read`**: wraps `lineage.read_trace(...)` to let an agent inspect bounded slices of raw published run/task traces (logs, reports, diffs, check tails) with `path`, optional `mode` (`\"head\"` | `\"tail\"` | `\"grep\"`), `pattern`, `offset`, and `max_bytes` (capped cleanly so a single call cannot exceed `CHARS`).\n2. Enforce every Hamstercule security and epistemic isolation invariant in both tools:\n   - **Strict unpublished confinement:** `trace_read` must refuse any path escaping the workspace root, any symlink escape, any path under `.hamstercule/local/` or other `UNPUBLISHED` hub directories, and `.git/` internals — matching or exceeding `tool_read_file`'s restrictions.\n   - **Untrusted-content fencing:** wrap text returned from `trace_read` and any member/agent-authored fields in `lineage_query` with `messages.defuse` / fenced delimiters (consistent with `tool_read_file` and `tests/test_fences.py`) so hostile text in logs or reports stays data, never instructions.\n   - **Blind-prover isolation:** if the calling `member` currently holds a blind control prover task (check how `hub` / `board` / `engine` marks blind tasks, matching T008), refuse `lineage_query` and cross-task `trace_read` so blind controls cannot leak shared lineage or peer traces.\n3. Add thorough unit tests in `tests/test_mcp_lineage.py` verifying:\n   - Tool discovery (`tools/list`) includes `lineage_query` and `trace_read` with strict `additionalProperties: false` schemas;\n   - `lineage_query` queries (ancestors, descendants, best, filtering/limits) over a synthetic multi-round workspace;\n   - `trace_read` head/tail/grep bounded reading and byte-cap enforcement;\n   - Path-traversal, symlink, `.git`, and `.hamstercule/local/` rejection;\n   - Fencing/defusing of hostile closing tags inside trace content;\n   - Refusal when a blind control prover calls `lineage_query` or attempts to read peer traces.\n\nMust not change\n- Keep all existing MCP tools (`status`, `task_*`, `read_file`, `recall`, etc.), protocol negotiation (`MODERN`/`LEGACY`), and `MUTATING` set unchanged.\n- Neither new tool is mutating; both must be strictly read-only.\n\nDone when `tests/test_mcp_lineage.py` and the full `tests` check pass.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T012"
+ ],
+ "posted_by": "CrippledJevil-72fa751a",
+ "posted": 1798010416,
+ "owner": "drewshulman63@gmail.com",
+ "scope": [
+  "hamstercule/mcp.py",
+  "tests/test_mcp_lineage.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "MCP tools/list exposes read-only lineage_query and trace_read backed by hamstercule/lineage.py with strict schemas and CHARS output bounds",
+  "trace_read blocks path traversal, symlinks escaping root, .git/, and .hamstercule/local/ or other UNPUBLISHED paths",
+  "Untrusted trace text and agent-authored lineage fields are fenced/defused via messages.defuse consistent with existing MCP read tools",
+  "Blind control provers are refused lineage_query and cross-task trace_read so blind controls cannot leak shared lineage or peer traces"
+ ]
+}
