@@ -1846,3 +1846,4 @@
 {"t": 1798004061, "event": "compute_done", "job": "J277b986a57ff", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798004064, "event": "compute_done", "job": "J90edce5c0c0a", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798004070, "event": "upstream_landed", "branch": "main", "commit": "3f926ea6b7f35e1177fb12ac55a1f820ce2292a8"}
+{"t": 1798004085, "event": "compute_done", "job": "J453b90801539", "executor": "pve1-gpu", "exit": 0}
