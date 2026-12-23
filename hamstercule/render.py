@@ -135,6 +135,15 @@ def portable(ws, text, keep=False) -> str:
 
 # --------------------------------------------------------------------------- prompts
 
+# The `{{sources}}` of _frame.md: where to find what the run has shared. A blind prover gets none.
+LIBRARY_HINT = """\
+- Shared by members, unverified (ideas, papers, open problems): `{{ws}}/library/INDEX.md`; `{{ham}} recall <words>`
+  searches it together with the ledger, and `{{ham}} read <id>` prints an entry in full. Entries marked
+  `confirmed` were checked by a person; `verified` ones by an agent of another model family, or borne out by
+  tasks; `provisional` ones are claims to check before you build on them.
+"""
+
+
 def prompt(ws, st, t, errors) -> str:
     """The complete instructions for one task, written to .hamstercule/prompts/<task id>.md."""
     r = st["round"]
@@ -169,7 +178,8 @@ def prompt(ws, st, t, errors) -> str:
     values["closing"] = closing(ws, rules(ws, st, t), rec.get("lessons"), mine,
                                 messages.render(ws, t.id, "Where earlier holders of this task left it"))
     body = fill((HERE / "prompts" / f"{t.role}.md").read_text(), values)
-    text = fill((HERE / "prompts" / "_frame.md").read_text(), {**values, "body": body})
+    text = fill((HERE / "prompts" / "_frame.md").read_text(), {
+        **values, "body": body, "sources": "" if alone else fill(LIBRARY_HINT, values)})
     if errors:
         text += ("\n\n## This is a retry\n\nA previous attempt at this task left output the harness could not accept:\n\n"
                  + fenced("sent-back", "\n".join(f"- {e}" for e in errors[:12]))
