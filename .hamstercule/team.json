@@ -167,7 +167,7 @@
     "gpus": []
    },
    "quick_releases": [],
-   "quit_releases": 2,
+   "quit_releases": 0,
    "release_backoffs": 0,
    "release_until": 1797999353
   },
