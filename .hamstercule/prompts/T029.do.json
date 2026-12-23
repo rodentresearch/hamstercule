@@ -1,0 +1,15 @@
+{
+ "id": "T029.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T029/report.md"
+ },
+ "ctx": {
+  "item": "T029",
+  "part": "do",
+  "kind": "do",
+  "title": "Wire opt-in capability-matched dispatch, soft family affinity, and cross-family review gate into hub and board",
+  "difficulty": "hard"
+ }
+}

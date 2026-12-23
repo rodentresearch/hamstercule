@@ -1430,3 +1430,11 @@
 {"t": 1798001056, "event": "compute_done", "job": "Jd336037425be", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798001057, "event": "compute_done", "job": "Jca0388b4e590", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798001078, "event": "compute_done", "job": "J3fed5bcb7340", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798001079, "event": "check_ran", "name": "tests", "commit": "771f6f95638a458e0eb7333dbccd90606d8b50e9", "ok": true, "seconds": 113, "reused": false}
+{"t": 1798001079, "event": "checked", "task": "T007", "name": "quick", "ok": true, "seconds": 10.5}
+{"t": 1798001079, "event": "task_completed", "task": "T007", "by": "CrippledJevil-f6d1cc9e", "commit": "771f6f95638a458e0eb7333dbccd90606d8b50e9"}
+{"t": 1798001079, "event": "seed_scored", "task": "T007", "files": ["hamstercule/board.py", "hamstercule/httpd.py", "tests/test_security.py", "hamstercule/skills.py", "tests/test_next_replay.py"], "changed": ["hamstercule/board.py", "hamstercule/httpd.py", "hamstercule/hub.py", "tests/test_board.py"], "recall5": 0.5, "hit": true, "off": true}
+{"t": 1798001079, "event": "compute_job", "job": "J6ad9e3a2baed", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798001079, "event": "task_open", "task": "T029.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": false, "context": false, "refocus": false}}
+{"t": 1798001079, "event": "leased", "task": "T014.do", "node": "swiftie-f9cb8e7a"}
+{"t": 1798001080, "event": "compute_done", "job": "J1dccdb72bbef", "executor": "pve1-gpu", "exit": 0}
