@@ -1,0 +1,11 @@
+{
+ "id": "T051",
+ "title": "Decide for T046: ham meta scores a proposed harness patch through safety, replay and holdout, and keeps an archive",
+ "body": "",
+ "kind": "steer",
+ "check": null,
+ "deps": [],
+ "posted_by": "hub",
+ "posted": 1798047921,
+ "target": "T046"
+}

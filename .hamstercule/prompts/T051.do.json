@@ -1,0 +1,14 @@
+{
+ "id": "T051.do",
+ "role": "orchestrator",
+ "attempt": 1,
+ "outputs": {
+  "decision": ".hamstercule/board/T051/decision.json"
+ },
+ "ctx": {
+  "item": "T051",
+  "part": "do",
+  "kind": "steer",
+  "title": "Decide for T046: ham meta scores a proposed harness patch through safety, replay and holdout, and keeps an archive"
+ }
+}
