@@ -1,0 +1,25 @@
+{
+ "id": "T055",
+ "title": "An opt-in budget limits how often a run may use its final evaluator",
+ "body": "From library entry K002 (`ham read K002`: section 5, upgrade 4, \"a strictly tracked single-use holdout budget\"). `HoldoutBudget` landed in `hamstercule/gates.py` (T011), and no round uses it. K002 is provisional. Check first, as read for this task in `hamstercule/engine.py`: `eval.final_cmd` scores up to three finalists at the end of a run (`finalists`, `pending_gates`, `evaluate`), and a champion that ablation reduced twice, once as handed in. The best of them becomes the result (`exit_rescore`, `adopt_selected`). `ham extend` then opens the run again, and the next finish uses the same command once more, without a limit or a count. So a held-out split that should be looked at once can be chosen on again and again.\n\nWanted, off by default: a setting for how many times `eval.final_cmd` may score a candidate in the whole run.\n- Each candidate scored by it is one use, as `HoldoutBudget` counts. The champion comes first. When the uses do not reach for a finalist, it is not scored by `final_cmd` and cannot be selected over one that was. With a budget of 1 the champion alone is scored, so nothing is chosen on the holdout.\n- The count survives `ham extend`, a restart, and a stop in the middle of the last evaluation. A run that gives no verdict (`gate.NoVerdict`) costs no use.\n- Once the budget is spent, a later finish still ends the run. A result whose exact candidate was scored by `final_cmd` before keeps that score; any other is presented by the score of `eval.cmd`. `ham status` and the final report say which of the two it is, and how many uses are left.\n- The setting is refused when the config is loaded without a `final_cmd`.\n\n`eval.heldout_cmd` is scored for every candidate by design and is not part of this. T011's report says what the class leaves to its caller: saving the budget, and keeping two processes from spending the same use. With the setting off, a run ends as it does now.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798048040,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/engine.py",
+  "hamstercule/render.py",
+  "hamstercule/cli.py",
+  "hamstercule/ws.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_final_budget.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "With a budget of 1 and three finalists, final_cmd runs once, on the champion",
+  "After `ham extend` and a new champion, the second finish does not run final_cmd, and the report says that its result was not scored by it",
+  "With the setting off, final_cmd runs on every finalist at every finish"
+ ]
+}

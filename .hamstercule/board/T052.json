@@ -1,0 +1,21 @@
+{
+ "id": "T052",
+ "title": "A candidate that is a folder reaches the cluster when the evaluator runs there",
+ "body": "Reported in T045 under \"Left for other tasks\" (`.hamstercule/board/T045/report.md`), from reading only. Read again for this task, and still not run: `Hub.offload_eval` in `hamstercule/hub.py` sends `compute.tar_files(root, [*files, artifact])`, and `tar_files` in `hamstercule/compute.py` skips every path that is not a regular file. The prover's prompt allows a candidate to be \"the file or directory the evaluator takes\". So with `[eval] compute = \"gpu\"` or `\"cpu-heavy\"`, a folder candidate is left out of the job without a word, the evaluator does not find it, and a good candidate is recorded as one that failed. With `[ablation]` on, the trials of a folder candidate go the same way. Confirm this first with a failing test.\n\nWanted: a folder artifact arrives on the executor with all its files at the same paths, and gets the score it would get on the hub. A folder that cannot be sent whole (it holds a link or a special file, or the job is refused as too large) is never scored in part and never held against the candidate: the hub says why, as it does for other cases without a verdict (`gate.NoVerdict`). Scoring in GitHub Actions already works this way (`actions._artifact_files`). A candidate that is one file is sent as it is now, and so are the jobs of `ham compute run`, which also uses `tar_files` (`hamstercule/node.py`).",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798048040,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/hub.py",
+  "hamstercule/compute.py",
+  "tests/test_compute_cluster.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "With [eval] compute set and an executor online, a candidate that is a folder with a file in a subfolder gets the same score as on the hub",
+  "A folder candidate that holds a symlink is not scored, the hub's log says why, and the candidate is not marked as failed"
+ ]
+}

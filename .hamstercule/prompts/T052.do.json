@@ -1,0 +1,15 @@
+{
+ "id": "T052.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T052/report.md"
+ },
+ "ctx": {
+  "item": "T052",
+  "part": "do",
+  "kind": "do",
+  "title": "A candidate that is a folder reaches the cluster when the evaluator runs there",
+  "difficulty": "easy"
+ }
+}

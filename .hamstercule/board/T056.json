@@ -1,0 +1,24 @@
+{
+ "id": "T056",
+ "title": "An opt-in setting lets islands decide where each slot of a round starts",
+ "body": "From library entry K002 (`ham read K002`: section 5, the row \"Adaptive island QD & bandit routing\" and upgrade 1). The module landed as `hamstercule/islands.py` (T010), and nothing imports it. K002 is provisional. Check first that `starts` in `hamstercule/engine.py` still gives slots their base by the fixed rules of `stage`, `round.spread` and `round.explore`.\n\nWanted, off by default: with the setting on, the slots those rules would place are placed by `select_slot_plan`, from an `IslandArchive` and an `ImprovementBandit` over the islands. Islands whose attempts still improve get more slots, each island keeps its own best results to build on, and now and then a slot also gets a parent from another island.\n- What an island and a niche are in a round is the main choice here; the report gives the reason. The record already has each attempt's method family (`family`), direction and score. T010's report says that with one niche per island nothing ever migrates, and that a niche naming its island keeps every line alive.\n- As the module asks: an attempt that gave no score counts with a gain of 0, the run's baseline is passed in, and the plans already made for the round are passed as `pending`.\n- The same record gives the same plan, after a restart too.\n- What has its own rule keeps it: a slot the plan continues with `from`, control rounds, blind pairs and revisits (`independent`), the combining slot after a stall, and a base that `starts` calls stuck.\n- The planner's prompt describes how slots start (`_planner` in `hamstercule/render.py`), and `check_plan` refuses some plans by `stage`. Both must agree with what will happen.\n- The round summary says which island each slot worked on and which slot had a parent from another.\n\nNot asked for: choosing the model family of a slot (`model_bandit`). Provers are leased by the hub, so that is a change of its own. Lessons K014 to K016 are about these bandits and tests of random behaviour. With the setting off, rounds are planned as they are now.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798048040,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/engine.py",
+  "hamstercule/render.py",
+  "hamstercule/ws.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_island_rounds.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "In a scripted run where one island keeps improving and another never does, the first gets more slots and the second still gets some",
+  "summary.md names each slot's island, and a slot with a parent from another island says so",
+  "With the setting off, slots.json is the same as before for the same record"
+ ]
+}

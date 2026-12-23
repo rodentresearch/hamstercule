@@ -1,0 +1,24 @@
+{
+ "id": "T054",
+ "title": "An opt-in setting promotes a candidate only when its gain over the champion is more than noise",
+ "body": "From library entry K002 (`ham read K002`: section 5, upgrade 4, \"optional multi-seed bootstrap lower bounds\"). The module landed as `hamstercule/gates.py` (T011), and no round uses it: only `meta_replay.py` imports it. K002 is provisional. Check first that a round still decides on means alone: `evaluate` in `hamstercule/engine.py` averages `eval.confirm` runs, and `to_verify`, `decide`, `hold` and `close_round` compare that mean with the champion's score by `gate.better`.\n\nWanted, off by default, for modes max and min: with the setting on, a candidate replaces the champion only if `gates.evaluate_gates` passes on the single scores of both sides, with the confidence and the least number of samples taken from the config.\n- What is known of the two sides differs. A confirmed candidate has its single scores in `runs` in its `gate.json`; a baseline was scored once; a champion reduced by ablation has other scores than its record entry. `evaluate_gates` fails with fewer than two scores a side, so the champion has to be scored again as often as needed. Keep those scores, so that a later candidate or a restart does not pay for them again, and drop them when the champion or the evaluator changes.\n- The runs of the two sides are not paired: the evaluator is given no seed. Do not claim pairing.\n- A setting that can never pass (fewer evaluations than the samples it asks for) is refused when the config is loaded.\n- A candidate that falls short is not promoted, and is neither a failed evaluation nor a dead end. The record and the round summary give the improvement, its interval and the gate that failed. It must not become champion by another way either: `finalists` and `adopt_selected` can change the champion at the run's end, and ablation can change what is promoted.\n- Evaluations run outside the workspace lock, as in `run_gates`, and `gate.NoVerdict` is retried as it is there.\n\nFrom the T011 report: two samples are weak evidence, so say in the config template how many to use and what it costs. The other limits of `evaluate_gates` (runtime, complexity, a second score) are not asked for. The single-use holdout budget is another task. With the setting off, states, events and files are the same as now.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798048040,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/engine.py",
+  "hamstercule/render.py",
+  "hamstercule/ws.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_promotion_gate.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "With a noisy evaluator, a candidate whose mean is higher but whose interval reaches below 0 is not promoted, and record.md gives the interval",
+  "A candidate whose gain is clearly above the noise is promoted",
+  "With the setting off, both are promoted as now"
+ ]
+}

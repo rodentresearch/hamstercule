@@ -1,0 +1,15 @@
+{
+ "id": "T056.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T056/report.md"
+ },
+ "ctx": {
+  "item": "T056",
+  "part": "do",
+  "kind": "do",
+  "title": "An opt-in setting lets islands decide where each slot of a round starts",
+  "difficulty": "hard"
+ }
+}

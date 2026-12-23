@@ -1,0 +1,104 @@
+{
+  "tasks": [
+    {
+      "title": "A candidate that is a folder reaches the cluster when the evaluator runs there",
+      "body": "Reported in T045 under \"Left for other tasks\" (`.hamstercule/board/T045/report.md`), from reading only. Read again for this task, and still not run: `Hub.offload_eval` in `hamstercule/hub.py` sends `compute.tar_files(root, [*files, artifact])`, and `tar_files` in `hamstercule/compute.py` skips every path that is not a regular file. The prover's prompt allows a candidate to be \"the file or directory the evaluator takes\". So with `[eval] compute = \"gpu\"` or `\"cpu-heavy\"`, a folder candidate is left out of the job without a word, the evaluator does not find it, and a good candidate is recorded as one that failed. With `[ablation]` on, the trials of a folder candidate go the same way. Confirm this first with a failing test.\n\nWanted: a folder artifact arrives on the executor with all its files at the same paths, and gets the score it would get on the hub. A folder that cannot be sent whole (it holds a link or a special file, or the job is refused as too large) is never scored in part and never held against the candidate: the hub says why, as it does for other cases without a verdict (`gate.NoVerdict`). Scoring in GitHub Actions already works this way (`actions._artifact_files`). A candidate that is one file is sent as it is now, and so are the jobs of `ham compute run`, which also uses `tar_files` (`hamstercule/node.py`).",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "scope": [
+        "hamstercule/hub.py",
+        "hamstercule/compute.py",
+        "tests/test_compute_cluster.py"
+      ],
+      "difficulty": "easy",
+      "behaviours": [
+        "With [eval] compute set and an executor online, a candidate that is a folder with a file in a subfolder gets the same score as on the hub",
+        "A folder candidate that holds a symlink is not scored, the hub's log says why, and the candidate is not marked as failed"
+      ]
+    },
+    {
+      "title": "The hub's log and the attempt lists say what ablation and the repeat check did",
+      "body": "Two landed features act without the run's readers seeing it. Both reports name this as left open, outside their scope: T045 (\"Left for other tasks\") and T048 (\"Worth knowing\"), in `.hamstercule/board/<id>/report.md`.\n\n1. `log_line` in `hamstercule/hub.py` has no words for the events `ablation_trial`, `ablated`, `ablation_skipped`, `ablation_undone` and `repeat`, which `hamstercule/engine.py` writes. The hub's log, the status page and Discord all use `log_line`, so they show nothing: evaluator runs pass in silence, and a draft that was not evaluated has no reason. Wanted: a line for each event a reader needs, with the attempt, the outcome and the reason the event carries. An event that would only be noise may stay silent, as the function's docstring says; the report names it.\n\n2. When ablation promotes a reduced champion, the record keeps `gate_score` and `artifact` as they were handed in, and `render.stands(e)` gives what the run builds on. The status page's list of attempts (`attempts` in `hamstercule/httpd.py`) and `LineageGraph` (`hamstercule/lineage.py`, which the MCP tool `lineage_query` reads) use the handed-in values. The champion then has one score at the top of the page and another in the list, and `lineage_query` ranks and shows it by a result the run no longer stands on. Wanted: both show the score, and lineage also the artifact, that the run stands on, and a reader can tell that the attempt was reduced.\n\nWithout ablation and `round.skip_repeats`, all of these print what they print now. Text in an event that comes from an agent is treated as in the lines around it. Held-out scores appear nowhere.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "scope": [
+        "hamstercule/hub.py",
+        "hamstercule/httpd.py",
+        "hamstercule/lineage.py",
+        "tests/test_lineage.py",
+        "tests/test_http.py"
+      ],
+      "difficulty": "easy",
+      "behaviours": [
+        "After a winner was reduced, the hub's log has a line naming it and how many blocks were kept and dropped",
+        "After a repeat was skipped, the hub's log names the draft and the earlier candidate it repeats",
+        "For a reduced champion, the status page's attempt list and lineage_query show the same score as the champion line"
+      ]
+    },
+    {
+      "title": "An opt-in setting promotes a candidate only when its gain over the champion is more than noise",
+      "body": "From library entry K002 (`ham read K002`: section 5, upgrade 4, \"optional multi-seed bootstrap lower bounds\"). The module landed as `hamstercule/gates.py` (T011), and no round uses it: only `meta_replay.py` imports it. K002 is provisional. Check first that a round still decides on means alone: `evaluate` in `hamstercule/engine.py` averages `eval.confirm` runs, and `to_verify`, `decide`, `hold` and `close_round` compare that mean with the champion's score by `gate.better`.\n\nWanted, off by default, for modes max and min: with the setting on, a candidate replaces the champion only if `gates.evaluate_gates` passes on the single scores of both sides, with the confidence and the least number of samples taken from the config.\n- What is known of the two sides differs. A confirmed candidate has its single scores in `runs` in its `gate.json`; a baseline was scored once; a champion reduced by ablation has other scores than its record entry. `evaluate_gates` fails with fewer than two scores a side, so the champion has to be scored again as often as needed. Keep those scores, so that a later candidate or a restart does not pay for them again, and drop them when the champion or the evaluator changes.\n- The runs of the two sides are not paired: the evaluator is given no seed. Do not claim pairing.\n- A setting that can never pass (fewer evaluations than the samples it asks for) is refused when the config is loaded.\n- A candidate that falls short is not promoted, and is neither a failed evaluation nor a dead end. The record and the round summary give the improvement, its interval and the gate that failed. It must not become champion by another way either: `finalists` and `adopt_selected` can change the champion at the run's end, and ablation can change what is promoted.\n- Evaluations run outside the workspace lock, as in `run_gates`, and `gate.NoVerdict` is retried as it is there.\n\nFrom the T011 report: two samples are weak evidence, so say in the config template how many to use and what it costs. The other limits of `evaluate_gates` (runtime, complexity, a second score) are not asked for. The single-use holdout budget is another task. With the setting off, states, events and files are the same as now.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "scope": [
+        "hamstercule/engine.py",
+        "hamstercule/render.py",
+        "hamstercule/ws.py",
+        "hamstercule/templates/config.toml",
+        "tests/test_promotion_gate.py"
+      ],
+      "difficulty": "hard",
+      "behaviours": [
+        "With a noisy evaluator, a candidate whose mean is higher but whose interval reaches below 0 is not promoted, and record.md gives the interval",
+        "A candidate whose gain is clearly above the noise is promoted",
+        "With the setting off, both are promoted as now"
+      ]
+    },
+    {
+      "title": "An opt-in budget limits how often a run may use its final evaluator",
+      "body": "From library entry K002 (`ham read K002`: section 5, upgrade 4, \"a strictly tracked single-use holdout budget\"). `HoldoutBudget` landed in `hamstercule/gates.py` (T011), and no round uses it. K002 is provisional. Check first, as read for this task in `hamstercule/engine.py`: `eval.final_cmd` scores up to three finalists at the end of a run (`finalists`, `pending_gates`, `evaluate`), and a champion that ablation reduced twice, once as handed in. The best of them becomes the result (`exit_rescore`, `adopt_selected`). `ham extend` then opens the run again, and the next finish uses the same command once more, without a limit or a count. So a held-out split that should be looked at once can be chosen on again and again.\n\nWanted, off by default: a setting for how many times `eval.final_cmd` may score a candidate in the whole run.\n- Each candidate scored by it is one use, as `HoldoutBudget` counts. The champion comes first. When the uses do not reach for a finalist, it is not scored by `final_cmd` and cannot be selected over one that was. With a budget of 1 the champion alone is scored, so nothing is chosen on the holdout.\n- The count survives `ham extend`, a restart, and a stop in the middle of the last evaluation. A run that gives no verdict (`gate.NoVerdict`) costs no use.\n- Once the budget is spent, a later finish still ends the run. A result whose exact candidate was scored by `final_cmd` before keeps that score; any other is presented by the score of `eval.cmd`. `ham status` and the final report say which of the two it is, and how many uses are left.\n- The setting is refused when the config is loaded without a `final_cmd`.\n\n`eval.heldout_cmd` is scored for every candidate by design and is not part of this. T011's report says what the class leaves to its caller: saving the budget, and keeping two processes from spending the same use. With the setting off, a run ends as it does now.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "scope": [
+        "hamstercule/engine.py",
+        "hamstercule/render.py",
+        "hamstercule/cli.py",
+        "hamstercule/ws.py",
+        "hamstercule/templates/config.toml",
+        "tests/test_final_budget.py"
+      ],
+      "difficulty": "medium",
+      "behaviours": [
+        "With a budget of 1 and three finalists, final_cmd runs once, on the champion",
+        "After `ham extend` and a new champion, the second finish does not run final_cmd, and the report says that its result was not scored by it",
+        "With the setting off, final_cmd runs on every finalist at every finish"
+      ]
+    },
+    {
+      "title": "An opt-in setting lets islands decide where each slot of a round starts",
+      "body": "From library entry K002 (`ham read K002`: section 5, the row \"Adaptive island QD & bandit routing\" and upgrade 1). The module landed as `hamstercule/islands.py` (T010), and nothing imports it. K002 is provisional. Check first that `starts` in `hamstercule/engine.py` still gives slots their base by the fixed rules of `stage`, `round.spread` and `round.explore`.\n\nWanted, off by default: with the setting on, the slots those rules would place are placed by `select_slot_plan`, from an `IslandArchive` and an `ImprovementBandit` over the islands. Islands whose attempts still improve get more slots, each island keeps its own best results to build on, and now and then a slot also gets a parent from another island.\n- What an island and a niche are in a round is the main choice here; the report gives the reason. The record already has each attempt's method family (`family`), direction and score. T010's report says that with one niche per island nothing ever migrates, and that a niche naming its island keeps every line alive.\n- As the module asks: an attempt that gave no score counts with a gain of 0, the run's baseline is passed in, and the plans already made for the round are passed as `pending`.\n- The same record gives the same plan, after a restart too.\n- What has its own rule keeps it: a slot the plan continues with `from`, control rounds, blind pairs and revisits (`independent`), the combining slot after a stall, and a base that `starts` calls stuck.\n- The planner's prompt describes how slots start (`_planner` in `hamstercule/render.py`), and `check_plan` refuses some plans by `stage`. Both must agree with what will happen.\n- The round summary says which island each slot worked on and which slot had a parent from another.\n\nNot asked for: choosing the model family of a slot (`model_bandit`). Provers are leased by the hub, so that is a change of its own. Lessons K014 to K016 are about these bandits and tests of random behaviour. With the setting off, rounds are planned as they are now.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "scope": [
+        "hamstercule/engine.py",
+        "hamstercule/render.py",
+        "hamstercule/ws.py",
+        "hamstercule/templates/config.toml",
+        "tests/test_island_rounds.py"
+      ],
+      "difficulty": "hard",
+      "behaviours": [
+        "In a scripted run where one island keeps improving and another never does, the first gets more slots and the second still gets some",
+        "summary.md names each slot's island, and a slot with a parent from another island says so",
+        "With the setting off, slots.json is the same as before for the same record"
+      ]
+    }
+  ],
+  "close": [],
+  "notes": "The ledger is empty and T046 is the only other live task. The first two proposals come from the reports of T045 and T048, not from a library entry; the other three from K002, whose modules gates.py and islands.py no round uses yet. No task sets `source`: K002 still holds other work, naming it would mark the whole entry adopted, and it is not a newcomer's entry. Everything was checked by reading only. Order: the first two share hub.py; the last three share engine.py, ws.py and config.toml, and the last two of those files are also in T046's scope, so these three run one after another, once T046 no longer blocks its scope. Left out: (1) K033, the finished patch for T046. T046 is still held and covers that work, so nothing new is proposed. What it lacks is `tests/test_fences.py` in its scope, for one word on line 134; whoever decides on T046 can add the file, or replace the task as T036 was replaced by T043. K033 stays open until then. (2) K003's task A4, reducing a winner's repository commits. As I read `gate.run_eval`, `Hub.vet` and `Hub.offload_eval`, the hub scores the submitted artifact beside its own checkout and never the candidate's commit. Leaving out a block of a commit would then not move the score, and A4 as written would drop every block. It needs an answer to that first, from K003's author or a person. (3) The rest of K003's M4 (the agent that writes proposals, scheduled cycles, ab_arm): it builds on the command and files of T046, which have not landed. (4) K002's bandit over model families for provers: it depends on the island task here and changes how the hub leases provers. (5) K002's test-time training needs local GPUs and an open-weight model, and its author calls it optional. (6) K013: its four listed upgrades have landed (T026, T027, T028, T029), and its containment of reverts as T047. Its note also describes routing by progress and budget, but asks for no change there, so I left it open instead of closing it. (7) INFO.md does not describe ablation or the repeat check; a task for documentation alone is not allowed. (8) The lessons advise on how to work and ask for no change."
+}

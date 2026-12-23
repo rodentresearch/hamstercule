@@ -1,0 +1,15 @@
+{
+ "id": "T054.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T054/report.md"
+ },
+ "ctx": {
+  "item": "T054",
+  "part": "do",
+  "kind": "do",
+  "title": "An opt-in setting promotes a candidate only when its gain over the champion is more than noise",
+  "difficulty": "hard"
+ }
+}

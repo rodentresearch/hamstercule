@@ -3722,3 +3722,18 @@
 {"t": 1798048034, "event": "agent_activity", "task": "T050.do", "node": "swiftie-f9cb8e7a", "calls": 1, "recent": ["Bash: sed -n 640,672p hamstercule/render.py; grep -n '\"runs\"\\|\\.get(\"runs\")\\|gate_runs' hamstercule…"], "measure": {"v": 3, "run": "7bb088e8e8d7", "seq": 2, "program": "claude", "elapsed_ms": 153863, "ended": false, "status": "", "calls": 26, "child": 0, "failed": 0, "kinds": {"read": 7, "search": 2, "edit": 0, "run": 0, "other": 0, "unknown": 1, "mixed": 16}, "contains": {"read": 23, "search": 17, "edit": 2, "run": 0}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}}
 {"t": 1798048039, "event": "agent_activity", "task": "T050.do", "node": "swiftie-f9cb8e7a", "calls": 1, "recent": ["Bash: cat > .hamstercule/board/T050/plan.json <<'EOF' { \"tasks\": [ { \"title\": \"A candidate that is …"], "measure": {"v": 3, "run": "7bb088e8e8d7", "seq": 3, "program": "claude", "elapsed_ms": 159116, "ended": true, "status": "success", "calls": 27, "child": 0, "failed": 0, "kinds": {"read": 7, "search": 2, "edit": 0, "run": 0, "other": 0, "unknown": 1, "mixed": 17}, "contains": {"read": 24, "search": 18, "edit": 3, "run": 0}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}}
 {"t": 1798048039, "event": "agent_measure", "task": "T050.do", "node": "swiftie-f9cb8e7a", "v": 3, "run": "7bb088e8e8d7", "seq": 3, "program": "claude", "elapsed_ms": 159116, "ended": true, "status": "success", "calls": 27, "child": 0, "failed": 0, "kinds": {"read": 7, "search": 2, "edit": 0, "run": 0, "other": 0, "unknown": 1, "mixed": 17}, "contains": {"read": 24, "search": 18, "edit": 3, "run": 0}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}
+{"t": 1798048040, "event": "context_used", "task": "T050.do", "attempt": 1, "shown": ["K005"], "used": ["K005"]}
+{"t": 1798048040, "event": "context_scored", "task": "T050.do", "attempt": 1, "arms": null, "handed": 0, "used": 0, "chars": 0, "used_chars": 0, "off_task": 0.5769, "longest_off": 7}
+{"t": 1798048040, "event": "submitted", "task": "T050.do", "node": "swiftie-f9cb8e7a", "sha": "4902b3792468c20ae5a94d0ce68fde6173b5a716"}
+{"t": 1798048040, "event": "task_posted", "task": "T052", "by": "swiftie-f9cb8e7a", "approved": true}
+{"t": 1798048040, "event": "task_posted", "task": "T053", "by": "swiftie-f9cb8e7a", "approved": true}
+{"t": 1798048040, "event": "task_posted", "task": "T054", "by": "swiftie-f9cb8e7a", "approved": true}
+{"t": 1798048040, "event": "task_posted", "task": "T055", "by": "swiftie-f9cb8e7a", "approved": true}
+{"t": 1798048040, "event": "task_posted", "task": "T056", "by": "swiftie-f9cb8e7a", "approved": true}
+{"t": 1798048040, "event": "triaged", "task": "T050", "node": "swiftie-f9cb8e7a", "made": ["T052", "T053", "T054", "T055", "T056"]}
+{"t": 1798048040, "event": "task_open", "task": "T052.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": false, "context": true, "refocus": false}}
+{"t": 1798048041, "event": "task_open", "task": "T053.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": false, "context": true, "refocus": false}}
+{"t": 1798048041, "event": "task_open", "task": "T054.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": false, "context": true, "refocus": false}}
+{"t": 1798048041, "event": "task_open", "task": "T055.do", "cap": "build", "arms": {"seed": false, "map": false, "skill": false, "context": true, "refocus": false}}
+{"t": 1798048041, "event": "task_open", "task": "T056.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true, "context": false, "refocus": false}}
+{"t": 1798048041, "event": "leased", "task": "T052.do", "node": "Pommedeterre08314-d1061c99"}

@@ -1,0 +1,24 @@
+{
+ "id": "T053",
+ "title": "The hub's log and the attempt lists say what ablation and the repeat check did",
+ "body": "Two landed features act without the run's readers seeing it. Both reports name this as left open, outside their scope: T045 (\"Left for other tasks\") and T048 (\"Worth knowing\"), in `.hamstercule/board/<id>/report.md`.\n\n1. `log_line` in `hamstercule/hub.py` has no words for the events `ablation_trial`, `ablated`, `ablation_skipped`, `ablation_undone` and `repeat`, which `hamstercule/engine.py` writes. The hub's log, the status page and Discord all use `log_line`, so they show nothing: evaluator runs pass in silence, and a draft that was not evaluated has no reason. Wanted: a line for each event a reader needs, with the attempt, the outcome and the reason the event carries. An event that would only be noise may stay silent, as the function's docstring says; the report names it.\n\n2. When ablation promotes a reduced champion, the record keeps `gate_score` and `artifact` as they were handed in, and `render.stands(e)` gives what the run builds on. The status page's list of attempts (`attempts` in `hamstercule/httpd.py`) and `LineageGraph` (`hamstercule/lineage.py`, which the MCP tool `lineage_query` reads) use the handed-in values. The champion then has one score at the top of the page and another in the list, and `lineage_query` ranks and shows it by a result the run no longer stands on. Wanted: both show the score, and lineage also the artifact, that the run stands on, and a reader can tell that the attempt was reduced.\n\nWithout ablation and `round.skip_repeats`, all of these print what they print now. Text in an event that comes from an agent is treated as in the lines around it. Held-out scores appear nowhere.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798048040,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/hub.py",
+  "hamstercule/httpd.py",
+  "hamstercule/lineage.py",
+  "tests/test_lineage.py",
+  "tests/test_http.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "After a winner was reduced, the hub's log has a line naming it and how many blocks were kept and dropped",
+  "After a repeat was skipped, the hub's log names the draft and the earlier candidate it repeats",
+  "For a reduced champion, the status page's attempt list and lineage_query show the same score as the champion line"
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "id": "T055.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T055/report.md"
+ },
+ "ctx": {
+  "item": "T055",
+  "part": "do",
+  "kind": "do",
+  "title": "An opt-in budget limits how often a run may use its final evaluator",
+  "difficulty": "medium"
+ }
+}
