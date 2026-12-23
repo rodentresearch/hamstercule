@@ -2236,3 +2236,4 @@
 {"t": 1798007758, "event": "compute_job", "job": "J3ad250111d51", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T017.do"}
 {"t": 1798007758, "event": "compute_job", "job": "J9401f561832b", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T017.do"}
 {"t": 1798007758, "event": "compute_job", "job": "J98a85ce72397", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T017.do"}
+{"t": 1798007769, "event": "compute_done", "job": "J729083c53db2", "executor": "pve2-gpu", "exit": 0}
