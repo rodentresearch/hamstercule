@@ -894,3 +894,5 @@
 {"t": 1797998883, "event": "context_used", "task": "T020.do", "attempt": 1, "shown": ["K004", "T003", "K006"], "used": []}
 {"t": 1797998883, "event": "context_scored", "task": "T020.do", "attempt": 1, "arms": {"seed": true, "map": true, "skill": false, "context": true, "refocus": false}, "handed": 9, "used": 4, "chars": 1548, "used_chars": 860, "off_task": 0.0, "longest_off": 0}
 {"t": 1797998883, "event": "submitted", "task": "T020.do", "node": "CrippledJevil-f6d1cc9e", "sha": "0ed5af14b00f0f703b03684d6597e50f3e540a75"}
+{"t": 1797998884, "event": "compute_done", "job": "J9e7ad1ce0af9", "executor": "pve1-gpu", "exit": 0}
+{"t": 1797998885, "event": "compute_done", "job": "Je49fbf3b08f8", "executor": "pve1-gpu", "exit": 0}
