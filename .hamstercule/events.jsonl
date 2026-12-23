@@ -1652,3 +1652,4 @@
 {"t": 1798001907, "event": "seed_scored", "task": "T012", "files": ["tests/test_install_reuse.py", "tests/test_team.py", "tests/test_join_choice.py", "tests/test_join_summary.py", "hamstercule/drive.py"], "changed": [], "recall5": null, "hit": false, "off": false}
 {"t": 1798001907, "event": "compute_job", "job": "J80d2d544856e", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798001908, "event": "compute_done", "job": "Jab452049e01d", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798001921, "event": "compute_done", "job": "J4bf1bcd9e72a", "executor": "pve1-gpu", "exit": null}
