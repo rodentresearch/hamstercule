@@ -3219,3 +3219,4 @@
 {"t": 1798024650, "event": "compute_job", "job": "J1ba65d5b6332", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T045.do"}
 {"t": 1798024650, "event": "compute_job", "job": "Jcd5bd2b17c8a", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T045.do"}
 {"t": 1798024650, "event": "compute_job", "job": "Jf6f084cb9612", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T045.do"}
+{"t": 1798024657, "event": "compute_done", "job": "Jcd5bd2b17c8a", "executor": "pve2-gpu", "exit": 0}
