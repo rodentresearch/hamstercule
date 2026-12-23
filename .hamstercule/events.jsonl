@@ -671,3 +671,5 @@
 {"t": 1797997637, "event": "compute_done", "job": "Jcfe2bdd3cd7b", "executor": "pve2-gpu", "exit": 1}
 {"t": 1797997638, "event": "check_ran", "name": "tests", "commit": "9797444f1e674187f007be246df542752bf102f9", "ok": false, "seconds": 57, "reused": false}
 {"t": 1797997638, "event": "compute_job", "job": "Jdb46b1724cab", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1797997681, "event": "task_posted", "task": "T016", "by": "human", "approved": true}
+{"t": 1797997682, "event": "task_open", "task": "T016.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true, "context": true, "refocus": false}}

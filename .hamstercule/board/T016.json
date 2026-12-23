@@ -1,0 +1,23 @@
+{
+ "id": "T016",
+ "title": "Allow per-node local override of worker subagent copies (HAM_COPIES / --copies / node.json) without affecting other members",
+ "body": "Currently WorkerCopies in hamstercule/drive.py reads only ws.cfg['board']['copies'] (default 2), which applies uniformly to every member on a shared run. A member with unlimited usage on one harness (e.g. Claude) cannot raise their own node's  subagent concurrency for large tasks without forcing teammates on tighter quotas to spawn more copies too.\n\nAdd a clean per-node local override:\n1. Support  on  (and  env var in , plus optional  in  persisted when passed with ).\n2. Precedence:  CLI flag >  env >   >  (default 2). Validate non-negative int (0 disables , reject negative or absurdly huge values cleanly).\n3. Pass the effective local copy limit into  (and when > 2, include a brief note in the worker's copy instruction telling the agent its local concurrency budget for spawning parallel subagents on large/hard tasks).\n4. Add unit tests in tests/test_local_copies.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797997681,
+ "scope": [
+  "hamstercule/drive.py",
+  "hamstercule/cli.py",
+  "hamstercule/node.py",
+  "tests/test_local_copies.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A member can override how many concurrent worker copies () their own node allows via , , or in (defaulting to the run's when unset, capped sensibly e.g. 0..32)",
+  "Setting local copies on one member's node does NOT alter for other members on the same run",
+  "When local copies > 2 on a medium or hard task, the worker's local prompt note tells it how many concurrent subagents it may spawn on this machine",
+  "tests/test_local_copies.py verifies precedence (CLI flag > env var > node.json > board.copies), zero disabling copies, invalid/negative value rejection, and isolation from other nodes"
+ ]
+}

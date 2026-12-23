@@ -132,7 +132,7 @@ self_update = false
 # poll_seconds = 30            # how often `ham hub serve` lets the clock act (leases running out)
 # setup_cmd = ""               # run in each member's clone when they join and whenever it changes (install the
                                # project's libraries, fetch data, build)
-max_leases = 12               # tasks all of one owner's nodes may hold at once
+max_leases = 16               # tasks all of one owner's nodes may hold at once
 # spread_seconds = 15          # a round's parallel tasks (two drafts, two briefings) go to different owners when
 #                              # another owner's node is around: the second waits this long for one. 0: first come
 # public_status = false        # true: the status page needs no token (it shows titles, members and ideas)

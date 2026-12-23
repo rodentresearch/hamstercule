@@ -1,0 +1,15 @@
+{
+ "id": "T016.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T016/report.md"
+ },
+ "ctx": {
+  "item": "T016",
+  "part": "do",
+  "kind": "do",
+  "title": "Allow per-node local override of worker subagent copies (HAM_COPIES / --copies / node.json) without affecting other members",
+  "difficulty": "medium"
+ }
+}
