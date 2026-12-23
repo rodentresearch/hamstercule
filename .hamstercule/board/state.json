@@ -100,11 +100,20 @@
    "done": 1797995396
   },
   "T005": {
-   "state": "open",
+   "state": "canceled",
    "attempt": 0,
    "why": [],
    "reviews": [],
    "approved": "fd277601ae56e0c3",
+   "auto": true,
+   "superseded_by": "T006"
+  },
+  "T006": {
+   "state": "open",
+   "attempt": 0,
+   "why": [],
+   "reviews": [],
+   "approved": "4e534927915ad5e1",
    "auto": true
   }
  },
