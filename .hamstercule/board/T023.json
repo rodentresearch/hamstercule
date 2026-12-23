@@ -1,0 +1,11 @@
+{
+ "id": "T023",
+ "title": "Decide for T008: Hide library/INDEX.md and ham recall hints from blind control prover prompts",
+ "body": "",
+ "kind": "steer",
+ "check": null,
+ "deps": [],
+ "posted_by": "hub",
+ "posted": 1797999044,
+ "target": "T008"
+}
