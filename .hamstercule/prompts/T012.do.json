@@ -1,0 +1,15 @@
+{
+ "id": "T012.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T012/report.md"
+ },
+ "ctx": {
+  "item": "T012",
+  "part": "do",
+  "kind": "do",
+  "title": "Add queryable candidate lineage DAG and bounded raw-trace reader module (AgentDiscover + Meta-Harness)",
+  "difficulty": "medium"
+ }
+}

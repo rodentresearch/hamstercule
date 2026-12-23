@@ -1,0 +1,20 @@
+{
+ "id": "T014",
+ "title": "Make ham hub mirror idempotent when credential.https://github.com.helper is already set",
+ "body": "In hamstercule/hub.py (around lines 3177-3179), setting up a GitHub HTTPS mirror runs:\n  git(root, 'config', 'credential.https://github.com.helper', '')\n  git(root, 'config', '--add', 'credential.https://github.com.helper', '!gh auth git-credential')\n\nIf ham hub mirror is run a second time (for instance, retrying after clearing a conflicting remote branch), credential.https://github.com.helper already has two values, so the first git config command fails with:\n  warning: credential.https://github.com.helper has multiple values\n  error: cannot overwrite multiple values with a single value\n\nFix this in hamstercule/hub.py by clearing existing values first with git(root, 'config', '--unset-all', 'credential.https://github.com.helper', check=False) before writing the empty reset and --add entry. Add a focused regression test in tests/test_mirror_retry.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797996621,
+ "scope": [
+  "hamstercule/hub.py",
+  "tests/test_mirror_retry.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "Calling ham hub mirror twice (e.g. retrying after a failed remote check) succeeds without git failing on multiple values for credential.https://github.com.helper",
+  "After mirror setup, git config --get-all credential.https://github.com.helper contains exactly ['', '!gh auth git-credential'] with no duplicates",
+  "tests/test_mirror_retry.py reproduces the repeated-invocation failure and verifies the fix cleanly without network calls"
+ ]
+}

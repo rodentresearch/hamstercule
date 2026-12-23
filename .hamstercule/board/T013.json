@@ -1,0 +1,17 @@
+{
+ "id": "T013",
+ "title": "Design post-win automated block-level ablation (MLE-STAR) and GEPA/Meta-Harness outer-loop evolution for Hamstercule",
+ "body": "Read the newly shared library note '5-Layer Frontier Agentic Hillclimbing Architecture (2025-2026 Synthesis)' and inspect Hamstercule's current codebase (hamstercule/engine.py, hamstercule/board.py, hamstercule/replay.py, hamstercule/config.py, hamstercule/prompts/).\n\nWrite a concrete, implementation-ready engineering design covering two high-ROI capabilities:\n1. Post-win automated block-level ablation (MLE-STAR): When a multi-hunk winning candidate beats the incumbent by more than min_delta, how should Hamstercule optionally decompose its diff into semantic/hunk blocks, evaluate leave-one-block-out ablations (bounded budget), strip non-contributing cargo-cult hunks, and record per-block causal attribution in the ledger? Include edge cases (coupled hunks, syntax breakage, evaluator noise, timeouts).\n2. Outer-loop harness evolution (GEPA / Meta-Harness): How can a Hamstercule run (including hamstercule-dev itself) run an outer-loop meta-analyst over uncompressed raw run traces to propose prompt, context-selector, or scheduler improvements, evaluated against frozen held-out replay/benchmark tasks before promoting into the repo? Include anti-overfitting and safety gates (no weakening checks or fences).\n\nEnd with a concrete list of small, disjoint follow-up implementation tasks (title, file scope, acceptance criteria) ready to post to this board.",
+ "kind": "research",
+ "check": null,
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797996621,
+ "difficulty": "hard",
+ "behaviours": [
+  "Produces a concrete architecture spec referencing Hamstercule's real files (engine.py, board.py, replay.py, prompts/, config.py) and the shared 5-Layer Frontier Hillclimbing note",
+  "Specifies exact opt-in config.toml schema (all off by default), state-machine transitions, git hunk/block ablation algorithm, and failure/timeout fallbacks",
+  "Specifies an isolated replay-benchmark outer loop (GEPA / Meta-Harness style) for evolving Hamstercule prompts and search policies with strict holdout separation and anti-reward-hacking checks",
+  "Includes a concrete breakdown into small, disjoint follow-up board tasks ready to post"
+ ]
+}

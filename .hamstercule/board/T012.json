@@ -1,0 +1,21 @@
+{
+ "id": "T012",
+ "title": "Add queryable candidate lineage DAG and bounded raw-trace reader module (AgentDiscover + Meta-Harness)",
+ "body": "Core building block for Layer 1 & Layer 3 (AgentDiscover queryable DB + Meta-Harness uncompressed trace access) from the shared 5-Layer Frontier Agentic Hillclimbing Architecture note in the library.\n\nCreate a clean, pure, stdlib-only module hamstercule/lineage.py providing:\n1. LineageGraph.from_records(records) and LineageGraph.from_jsonl(path): parses Hamstercule record.jsonl rows (tolerating missing optional fields and malformed lines gracefully), indexes attempts by key (e.g. R001/P1), parent/base lineage, direction, status, and score, and supports queries: ancestors(key), descendants(key), siblings(key), top_k(k, mode='max', direction=None), failures_of(parent_key), and summary_table(keys).\n2. read_trace(ws_root, rel_path, mode='tail', lines=120, pattern=None, max_bytes=65536): safe on-demand raw trace reader that resolves symlinks and strictly confines reads inside ws_root, caps read volume in streaming fashion so huge logs cannot blow memory, and returns structured metadata (path, truncated, total_bytes, text).\n\nKeep this task pure and self-contained (CLI/MCP wiring will be a follow-up task). Add thorough unit tests in tests/test_lineage.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797996620,
+ "scope": [
+  "hamstercule/lineage.py",
+  "tests/test_lineage.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "hamstercule/lineage.py builds an immutable lineage DAG from record.jsonl entries with fast queries for ancestors, descendants, siblings, top-k by direction/score, and failed attempts near the incumbent",
+  "read_trace(ws_root, rel_path, ...) reads uncompressed artifacts/logs (gate.json, stdout/stderr, diffs) with head, tail, and literal/regex line-match slicing while enforcing a hard byte cap",
+  "Path confinement strictly rejects '..' escapes, absolute paths outside ws_root, and symlinks resolving outside ws_root",
+  "tests/test_lineage.py tests cyclic/corrupt/partial record.jsonl handling, DAG queries in max and min modes, bounded slicing, and symlink/path-traversal rejection"
+ ]
+}

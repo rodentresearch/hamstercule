@@ -1,0 +1,21 @@
+{
+ "id": "T008",
+ "title": "Hide library/INDEX.md and ham recall hints from blind control prover prompts",
+ "body": "In hamstercule/prompts/_frame.md, the 'This task' section unconditionally includes the bullet pointing agents at {{ws}}/library/INDEX.md, ham recall, and ham read. Even though hamstercule/render.py sets alone = (t.role == 'prover' and blind(slot)) to withhold run scores and ledger context from blind control provers, _frame.md still directs blind provers to the shared library and recall commands.\n\nReplace that hardcoded bullet in hamstercule/prompts/_frame.md with a placeholder (e.g. {{library_hint}}) populated by hamstercule/render.py: empty (no blank dangling bullet) when alone is True, and the exact existing library/INDEX.md + ham recall + ham read bullet otherwise. Add focused unit tests in tests/test_blind_prompt.py covering blind vs non-blind prover prompt rendering.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797996620,
+ "scope": [
+  "hamstercule/prompts/_frame.md",
+  "hamstercule/render.py",
+  "tests/test_blind_prompt.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "When a prover slot is blind (alone=True in render.prompt), the rendered prompt contains no mention of library/INDEX.md, ham recall, or ham read",
+  "Non-blind provers, verifiers, and orchestrators keep the exact existing library/INDEX.md and ham recall instructions",
+  "Existing prompt rendering and fence tests continue to pass, and tests/test_blind_prompt.py verifies both blind and non-blind rendered prompts"
+ ]
+}

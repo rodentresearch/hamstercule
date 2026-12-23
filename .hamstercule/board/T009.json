@@ -1,0 +1,21 @@
+{
+ "id": "T009",
+ "title": "Add opt-in pre-eval novelty and near-duplicate rejection module (ShinkaEvolve)",
+ "body": "First building block for Layer 2 (ShinkaEvolve-style pre-eval novelty rejection) from the shared 5-Layer Frontier Agentic Hillclimbing Architecture note in the library.\n\nCreate a clean, pure, stdlib-only module hamstercule/novelty.py that scores a candidate's code or diff against an archive of prior candidates BEFORE spending expensive evaluator or GPU time:\n- Token k-shingle Jaccard similarity (comment/whitespace normalized for code)\n- Normalized Python AST structural similarity (using stdlib ast, alpha-normalizing local variable/arg names and stripping docstrings so cosmetic renames look identical; graceful fallback when input is non-Python or unparseable)\n- Combined weighted similarity score in [0.0, 1.0] and a structured NoveltyVerdict dataclass with to_dict()\n- Deterministic tie-breaking by candidate id when multiple archive entries tie for nearest neighbor\n\nKeep this task strictly self-contained (do not modify engine.py or ws.py yet; integration will follow once this pure module lands). Add comprehensive tests in tests/test_novelty.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797996620,
+ "scope": [
+  "hamstercule/novelty.py",
+  "tests/test_novelty.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "hamstercule/novelty.py uses only the Python standard library and implements deterministic token-shingle Jaccard, normalized Python AST structural similarity (falling back cleanly on non-Python or syntax errors), and unified-diff fingerprinting",
+  "check_novelty(candidate, archive, threshold=..., weights=...) returns a JSON-serializable NoveltyVerdict with novel (bool), similarity (float in [0, 1]), nearest_id, method_scores, and reason",
+  "Identical, whitespace/comment-only, and alpha-renamed Python rewrites are detected as near-duplicates while genuinely different algorithms pass cleanly",
+  "tests/test_novelty.py thoroughly tests empty archives, exact/comment/variable-rename duplicates, non-Python/broken-syntax inputs, threshold boundaries, and deterministic tie-breaking"
+ ]
+}

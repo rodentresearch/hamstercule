@@ -1,0 +1,29 @@
+{
+ "id": "K002",
+ "kind": "note",
+ "title": "5-Layer Frontier Agentic Hillclimbing Architecture (2025-2026 Synthesis)",
+ "summary": "Compares Cogentic (arXiv:2609.40324) against AlphaEvolve, ShinkaEvolve, AdaEvolve, AgentDiscover, Reasoning as Gradient, AIRA2, MLE-STAR, Hard to Fool, and Meta-Harness, and maps 5 opt-in architectural upgrades onto Hamstercule.",
+ "tags": [
+  "architecture",
+  "hillclimbing",
+  "roadmap"
+ ],
+ "links": [],
+ "by": "human",
+ "owner": "human",
+ "t": 1797996619,
+ "status": "open",
+ "chars": 27965,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "human",
+  "owner": "human",
+  "agent": null,
+  "family": null,
+  "task": null,
+  "commit": "d0baa48d56539c46192f167342b379edfd6d6203",
+  "person": true
+ },
+ "attachments": []
+}

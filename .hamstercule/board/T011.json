@@ -1,0 +1,21 @@
+{
+ "id": "T011",
+ "title": "Add opt-in multi-gate statistical promotion and single-use holdout budget module (Hard to Fool)",
+ "body": "Core building block for Layer 4 (Hard to Fool + AIRA2 anti-overfitting truth plane) from the shared 5-Layer Frontier Agentic Hillclimbing Architecture note in the library.\n\nCreate a clean, pure, stdlib-only module hamstercule/gates.py providing:\n1. bootstrap_delta_ci(candidate_scores, incumbent_scores, mode='max', paired=True, confidence=0.95, resamples=2000, seed=0): deterministic seeded bootstrap percentile CI on mean improvement (oriented so > 0 always means better for both 'max' and 'min'), rejecting empty/non-finite/bool inputs.\n2. evaluate_gates(...): conjunction-of-gates promotion check returning a structured GateReport(passed, gates, summary) covering mean delta vs min_delta, bootstrap CI bound, optional max_runtime_s / max_complexity ceilings, and optional secondary/hidden validation score threshold.\n3. HoldoutBudget: JSON-serializable single-use (default max_uses=1) final-holdout budget tracker recording timestamp, candidate_id, evaluator/cmd tag, and score, and raising a clear error (or returning a refusal verdict) before a holdout budget is exceeded.\n\nKeep this task self-contained (do not wire into engine.py/ws.py yet). Add comprehensive unit tests in tests/test_stat_gates.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797996620,
+ "scope": [
+  "hamstercule/gates.py",
+  "tests/test_stat_gates.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "hamstercule/gates.py is stdlib-only and computes deterministic seeded bootstrap confidence bounds for paired and unpaired multi-seed score vectors in both max and min modes",
+  "evaluate_gates(...) requires a conjunction of configured gates (mean improvement > min_delta, bootstrap lower/upper bound > 0, optional runtime/complexity ceiling, optional secondary validation score) and returns a structured JSON-serializable GateReport naming every passed and failed gate",
+  "HoldoutBudget enforces strict single-use (or configurable max_uses) accounting with append-only audit entries, refusing overspend cleanly and round-tripping through JSON",
+  "tests/test_stat_gates.py covers noisy false positives rejected by bootstrap, valid improvements accepted, max and min modes, NaN/inf/bool rejection, runtime ceiling failures, and HoldoutBudget exhaustion/persistence"
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "id": "T010",
+ "title": "Add opt-in island MAP-Elites archive and AdaEvolve improvement-signal bandit module",
+ "body": "Core building block for Layer 2 (AdaEvolve + ShinkaEvolve adaptive island quality-diversity and bandit routing) from the shared 5-Layer Frontier Agentic Hillclimbing Architecture note in the library.\n\nCreate a clean, pure, stdlib-only module hamstercule/islands.py with:\n1. IslandArchive: manages K named islands, each holding a MAP-Elites niche map (keyed by discrete behavioral descriptor tuples) plus island best/history, respecting problem mode ('max' or 'min') and min_delta noise floor.\n2. ImprovementBandit: tracks recent improvement velocity (EMA of normalized positive gains and attempt counts) per arm (usable for both island allocation and model-family routing), with deterministic UCB1 selection (with cold-start exploration of untried arms) and seeded Beta/Normal Thompson sampling.\n3. Migration & parent sampling helpers: select_slot_plan(...) returning (island, parent_ids, model_family, is_migration) so periodic controlled crossover happens across islands while preserving niche diversity.\n4. Lossless JSON-compatible to_dict() / from_dict() serialization with strict validation on load (rejecting NaN/inf/bools).\n\nKeep this module pure and self-contained (no edits to engine.py/config.py in this task). Add thorough unit tests in tests/test_islands.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797996620,
+ "scope": [
+  "hamstercule/islands.py",
+  "tests/test_islands.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "hamstercule/islands.py is stdlib-only and implements multi-island behavioral-niche MAP-Elites archives supporting both max and min optimization modes",
+  "Tracks per-island and per-model-family improvement velocity (exponential moving average of positive delta above incumbent) and implements deterministic UCB1 and seeded Thompson-style bandit selection",
+  "Supports controlled periodic cross-island migration / crossover parent sampling without letting a single greedy champion collapse all islands",
+  "Full state round-trips losslessly through to_dict()/from_dict() JSON serialization, and tests/test_islands.py verifies max/min modes, niche retention, bandit convergence onto higher-velocity arms, migration, and round-trip persistence"
+ ]
+}

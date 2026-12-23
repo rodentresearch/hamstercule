@@ -1,0 +1,15 @@
+{
+ "id": "T008.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T008/report.md"
+ },
+ "ctx": {
+  "item": "T008",
+  "part": "do",
+  "kind": "do",
+  "title": "Hide library/INDEX.md and ham recall hints from blind control prover prompts",
+  "difficulty": "easy"
+ }
+}
