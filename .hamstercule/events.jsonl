@@ -3485,3 +3485,9 @@
 {"t": 1798040155, "event": "compute_job", "job": "Jd03583ab65c7", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798040491, "event": "compute_done", "job": "Jd03583ab65c7", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798040492, "event": "check_ran", "name": "tests", "commit": "e7b931498d13dbd53987e15db0099efae9bdc8ad", "ok": true, "seconds": 329, "reused": false}
+{"t": 1798040507, "event": "check_ran", "name": "quick", "commit": "e7b931498d13dbd53987e15db0099efae9bdc8ad", "ok": true, "seconds": 14.7, "reused": false}
+{"t": 1798040507, "event": "checked", "task": "T047", "name": "tests", "ok": true, "seconds": 329, "queued": 7}
+{"t": 1798040507, "event": "task_completed", "task": "T047", "by": "swiftie-f9cb8e7a", "commit": "e7b931498d13dbd53987e15db0099efae9bdc8ad"}
+{"t": 1798040507, "event": "seed_scored", "task": "T047", "files": ["hamstercule/airlock.py", "hamstercule/metrics.py", "tests/test_airlock.py", "INFO.md", "hamstercule/httpd.py"], "changed": ["hamstercule/board.py", "hamstercule/hub.py", "hamstercule/templates/config.toml", "hamstercule/ws.py"], "recall5": 0.0, "hit": false, "off": true}
+{"t": 1798040507, "event": "lesson", "id": "K030", "what": "lesson", "title": "Leave a task's lease record where it is when you only pause the task", "summary": "Do not pop st[\"tasks\"][\"T.do\"] to stop a board task from being handed out: refuse it in Hub.eligible instead.", "node": "swiftie-f9cb8e7a"}
+{"t": 1798040507, "event": "leased", "task": "T048.do", "node": "swiftie-f9cb8e7a"}
