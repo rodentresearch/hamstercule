@@ -1201,3 +1201,4 @@
 {"t": 1798000187, "event": "leased", "task": "T011.do", "node": "CrippledJevil-f6d1cc9e"}
 {"t": 1798000187, "event": "compute_job", "job": "J458bc30b77ee", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798000200, "event": "compute_job", "job": "J045374c2232e", "by": "CrippledJevil-f6d1cc9e", "gpu": false, "heavy": false, "task": "T011.do"}
+{"t": 1798000206, "event": "compute_done", "job": "J045374c2232e", "executor": "pve1-gpu", "exit": 0}
