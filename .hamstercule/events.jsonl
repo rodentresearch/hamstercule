@@ -3987,3 +3987,4 @@
 {"t": 1798061679, "event": "compute_job", "job": "Jff9caad64374", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": false, "task": "T055.do"}
 {"t": 1798061679, "event": "compute_job", "job": "J5efa84a3464e", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": false, "task": "T055.do"}
 {"t": 1798061679, "event": "compute_job", "job": "Jb4c85fe04b0d", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": false, "task": "T055.do"}
+{"t": 1798061687, "event": "compute_done", "job": "Jff9caad64374", "executor": "pve2-gpu", "exit": 0}
