@@ -1,0 +1,14 @@
+{
+ "id": "T031.do",
+ "role": "orchestrator",
+ "attempt": 1,
+ "outputs": {
+  "decision": ".hamstercule/board/T031/decision.json"
+ },
+ "ctx": {
+  "item": "T031",
+  "part": "do",
+  "kind": "steer",
+  "title": "Decide for T012: Add queryable candidate lineage DAG and bounded raw-trace reader module (AgentDiscover + Meta-Harness)"
+ }
+}

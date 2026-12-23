@@ -1,0 +1,11 @@
+{
+ "id": "T031",
+ "title": "Decide for T012: Add queryable candidate lineage DAG and bounded raw-trace reader module (AgentDiscover + Meta-Harness)",
+ "body": "",
+ "kind": "steer",
+ "check": null,
+ "deps": [],
+ "posted_by": "hub",
+ "posted": 1798000707,
+ "target": "T012"
+}

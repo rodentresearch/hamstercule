@@ -1334,3 +1334,8 @@
 {"t": 1798000689, "event": "agent_activity", "task": "T012.do", "node": "swiftie-f9cb8e7a", "calls": 1, "recent": ["Bash: cd /home/swiftie/test/hamstercule-dev/.ham-node/wt/T012.do; H=/home/swiftie/hamstercule/bin/h…"], "measure": {"v": 3, "run": "bd223a01defc", "seq": 2, "program": "claude", "elapsed_ms": 138904, "ended": false, "status": "", "calls": 10, "child": 0, "failed": 1, "kinds": {"read": 1, "search": 0, "edit": 0, "run": 0, "other": 0, "unknown": 1, "mixed": 8}, "contains": {"read": 8, "search": 6, "edit": 3, "run": 2}, "first_edit_attempt_ms": 14532, "first_edit_ms": 15034, "before_edit": {"calls": 5, "read": 5, "search": 4, "run": 0}}}
 {"t": 1798000689, "event": "compute_job", "job": "Jc54e75cfabc2", "by": "CrippledJevil-72fa751a", "gpu": false, "heavy": false, "task": "T028.do"}
 {"t": 1798000694, "event": "compute_done", "job": "Jc54e75cfabc2", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798000707, "event": "task_flagged", "task": "T012", "node": "swiftie-f9cb8e7a", "check": "tests"}
+{"t": 1798000707, "event": "task_posted", "task": "T031", "by": "hub", "approved": true}
+{"t": 1798000707, "event": "task_steered", "task": "T012", "by": "T031"}
+{"t": 1798000707, "event": "task_open", "task": "T031.do", "cap": "plan"}
+{"t": 1798000707, "event": "leased", "task": "T031.do", "node": "swiftie-f9cb8e7a"}
