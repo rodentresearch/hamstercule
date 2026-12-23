@@ -1364,3 +1364,11 @@
 {"t": 1798000797, "event": "compute_done", "job": "J10166399da6d", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798000798, "event": "check_ran", "name": "tests", "commit": "94a8d648c84fa64929867bf1423c190442900a57", "ok": true, "seconds": 111, "reused": false}
 {"t": 1798000799, "event": "compute_done", "job": "Jcb8bce25bf47", "executor": "pve2-gpu", "exit": 1}
+{"t": 1798000817, "event": "check_ran", "name": "quick", "commit": "94a8d648c84fa64929867bf1423c190442900a57", "ok": true, "seconds": 19.3, "reused": false}
+{"t": 1798000817, "event": "checked", "task": "T009", "name": "tests", "ok": true, "seconds": 111, "queued": 8, "batch": ["T009", "T011"]}
+{"t": 1798000817, "event": "task_completed", "task": "T009", "by": "swiftie-f9cb8e7a", "commit": "0d97f8240bcc561896566f716bdb88ce09a1a817"}
+{"t": 1798000817, "event": "seed_scored", "task": "T009", "files": ["hamstercule/engine.py", "hamstercule/ws.py", "install.sh", "INFO.md", "tests/test_install_reuse.py"], "changed": [], "recall5": null, "hit": false, "off": true}
+{"t": 1798000817, "event": "checked", "task": "T011", "name": "tests", "ok": true, "seconds": 111, "queued": 8, "batch": ["T009", "T011"]}
+{"t": 1798000817, "event": "task_completed", "task": "T011", "by": "swiftie-f9cb8e7a", "commit": "94a8d648c84fa64929867bf1423c190442900a57"}
+{"t": 1798000817, "event": "seed_scored", "task": "T011", "files": ["hamstercule/ws.py", "hamstercule/engine.py", "hamstercule/service.py", "tests/test_service_health.py", "INFO.md"], "changed": [], "recall5": null, "hit": false, "off": true}
+{"t": 1798000818, "event": "compute_job", "job": "J4a59d1312ba4", "by": "hub", "gpu": false, "heavy": true, "task": null}
