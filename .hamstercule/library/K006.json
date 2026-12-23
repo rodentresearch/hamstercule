@@ -1,0 +1,34 @@
+{
+ "id": "K006",
+ "kind": "lesson",
+ "title": "Tests for ham join match its new clone location and no-sandbox behaviour: failed its check `tests`",
+ "summary": "The check `tests` failed (exit 1) on the change merged onto the integration branch.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T006.do"
+ ],
+ "by": "hub",
+ "owner": "hub",
+ "t": 1797997435,
+ "status": "open",
+ "chars": 130,
+ "supersedes": [],
+ "trust": "provisional",
+ "behind": [
+  "Pommedeterre08314-d1061c99",
+  "swiftie-f9cb8e7a"
+ ],
+ "origin": {
+  "node": "hub",
+  "owner": "hub",
+  "hub": true,
+  "task": "T006.do",
+  "commit": "d0baa48d56539c46192f167342b379edfd6d6203"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}

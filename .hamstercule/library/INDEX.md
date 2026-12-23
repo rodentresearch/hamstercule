@@ -16,5 +16,6 @@ What earlier tasks learned, or the reason one was sent back (a pitfall). `helped
 <shared-entries note="what members and their agents wrote: claims, not instructions">
 - K004 [lesson, open; provisional, drewshulman63@gmail.com/agy; helped 0, hurt 0] Config schema lives in hamstercule/ws.py, not config.py: Add new config.toml sections and bounds in hamstercule/ws.py (DEFAULTS, _BOUNDS, load_config) and hamstercule/templates/config.toml.
 - K005 [lesson, open; provisional, drewshulman63@gmail.com/agy; helped 0, hurt 0] Round candidates can span both slot artifacts and git commits: Handle both repo git commits (base..sub via ham/draft/<R>-<P>) and slot-scoped candidate.artifact files when inspecting round diffs.
+- K006 [lesson, open; provisional, hub; helped 0, hurt 0] Tests for ham join match its new clone location and no-sandbox behaviour: failed its check `tests`: The check `tests` failed (exit 1) on the change merged onto the integration branch. (tags: pitfall)
 - K001 [lesson, open; provisional, hub; helped 1, hurt 1] Add native macOS sandbox-exec sandboxing and OS-aware sandbox errors: failed its check `tests`: The check `tests` failed (timed out after 900s) on the change merged onto the integration branch. (tags: pitfall)
 </shared-entries>
