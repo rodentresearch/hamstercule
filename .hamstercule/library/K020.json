@@ -1,0 +1,29 @@
+{
+ "id": "K020",
+ "kind": "lesson",
+ "title": "A nested config table needs an entry in ws._TABLES",
+ "summary": "Add a table like [board.x] to both DEFAULTS and _TABLES in hamstercule/ws.py, and bound its numbers in _BOUNDS under a three-part key.",
+ "tags": [],
+ "links": [
+  "T029.do"
+ ],
+ "by": "swiftie-f9cb8e7a",
+ "owner": "justanotherinternetguy@github",
+ "t": 1798012337,
+ "status": "open",
+ "chars": 278,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "swiftie-f9cb8e7a",
+  "owner": "justanotherinternetguy@github",
+  "agent": "claude",
+  "family": "claude",
+  "task": "T029.do",
+  "commit": "2b597bfd16eb814c4d0123ba21a4b8f434b6c7f6"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}

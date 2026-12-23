@@ -2647,3 +2647,10 @@
 {"t": 1798012912, "event": "compute_job", "job": "Jf047246854d2", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T022.do"}
 {"t": 1798012913, "event": "compute_job", "job": "Ja927ed6bf98f", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T022.do"}
 {"t": 1798012915, "event": "compute_job", "job": "Jce862474b7af", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T022.do"}
+{"t": 1798012919, "event": "check_ran", "name": "quick", "commit": "2b597bfd16eb814c4d0123ba21a4b8f434b6c7f6", "ok": true, "seconds": 23.7, "reused": false}
+{"t": 1798012919, "event": "checked", "task": "T029", "name": "tests", "ok": true, "seconds": 284, "queued": 6}
+{"t": 1798012919, "event": "task_completed", "task": "T029", "by": "swiftie-f9cb8e7a", "commit": "2b597bfd16eb814c4d0123ba21a4b8f434b6c7f6"}
+{"t": 1798012919, "event": "seed_scored", "task": "T029", "files": ["hamstercule/dispatch.py", "hamstercule/topology.py", "hamstercule/ws.py", "hamstercule/mcp.py", "tests/test_topology.py"], "changed": ["hamstercule/board.py", "hamstercule/hub.py", "hamstercule/ws.py"], "recall5": 0.333, "hit": true, "off": true}
+{"t": 1798012919, "event": "lesson", "id": "K020", "what": "lesson", "title": "A nested config table needs an entry in ws._TABLES", "summary": "Add a table like [board.x] to both DEFAULTS and _TABLES in hamstercule/ws.py, and bound its numbers in _BOUNDS under a three-part key.", "node": "swiftie-f9cb8e7a"}
+{"t": 1798012919, "event": "lesson", "id": "K021", "what": "lesson", "title": "A new kind of leased board task has several places in the hub that know tasks by role", "summary": "When you add a part or role to a board item, check Hub.text_only, barred, eligible, base, on_submit (`brought`), ingest (clear_private) and board.task, issue, rules, prompt and set_scope.", "node": "swiftie-f9cb8e7a"}
+{"t": 1798012919, "event": "leased", "task": "T040.do", "node": "swiftie-f9cb8e7a"}
