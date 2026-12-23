@@ -771,3 +771,4 @@
 {"t": 1797998305, "event": "leased", "task": "T008.do", "node": "CrippledJevil-f6d1cc9e"}
 {"t": 1797998305, "event": "compute_done", "job": "J288cb32eb75f", "executor": "pve2-gpu", "exit": 0}
 {"t": 1797998305, "event": "compute_done", "job": "Je2c05cc83556", "executor": "pve2-gpu", "exit": 0}
+{"t": 1797998334, "event": "compute_job", "job": "J801acc805587", "by": "CrippledJevil-f6d1cc9e", "gpu": false, "heavy": false, "task": "T008.do"}
