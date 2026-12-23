@@ -240,10 +240,23 @@ QUICK_RELEASES = 5                      # distinct tasks returned in under ten s
 QUIT_RELEASES = 3                       # give-backs in a row whose agent quit at once (T218): pause the node
 CODE_SHA = HEX40                        # a node's reported commit (`code.commit` on register/want/beat/ping)
 CODE_FLUSH = 60                         # seconds: local/node_code.json is rewritten for a record's time no oftener
+RAN_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")     # a program or an effort in a node's `ran` (model_run)
 CODE_ONLINE = 600                       # a node heard from this recently is online (httpd.ONLINE_MINUTES)
 SEEN_FLUSH = 10                         # seconds between writes of seen.json: a request only notes the time
 ASKED = 120                             # seconds a node that asked for work is taken to wait for it
 RENEW_GRACE = 86400                     # seconds an old key still works after an agent got a new one
+
+
+def model_run(said) -> dict | None:
+    """What a node says ran a role (`ran`, or a record of local/node_models.json), checked field by field: {model,
+    program, effort}. None when it names no model that can be shown."""
+    said = said if isinstance(said, dict) else {}
+    model, program, effort = said.get("model"), said.get("program"), said.get("effort")
+    word = lambda x: x if isinstance(x, str) and RAN_WORD.fullmatch(x) else None        # noqa: E731
+    model = model.strip() if isinstance(model, str) and model.isprintable() else ""
+    if not 0 < len(model) <= 100 or not word(program):
+        return None
+    return {"model": model, "program": program, "effort": word(effort)}
 
 
 def private_dir(path):
@@ -425,6 +438,7 @@ class Hub:
         self.heard, self.heard_guard = {}, threading.Lock()     # MCP members' places in the log (see mcp.news)
         self.prechecked, self._pre_guard = {}, threading.Lock()     # submissions inspected before the lock
         self._code, self._code_flushed, self._code_guard = None, {}, threading.Lock()   # what each node runs
+        self._models, self._models_flushed, self._models_guard = None, {}, threading.Lock()     # with which models
         self._stale_told, self._tell_stale, self._ahead = set(), True, {}   # node_stale events logged; (offer, commit) -> ahead of it
         if self.ws.team() is None:
             raise HamError("this workspace has no team: run `ham hub init` first")
@@ -1629,6 +1643,8 @@ class Hub:
             if rec.get("model"):
                 rec["model_source"] = "reported" if body.get("model_source") == "reported" else "label"
             git(self.root, "update-ref", f"refs/heads/ham/draft/{tid[:4]}-{task.ctx['slot']['slot']}", sha)
+        if isinstance(body.get("ran"), dict):
+            self.record_model(node, rec.get("role"), body["ran"], now, handed_in=True)
         self.ws.event("submitted", task=tid, node=node, sha=sha)
         return {"ok": True}
 
@@ -1802,7 +1818,11 @@ class Hub:
                               "reported": isinstance(body.get("files"), list) or bool(old.get("reported")),
                               "told": old.get("told", {}), "activity": old.get("activity", 0),
                               "measured": old.get("measured", []), "refocused": old.get("refocused", 0),
-                              "passed": old.get("passed", [])}
+                              "passed": old.get("passed", []), "model": old.get("model")}
+        ran = model_run(body.get("ran"))
+        if ran:
+            live[body["task"]]["model"] = ran["model"]
+            self.record_model(node, rec.get("role"), ran, now)
         if digest:
             same = digest == old.get("progress") and old.get("changed_at")
             live[body["task"]].update(progress=digest, changed_at=old["changed_at"] if same else now)
@@ -2025,6 +2045,43 @@ class Hub:
                 self._code_flushed[node] = now
                 self.ws.write_json(self.ws.p("local", "node_code.json"), self._code)
         return rec
+
+    # ---- the model that ran each role --------------------------------------
+    def node_models(self) -> dict:
+        """{node: {role: {model, program, effort, t}}}: the exact model the latest run of each role on each node
+        reported, for the nodes that said one. Unpublished."""
+        with self._models_guard:
+            if self._models is None:
+                got, self._models = self.ws.read_json(self.ws.p("local", "node_models.json"), {}), {}
+                for node, roles in got.items() if isinstance(got, dict) else ():
+                    for role, r in roles.items() if isinstance(roles, dict) else ():
+                        ran, t = model_run(r), r.get("t") if isinstance(r, dict) else None
+                        if ran and type(t) in (int, float) and abs(t) < 1e12:
+                            self._models.setdefault(node, {})[role] = {**ran, "t": int(t)}
+            return {n: dict(roles) for n, roles in self._models.items()}
+
+    def record_model(self, node, role, said, now, handed_in=False):
+        """Keep what a node says ran `role` (the hub's own word for the task's role). In memory, and in
+        local/node_models.json (never published), which is written at a hand-in and when what ran changes, and for
+        the record's time alone at most once every CODE_FLUSH seconds. A run handed in without a model that can be
+        shown ends the record: the one before it is not what ran last."""
+        if not isinstance(role, str) or not role:
+            return
+        ran = model_run(said)
+        self.node_models()                          # loaded once
+        with self._models_guard:
+            roles = self._models.setdefault(node, {})
+            old = roles.get(role)
+            if ran:
+                roles[role] = {**ran, "t": int(now)}
+            elif handed_in:
+                roles.pop(role, None)
+            if not roles:
+                del self._models[node]
+            changed = {k: v for k, v in (old or {}).items() if k != "t"} != (ran or {})
+            if handed_in or changed or now - self._models_flushed.get((node, role), float("-inf")) >= CODE_FLUSH:
+                self._models_flushed[(node, role)] = now
+                self.ws.write_json(self.ws.p("local", "node_models.json"), self._models)
 
     def ahead_of(self, offer, commit) -> bool:
         """Is `commit` the offer or after it, as far as this hub's own clone knows (a developer ahead of the hub)."""

@@ -1735,7 +1735,8 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     stream.Activity) collects a summary of its calls for the hub. A run whose last `loop_window` tool calls hold
     one call with one result `loop_repeats` times is ended as stuck. `started` is told the process (`pid`,
     `start`) and the session's id as soon as each is known, so that a run cut off by a crash can be carried on:
-    `resume` is such a session's id. `steer`, for a program that reads messages while it works, has `due()`, the
+    `resume` is such a session's id. It is also told the exact `model` a program that streams names as it starts
+    (Opening), with the `effort` it was given. `steer`, for a program that reads messages while it works, has `due()`, the
     urgent notes to give it now as [(ids, text)], and `delivered(ids)`, called once the program has read them.
     `refocus` (a Refocus, for a task in the refocus arm) is fed the same stream and its notes go in the same way,
     apart from the urgent notes and their STEER_MAX; a program that reads nothing while it works gets none.
@@ -1787,13 +1788,15 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     log = new_log(Path(logs) if logs else ws.p("logs"), f"{task['id']}.{task['attempt']}")
     errs = log.with_suffix(".err")
     t0, limited, denied, feed, login, reported = time.time(), None, [], None, None, None
+    ran_model = None
     grace = float(cfg.get("result_grace", 300) or 0)
     quiet, idle, rest = None, None, b""     # since when it has shown no progress after its result; how long it did
     pool = way = None
     env = agent_env(h, ws.root, box is not None)
     env.pop("HAM_COPY_SOCKET", None)
-    reader = stream.Stream(h.stream, activity, int(cfg.get("loop_repeats", 3) or 0),
-                           int(cfg.get("loop_window", 5) or 5), root=ws.root) if streaming else None
+    reader = Opening(h, activity, int(cfg.get("loop_repeats", 3) or 0),
+                     int(cfg.get("loop_window", 5) or 5), root=ws.root) if streaming else None
+    said = None                             # the model `started` was told of
     try:
         if helped:
             pool = WorkerCopies(ws, task, h, logs, t0 + limit, box, copy_limit, crew)
@@ -1834,6 +1837,9 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
                             session = reader.session
                             if started:
                                 started(session=session)
+                        if started and reader.model and reader.model != said:
+                            said = reader.model
+                            started(model=said, effort=effort)
                         for u in [u for u in sent if u in reader.acked]:
                             steer.delivered(sent.pop(u))
                         if feed and reader.results:
@@ -1895,7 +1901,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
                 fe.seek(0)
                 out, err = fo.read().decode(errors="replace"), fe.read().decode(errors="replace")
                 evs = events(out)               # read once: the checks below all look at the same report
-                reported = reported_model(h, evs)
+                reported, ran_model = reported_model(h, evs), session_model(h, evs)
                 # Ended here after its result (`result_grace`): it finished as its result says, not as killed.
                 rc = p.returncode if idle is None else 0 if str(reader.status or "success").lower() == "success" else 1
                 limited = usage_limit(evs if evs else out, err, rc)
@@ -1932,6 +1938,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     done = Done(line, limited, denied, loop=reader.loop if reader is not None else None, session=session,
                 login=login)
     done.log, done.model, done.program = log, reported, h
+    done.ran_model, done.effort = ran_model, effort
     done.shut_out = list(dict.fromkeys((way.shut_out() if way else []) + (pool.shut_out if pool else [])))
     return done
 
@@ -2289,10 +2296,13 @@ class Done(str):
     (`denied`, as the program named them; empty when it names none), why it was stopped as stuck (`loop`), and
     its session's id (`session`) when its program said one. `shut_out`: the hosts its closed network refused, its
     copies' too. `model`: the one model its program's report names (reported_model), or None. `program`: the Harness
-    it ran with."""
+    it ran with. `ran_model`: the model for the status page (session_model), or None. `effort`: the effort the
+    program was given, or None."""
     shut_out = ()
     model = None
     program = None
+    ran_model = None
+    effort = None
 
     def __new__(cls, line, limited=None, denied=(), loop=None, session=None, login=None):
         s = super().__new__(cls, line)
@@ -2489,9 +2499,28 @@ def reported_model(h: Harness, evs) -> str | None:
     (Claude Code's `modelUsage`, Gemini CLI's `stats.models`), else, with no such usage, the only one its session's
     opening events name. None when it names none or several: never a guess, and never from what an agent wrote (a
     program that prints no JSON, or a command of the member's own, reports nothing here)."""
-    if h.custom or not any("json" in w for w in h.run):
-        return None
+    used, opened = models_named(h, evs)
+    return only(used or opened)
+
+
+def session_model(h: Harness, evs) -> str | None:
+    """The exact model of a run for the status page: reported_model's, or, when its results name several (Claude Code
+    counts the small model it uses beside its own), the one the session opened with, if that is among them."""
+    used, opened = models_named(h, evs)
+    return only(used or opened) or (only(opened) if opened <= used else None)
+
+
+def only(names) -> str | None:
+    """The one name in `names`, when there is just one and it can be shown."""
+    name = next(iter(names)).strip() if len(names) == 1 else ""
+    return name if name.isprintable() and 0 < len(name) <= 100 else None
+
+
+def models_named(h: Harness, evs) -> tuple[set, set]:
+    """The models a program's own JSON report names: in its results' usage by model, and in its opening events."""
     used, opened = set(), set()
+    if h.custom or not any("json" in w for w in h.run):
+        return used, opened
     for e in evs:
         t, stats = e.get("type") or e.get("event"), e.get("stats")
         for by in (e.get("modelUsage") if t == "result" else None,
@@ -2501,9 +2530,26 @@ def reported_model(h: Harness, evs) -> str | None:
         if (t in ("init", "thread.started") or t == "system" and e.get("subtype") == "init") \
                 and isinstance(e.get("model"), str):
             opened.add(e["model"])
-    names = used or opened
-    name = next(iter(names)).strip() if len(names) == 1 else ""
-    return name if name.isprintable() and 0 < len(name) <= 100 else None
+    return used, opened
+
+
+class Opening(stream.Stream):
+    """A run's stream (stream.Stream) that also notes the model its program names as it starts: `model`, by
+    reported_model's rule, so None while it names none and once it has named several."""
+
+    def __init__(self, h, *a, **kw):
+        super().__init__(h.stream, *a, **kw)
+        self.harness, self.names, self.model = h, set(), None
+
+    def line(self, raw):
+        super().line(raw)
+        if b'"model"' not in raw or not (b'init"' in raw or b"thread.started" in raw) or len(self.names) > 1:
+            return
+        try:
+            self.names |= models_named(self.harness, events(raw.decode(errors="replace")))[1]
+        except RecursionError:
+            return
+        self.model = only(self.names)
 
 
 def _num(x) -> float:
