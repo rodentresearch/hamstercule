@@ -1466,3 +1466,5 @@
 {"t": 1798001248, "event": "agent_activity", "task": "T034.do", "node": "swiftie-f9cb8e7a", "calls": 1, "recent": ["Bash: cat > tests/test_meta_safety.py <<'E' \"\"\"`meta_safety`: hostile patches to the harness, each …"], "measure": {"v": 3, "run": "985fff9c7b13", "seq": 4, "program": "claude", "elapsed_ms": 387936, "ended": false, "status": "", "calls": 15, "child": 0, "failed": 0, "kinds": {"read": 0, "search": 1, "edit": 0, "run": 0, "other": 0, "unknown": 1, "mixed": 13}, "contains": {"read": 13, "search": 13, "edit": 3, "run": 2}, "first_edit_attempt_ms": 262637, "first_edit_ms": 263149, "before_edit": {"calls": 12, "read": 10, "search": 11, "run": 0}}}
 {"t": 1798001276, "event": "compute_done", "job": "J6ad9e3a2baed", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798001276, "event": "check_ran", "name": "tests", "commit": "55950d766dad50c7e2cce95a875fc4be92546354", "ok": true, "seconds": 191, "reused": false}
+{"t": 1798001278, "event": "compute_done", "job": "Jb396961ff442", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798001278, "event": "compute_done", "job": "Jefc556c1c308", "executor": "pve1-gpu", "exit": 0}
