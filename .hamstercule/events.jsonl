@@ -1267,3 +1267,4 @@
 {"t": 1798000433, "event": "compute_job", "job": "J6a637ca7a172", "by": "CrippledJevil-f6d1cc9e", "gpu": false, "heavy": true, "task": "T008.do"}
 {"t": 1798000450, "event": "compute_done", "job": "Je0c5bca382a5", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798000451, "event": "leased", "task": "T011.do", "node": "swiftie-f9cb8e7a"}
+{"t": 1798000463, "event": "compute_job", "job": "J85eac8ef6e74", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T011.do"}
