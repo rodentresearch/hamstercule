@@ -2258,3 +2258,4 @@
 {"t": 1798007936, "event": "context_scored", "task": "T017.do", "attempt": 2, "arms": {"seed": false, "map": true, "skill": true, "context": true, "refocus": false}, "handed": 7, "used": 1, "chars": 1062, "used_chars": 352, "off_task": 0.1111, "longest_off": 1}
 {"t": 1798007936, "event": "submitted", "task": "T017.do", "node": "swiftie-f9cb8e7a", "sha": "519bf112855d6a3e9de4976428f7694431511984"}
 {"t": 1798007937, "event": "compute_job", "job": "J1c2b705ae93b", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798007987, "event": "compute_done", "job": "Ja70db81b6a25", "executor": "pve1-gpu", "exit": 0}
