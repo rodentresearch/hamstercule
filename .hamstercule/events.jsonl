@@ -571,3 +571,12 @@
 {"t": 1797997394, "event": "context_used", "task": "T015.do", "attempt": 1, "shown": ["K001"], "used": []}
 {"t": 1797997394, "event": "context_scored", "task": "T015.do", "attempt": 1, "arms": {"seed": false, "map": false, "skill": false, "context": false, "refocus": true}, "handed": 0, "used": 0, "chars": 0, "used_chars": 0, "off_task": 0.1111, "longest_off": 1}
 {"t": 1797997394, "event": "submitted", "task": "T015.do", "node": "swiftie-f9cb8e7a", "sha": "4d69ae4ffa635c841777f7a31e2997d51b28f8dd"}
+{"t": 1797997403, "event": "check_ran", "name": "quick", "commit": "0b9175f9b5c77e7f36086486a957c75cd2b16d89", "ok": true, "seconds": 10.6, "reused": false}
+{"t": 1797997403, "event": "check_ran", "name": "tests", "commit": "0b9175f9b5c77e7f36086486a957c75cd2b16d89", "ok": false, "seconds": 0.0, "reused": false}
+{"t": 1797997403, "event": "check_infra", "tasks": ["T007"], "name": "tests", "commit": "0b9175f9b5c77e7f36086486a957c75cd2b16d89", "why": "not run on the cluster", "executor": null, "rerun": true}
+{"t": 1797997403, "event": "check_ran", "name": "tests", "commit": "0b9175f9b5c77e7f36086486a957c75cd2b16d89", "ok": false, "seconds": 0.0, "reused": false}
+{"t": 1797997403, "event": "check_infra", "tasks": ["T007"], "name": "tests", "commit": "0b9175f9b5c77e7f36086486a957c75cd2b16d89", "why": "not run on the cluster", "executor": null, "rerun": false}
+{"t": 1797997403, "event": "check_ran", "name": "tests", "commit": "22ec31d92d66a89bff6dc7912f1ab91c71bf1c9d", "ok": false, "seconds": 0.0, "reused": false}
+{"t": 1797997403, "event": "check_infra", "tasks": ["T015"], "name": "tests", "commit": "22ec31d92d66a89bff6dc7912f1ab91c71bf1c9d", "why": "not run on the cluster", "executor": null, "rerun": true}
+{"t": 1797997403, "event": "check_ran", "name": "tests", "commit": "22ec31d92d66a89bff6dc7912f1ab91c71bf1c9d", "ok": false, "seconds": 0.0, "reused": false}
+{"t": 1797997403, "event": "check_infra", "tasks": ["T015"], "name": "tests", "commit": "22ec31d92d66a89bff6dc7912f1ab91c71bf1c9d", "why": "not run on the cluster", "executor": null, "rerun": false}
