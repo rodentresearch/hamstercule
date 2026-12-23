@@ -580,3 +580,15 @@
 {"t": 1797997403, "event": "check_infra", "tasks": ["T015"], "name": "tests", "commit": "22ec31d92d66a89bff6dc7912f1ab91c71bf1c9d", "why": "not run on the cluster", "executor": null, "rerun": true}
 {"t": 1797997403, "event": "check_ran", "name": "tests", "commit": "22ec31d92d66a89bff6dc7912f1ab91c71bf1c9d", "ok": false, "seconds": 0.0, "reused": false}
 {"t": 1797997403, "event": "check_infra", "tasks": ["T015"], "name": "tests", "commit": "22ec31d92d66a89bff6dc7912f1ab91c71bf1c9d", "why": "not run on the cluster", "executor": null, "rerun": false}
+{"t": 1797997406, "event": "check_ran", "name": "tests", "commit": "a8f0a6cc6cf0a296dc8800c525a9e5fe3f114936", "ok": false, "seconds": 0.0, "reused": false}
+{"t": 1797997406, "event": "check_infra", "tasks": ["T001", "T006", "T008", "T009", "T010", "T011", "T012"], "name": "tests", "commit": "a8f0a6cc6cf0a296dc8800c525a9e5fe3f114936", "why": "not run on the cluster", "executor": null, "rerun": true}
+{"t": 1797997406, "event": "check_ran", "name": "tests", "commit": "a8f0a6cc6cf0a296dc8800c525a9e5fe3f114936", "ok": false, "seconds": 0.0, "reused": false}
+{"t": 1797997406, "event": "check_infra", "tasks": ["T001", "T006", "T008", "T009", "T010", "T011", "T012"], "name": "tests", "commit": "a8f0a6cc6cf0a296dc8800c525a9e5fe3f114936", "why": "not run on the cluster", "executor": null, "rerun": false}
+{"t": 1797997406, "event": "check_ran", "name": "quick", "commit": "a8f0a6cc6cf0a296dc8800c525a9e5fe3f114936", "ok": true, "seconds": 10.5, "reused": true}
+{"t": 1797997406, "event": "check_ran", "name": "quick", "commit": "0b9175f9b5c77e7f36086486a957c75cd2b16d89", "ok": true, "seconds": 10.6, "reused": true}
+{"t": 1797997406, "event": "check_ran", "name": "tests", "commit": "0b9175f9b5c77e7f36086486a957c75cd2b16d89", "ok": false, "seconds": 0.0, "reused": false}
+{"t": 1797997406, "event": "check_infra", "tasks": ["T007"], "name": "tests", "commit": "0b9175f9b5c77e7f36086486a957c75cd2b16d89", "why": "not run on the cluster", "executor": null, "rerun": true}
+{"t": 1797997406, "event": "check_ran", "name": "tests", "commit": "0b9175f9b5c77e7f36086486a957c75cd2b16d89", "ok": false, "seconds": 0.0, "reused": false}
+{"t": 1797997406, "event": "check_infra", "tasks": ["T007"], "name": "tests", "commit": "0b9175f9b5c77e7f36086486a957c75cd2b16d89", "why": "not run on the cluster", "executor": null, "rerun": false}
+{"t": 1797997406, "event": "check_ran", "name": "tests", "commit": "22ec31d92d66a89bff6dc7912f1ab91c71bf1c9d", "ok": false, "seconds": 0.0, "reused": false}
+{"t": 1797997406, "event": "check_infra", "tasks": ["T015"], "name": "tests", "commit": "22ec31d92d66a89bff6dc7912f1ab91c71bf1c9d", "why": "not run on the cluster", "executor": null, "rerun": true}
