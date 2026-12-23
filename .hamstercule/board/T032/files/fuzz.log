@@ -1,0 +1,13 @@
+Jff2c211cd461: queued, 1 job(s) ahead of it
+Jff2c211cd461: placed on pve1-gpu
+Jff2c211cd461: running on pve1-gpu
+<file job="Jff2c211cd461">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+<file job="Jff2c211cd461">
+cases 2632 semantic 458 slowest decompose 0.17
+60k repetitive lines 3.43 s blocks 8
+30k repeated 0.63 s 1
+5k all changed 0.18 s 8
+labels 0.01 s 1
+</file>

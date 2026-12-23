@@ -1,0 +1,10 @@
+Jdf8583c2c1eb: queued, 2 job(s) ahead of it
+Jdf8583c2c1eb: queued, 1 job(s) ahead of it
+<file job="Jdf8583c2c1eb">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+...........................................
+----------------------------------------------------------------------
+Ran 43 tests in 0.393s
+
+OK
+</file>
