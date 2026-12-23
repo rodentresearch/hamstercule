@@ -506,6 +506,7 @@ class Node:
     clone_seen = None               # what it saw: the commit the clone moved to, or None
     hub_code = None                 # the commit the hub named in the last task list `idle` read
     setup_refused = None            # the setup command it said it will not run (setup_here)
+    copies = None                   # how many copies each worker may run at once, as the member says (ready); None: the run's
     box = None                      # the sandbox its headless agents run in (see ready); None: none
 
     def __init__(self, proj):
@@ -1140,6 +1141,7 @@ class Node:
                 "prompt": f"Read {path} and follow it exactly.", "model": hint.get("model"), "effort": effort,
                 **{k: v for k, v in hint.items() if k.endswith("_model")},
                 "until": lease["until"], "lease": lease["lease"],
+                **({"difficulty": task.ctx["difficulty"]} if task.ctx.get("difficulty") else {}),
                 **({"compute": task.ctx["compute"]} if task.ctx.get("compute") else {})}
 
     @staticmethod
@@ -2128,6 +2130,7 @@ class Node:
         try:
             ran = drive.run_task(ws, t, logs=self.dir / "logs", stop=stop, h=self.harness, activity=act,
                                  steer=steer, resume=resume, started=remember, box=self.box,
+                                 **({"copy_limit": self.copies} if self.copies is not None else {}),
                                  **({"refocus": refocus} if refocus is not None else {}),
                                  **({"watch": watch} if watch is not None else {}))
             # The process has exited: its run's final measure (ended) goes to the hub now, before the work is handed
@@ -2329,7 +2332,14 @@ class Node:
                 cfg.pop(k, None)
             cfg.update(new)
 
-    def ready(self, sandbox=None, read=(), mode=None, allow=None):
+    def keep_copies(self, count):
+        """Write `count`, how many copies each of this node's workers may run at once, to node.json."""
+        with self.edit() as cfg:
+            who = json.loads((self.dir / "node.json").read_text())
+            write_private(self.dir / "node.json", json.dumps({**who, "copies": count}, indent=1))
+            cfg["copies"] = count
+
+    def ready(self, sandbox=None, read=(), mode=None, allow=None, copies=None):
         """Get ready to run headless agents: the run's settings as the hub has them now, not as of this node's last
         new lease (an edit on the hub, such as [drive] flags, reaches a restarted node and the tasks it resumes),
         and a refusal now, not on every task, when its agent program cannot run here as it is.
@@ -2337,7 +2347,9 @@ class Node:
         permission prompts: it may write only its task's worktree and var/ (where its `ham` commands keep the
         node's outbox), and read the clone, Hamstercule's own code, the run's linked data and `read`. With no
         sandbox to be had here, this refuses at once and says how to get one or to opt out: never runs without.
-        `mode` and `allow` are this process's `--egress` and `--allow` (see `way_out`)."""
+        `mode` and `allow` are this process's `--egress` and `--allow` (see `way_out`), `copies` its `--copies`: with
+        $HAM_COPIES and node.json it settles the node's own limit (drive.own_copies), which nobody else's node sees."""
+        self.copies = drive.own_copies(self.cfg, copies)
         on = self.sandboxed(sandbox)
         if on:
             drive.need_sandbox()
@@ -3030,6 +3042,14 @@ def egress_again(path, mode, allow, out=print) -> dict:
     return new
 
 
+def copies_again(path) -> dict:
+    """The member's own limit on copies in the node.json at `path`, which is about to be written anew: it stays."""
+    try:
+        return {"copies": drive.copies_count(json.loads(path.read_text())["copies"], "copies")}
+    except (OSError, ValueError, KeyError, TypeError, HamError):
+        return {}
+
+
 def join(proj, name, remote="origin", hub="", token="", push="", harness="", agent_cmd="", password="", owner="",
          who=None, code=False, sandbox=True, mode=None, allow=None) -> tuple[Node, dict]:
     """Make this clone a node of the run served at `hub`. Git is how the node's code reaches the hub and the
@@ -3047,6 +3067,7 @@ def join(proj, name, remote="origin", hub="", token="", push="", harness="", age
     limit = egress_again(d / "node.json", mode, allow)
     if "egress" in limit and not sandbox:
         raise HamError(NEEDS_SANDBOX.format(mode=limit["egress"]))
+    limit.update(copies_again(d / "node.json"))
     if password:                    # log in: this agent's own identity, from the one project password
         who = login(hub, password, name, owner)
         name, token = who["agent"], who["key"]

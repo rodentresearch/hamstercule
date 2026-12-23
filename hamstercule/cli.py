@@ -1786,6 +1786,7 @@ def _offer_background(proj, harness, args) -> tuple[int, bool]:
         return 1, False
     try:
         # The program it joined with, as its node.json says (an --agent-cmd too), and its sandbox, as said here.
+        _keep_copies(nodemod.Node(proj))
         print(service.start(proj, sandbox=boxed, binds=getattr(args, "bind", None) or ()))
     except HamError as e:
         print(f"could not start it in the background: {e}\n{later}")
@@ -2654,6 +2655,26 @@ def _in_sandbox(box, allow=None) -> str:
     return f"each in a bubblewrap sandbox with no permission prompts, {net}"
 
 
+def _keep_copies(n, flag=None):
+    """Before node `n` goes to the background: its member's own limit on worker copies, kept in node.json, which the
+    background agent reads. A service has nothing of this shell's environment, and its agent.env is written anew, so
+    HAM_COPIES from either is kept too, unless `--copies` (`flag`) says otherwise. With none of them, nothing changes."""
+    from . import drive
+    env = {"HAM_COPIES": os.environ.get("HAM_COPIES", "")}
+    if not env["HAM_COPIES"].strip():
+        with contextlib.suppress(OSError):
+            for line in (n.dir / "agent.env").read_text().splitlines():
+                name, eq, value = line.strip().partition("=")
+                if eq and name == "HAM_COPIES":
+                    env["HAM_COPIES"] = value.strip().strip("\"'")
+    if flag is None and not env["HAM_COPIES"].strip():
+        return
+    count = drive.own_copies(n.cfg, flag, env)
+    n.keep_copies(count)
+    print(f"kept in node.json: up to {count} worker copies at once for each task")
+    os.environ.pop("HAM_COPIES", None)      # a plain background process inherits it: it must not outrank --copies
+
+
 def cmd_agent(args):
     """A standing agent for one joined clone, or for several projects' clones at once (`ham agent DIR DIR`, or
     `--all PARENT` for every joined clone in a folder), sharing one --parallel and one usage pause."""
@@ -2680,6 +2701,8 @@ def cmd_agent(args):
             mode, words = nodemod.egress_settings(n.cfg)
             print(f"kept in node.json: egress {mode}" + (f", allowed besides its program's hosts: {', '.join(words)}"
                                                          if words else ""))
+        _keep_copies(n, args.copies)
+        drive.own_copies(n.cfg)         # a wrong one in node.json is said here, not only in the agent's log
         print(service.start(proj, args.harness or "", args.parallel, args.idle, sandbox=not args.no_sandbox,
                             binds=args.bind or ()))
         return 0
@@ -2906,9 +2929,10 @@ def _agent_nodes(args, roots, mark, off, emit):
     for n in nodes:
         n.keep = keep
         h = n.use(args.harness, args.agent_cmd)
-        box = n.ready(False if args.no_sandbox else None, args.bind or (), args.egress, args.allow)
+        box = n.ready(False if args.no_sandbox else None, args.bind or (), args.egress, args.allow, args.copies)
         emit(f"{n.cfg['name']} ({n.proj.name}): standing by for work from {n.cfg['hub']}, each task done by {h.name}"
-             f", {_in_sandbox(box, args.allow)}")
+             f", {_in_sandbox(box, args.allow)}"
+             + (f", with up to {n.copies} worker copies at once for each task" if n.copies is not None else ""))
     commit = (keep.commit if keep else selfupdate.head(selfupdate.HERE)) or "not a git clone"
     why = off or (keep.why_unmovable() if keep else "")
     emit(f"up to {args.parallel} task(s) at once" + (f" across {len(nodes)} projects" if len(nodes) > 1 else "")
@@ -3272,6 +3296,13 @@ def main(argv=None) -> int:
             raise argparse.ArgumentTypeError(str(e)) from None
         return word
 
+    def copies(text):
+        from . import drive
+        try:
+            return drive.copies_count(text, "it")
+        except HamError as e:
+            raise argparse.ArgumentTypeError(str(e)) from None
+
     def days(text):
         try:
             n = float(text)
@@ -3598,6 +3629,10 @@ def main(argv=None) -> int:
     p.add_argument("projects", nargs="*", metavar="DIR", help="joined clones of several projects, worked together")
     p.add_argument("--all", metavar="PARENT", help="every joined clone in this folder")
     p.add_argument("--parallel", type=int, default=2, help="tasks to work on at once")
+    p.add_argument("--copies", type=copies, metavar="N",
+                   help="how many `ham copy` subagents each task's worker may run at once on this node, 0 to 32 (0: none); "
+                        "only this node's (default: $HAM_COPIES, else \"copies\" in .ham-node/node.json, where "
+                        "--background keeps it, else the run's board.copies)")
     p.add_argument("--idle", type=float, metavar="MINUTES", help="stop after this long with nothing to do (default: never)")
     p.add_argument("--background", action="store_true", help="keep this clone's agent running in the background "
                                                               "(a service); --egress and --allow given with it are "
