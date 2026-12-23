@@ -1,7 +1,34 @@
 {
  "proto": 2,
  "remote": "ham-code",
- "members": {},
+ "members": {
+  "swiftie-f9cb8e7a": {
+   "roles": [
+    "build",
+    "plan",
+    "prove",
+    "research",
+    "review",
+    "verify"
+   ],
+   "maintainer": false,
+   "remote": null,
+   "owner": "justanotherinternetguy@github",
+   "qualified": true,
+   "uuid": "f9cb8e7a-88a3-47bf-8598-9c95367757d1",
+   "label": "swiftie",
+   "joined": 1797994492,
+   "login": "justanotherinternetguy@github",
+   "verified": true,
+   "person": "justanotherinternetguy",
+   "agent": "claude",
+   "family": "claude",
+   "hardware": {
+    "cpus": 12,
+    "gpus": []
+   }
+  }
+ },
  "serves_code": true,
  "url": "https://ham-hub.tailcddb3e.ts.net:9443"
 }
