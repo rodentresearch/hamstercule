@@ -1,0 +1,21 @@
+{
+ "id": "T019",
+ "title": "Tests for ham join match its new clone location and no-sandbox behaviour, and pass without curl",
+ "body": "T006's work is finished except for one problem with the check. Reuse it, do not redo it.\n\n1. Take T006's test changes: `git diff d0baa48 ham/try/T006.1 -- tests/` (3 files; apply with `git apply`). Its report is `.hamstercule/board/T006/report.1.md`. If that ref is not in your clone, start from `.hamstercule/board/T003/files/existing-tests.patch`, but in test_join_choice do not mock `_short_lived`: run the default-folder test with HOME set to a temporary folder and expect the clone in its `hamstercule-runs`.\n\n2. The cluster image has no curl, and install.sh:57 refuses any `join` without it. This fails 6 tests in tests/test_install_reuse.py and the ServedCode join test in tests/test_team.py (bob joins through install.sh), also on the integration branch without your change. Fix it in the tests: put a stub `curl` (executable, `#!/bin/sh` and `exit 1`) in a temporary directory and prepend that directory to PATH in the environment given to install.sh, in both files. These tests use a non-Tailscale hub address, so install.sh only checks that curl exists and never runs it (curl is run only in the `*.ts.net` branch, install.sh:75). Add the stub always, not only when curl is missing, so every machine tests the same thing. Do not change install.sh or hamstercule/cli.py, and do not skip the tests.\n\nThe tests must write nothing to the real home. The image also has no bwrap, so test_join_summary must keep passing without a sandbox.\n\nRun the tests with `ham compute run`, which uses the image without curl: `python3 -m unittest tests/test_join_choice.py tests/test_join_summary.py tests/test_install_reuse.py tests.test_team.ServedCode`, then the full suite with `--heavy -- python3 tests/run.py -j 16`. Put the output in the report.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "hub",
+ "posted": 1797998203,
+ "scope": [
+  "tests/test_join_choice.py",
+  "tests/test_join_summary.py",
+  "tests/test_team.py",
+  "tests/test_install_reuse.py"
+ ],
+ "behaviours": [
+  "test_join_choice, test_join_summary, test_install_reuse and the ServedCode join test in test_team pass in the cluster image, which has no curl",
+  "Running those tests creates nothing in the real ~/hamstercule-runs",
+  "test_join_summary passes whether or not the machine can make a sandbox"
+ ]
+}

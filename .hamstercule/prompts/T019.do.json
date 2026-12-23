@@ -1,0 +1,14 @@
+{
+ "id": "T019.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T019/report.md"
+ },
+ "ctx": {
+  "item": "T019",
+  "part": "do",
+  "kind": "do",
+  "title": "Tests for ham join match its new clone location and no-sandbox behaviour, and pass without curl"
+ }
+}
