@@ -23,6 +23,23 @@ timeout = 900                # seconds
 min_delta = 0.0              # a new champion must beat the old one by more than this (set it to the noise floor)
 confirm = 1                  # evaluations of a candidate that would replace the champion; above 1 its score is
                              # their mean. Raise it when the score is noisy: one lucky run then promotes nothing.
+# noise_gate = false           # true (max and min): a better mean is not enough. A candidate replaces the champion only
+#                              # when its gain is more than noise: the interval of the difference of the two means,
+#                              # resampled from the single scores of both sides, has to lie above 0. The two sides' runs
+#                              # are not paired: the evaluator is given no seed. A candidate that falls short keeps its
+#                              # score, is not verified, and is no failure: record.md gives its gain, the interval and
+#                              # the gate that failed. What [ablation] leaves of a winner has to pass too (scored confirm
+#                              # times, whatever confirm_pruned says), and the last evaluation, one score a side, replaces
+#                              # a champion only when it fails there
+# noise_confidence = 0.95      # of that interval, 0.5 to 0.999
+# noise_samples = 5            # scores each side needs, at least; confirm must be as high, or the config is refused.
+#                              # 2 are weak evidence. Simulated with normal noise, a candidate that is no better was
+#                              # promoted 15 times in 100 with 2 scores a side, 8 with 3, 5 with 5 and 4 with 10, and 39
+#                              # times on the means alone; one better by twice the noise's standard deviation 77, 80, 85
+#                              # and 92 times. Use 5, or 10 when an evaluation is cheap or gains are small. The cost:
+#                              # confirm evaluations for each candidate whose first score beats the champion's, and for
+#                              # each champion so beaten, once, the scores it lacks: all but one for a baseline, all for
+#                              # one that [ablation] reduced, none for another confirmed candidate
 final_cmd = ""               # optional: a second evaluator, used only for the last evaluation of the run, which
                              # decides the result the report presents (a held-out split, extra validity checks).
                              # No draft is scored with it during the run. Agents can read this file: keep what

@@ -29,7 +29,8 @@ MAX_CACHED = 512            # files kept in each cache; the oldest is dropped pa
 DEFAULTS = {
     "problem": {"name": "", "mode": "max"},
     "eval": {"cmd": "", "score_regex": "", "score_json": "", "timeout": 900, "min_delta": 0.0, "compute": "", "vram_gb": 0,
-             "protected": [], "copy_champion": True, "confirm": 1, "final_cmd": "", "heldout_cmd": "",
+             "protected": [], "copy_champion": True, "confirm": 1, "noise_gate": False, "noise_confidence": 0.95,
+             "noise_samples": 5, "final_cmd": "", "heldout_cmd": "",
              "heldout_margin": 0.0, "surprise": 3.0, "private_on_hub": False},
     "round": {"provers": 3, "solo_verifiers": 1,
               "lenses": ["reproduction and validity", "methodology, leakage and scope"],
@@ -93,6 +94,8 @@ _TABLES = (("board", "dispatch"), ("board", "review_gate"), ("board", "topology"
 # section.key -> (a whole number?, least, greatest or None): the numbers a config.toml may give. 0 is "off" or
 # "unlimited" wherever the key says so; booleans are never numbers.
 _BOUNDS = {
+    ("eval", "noise_confidence"): (False, 0.5, 0.999),
+    ("eval", "noise_samples"): (True, 2, None),
     ("round", "audit_percent"): (True, 0, 100),
     ("round", "audit_runs_per_day"): (True, 0, None),
     ("round", "audit_tolerance"): (False, 0, None),
@@ -247,6 +250,10 @@ def load_config(path: Path) -> dict:
             rng = f"from {least} to {most}" if most is not None else f"of at least {least}"
             raise HamError(f"{path}: {'.'.join(name)} must be a {'whole number' if whole else 'finite number'} {rng}, "
                            f"not {v!r}")
+    ev = cfg["eval"]
+    if ev["noise_gate"] and cfg["problem"]["mode"] in ("max", "min") and ev["confirm"] < ev["noise_samples"]:
+        raise HamError(f"{path}: with eval.noise_gate no candidate could ever be promoted: each is scored eval.confirm = "
+                       f"{ev['confirm']} times, and eval.noise_samples asks for {ev['noise_samples']} scores a side")
     if cfg["board"]["topology"]["max_subagents"] < cfg["board"]["topology"]["min_subagents"]:
         raise HamError(f"{path}: board.topology.max_subagents must be at least board.topology.min_subagents")
     for kind, families in cfg["board"]["dispatch"]["affinity"].items():
