@@ -664,3 +664,4 @@
 {"t": 1797997463, "event": "lesson", "id": "K005", "what": "lesson", "title": "Round candidates can span both slot artifacts and git commits", "summary": "Handle both repo git commits (base..sub via ham/draft/<R>-<P>) and slot-scoped candidate.artifact files when inspecting round diffs.", "node": "CrippledJevil-72fa751a"}
 {"t": 1797997502, "event": "compute_done", "job": "J9a19706610f5", "executor": "pve2-gpu", "exit": 1}
 {"t": 1797997503, "event": "check_ran", "name": "tests", "commit": "82f1477cfc34dc12fe88fc58834bcf15a447f875", "ok": false, "seconds": 57, "reused": false}
+{"t": 1797997504, "event": "compute_job", "job": "J4298d1560904", "by": "hub", "gpu": false, "heavy": true, "task": null}
