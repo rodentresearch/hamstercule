@@ -1,0 +1,20 @@
+J608337de1d51: queued, 1 job(s) ahead of it
+J608337de1d51: placed on pve1-gpu
+<file job="J608337de1d51">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J608337de1d51: running on pve1-gpu
+<file job="J608337de1d51">
+== gates: exit 0 after 140 s
+55 tests in 138s on 3 workers; slowest: test_what_ablation_leaves_has_to_be_better_by_more 15s, test_a_champion_set_during_the_round_is_compared_w 15s, test_an_
+OK
+== new: exit 0 after 23 s
+11 tests in 21s on 3 workers; slowest: test_the_island_that_improves_gets_more_slots_and_ 12s, test_the_same_record_gives_the_same_plan_after_a_r 10s, test_the_
+OK
+== quick: exit 0 after 83 s
+Ran 109 tests in 80.388s
+OK
+== rounds: exit 0 after 199 s
+129 tests in 197s on 3 workers; slowest: test_two_provers_of_a_round_do_not_take_the_same_a 28s, test_cli 27s, test_a_blind_revisit_is_told_nothing_of_the_round
+OK
+</file>

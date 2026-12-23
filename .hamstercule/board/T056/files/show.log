@@ -1,0 +1,49 @@
+J6138944371a2: queued, next to start
+J6138944371a2: placed on pve2-gpu
+<file job="J6138944371a2">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+==== what the planner of round 3 is told
+
+**Islands place the slots.** The run has 2 islands, each a line of attack that builds on its own results. The islands whose attempts still improve the score get more slots, and the others still get some. A slot starts from one of the best results of its island, now and then with one of another island beside it. Where its island has none to build on it starts afresh, from the problem statement, and has to take a method family nobody has taken. This round the slots you give no `from` go, in the order you list them, to: island 1, from R001/P3; island 1, from R001/P3; island 1, from R001/P1 with R002/P2 of another island.
+
+==== slots.json of round 3
+
+{"slot": "P1", "direction": "D1", "mode": "refine", "base": "R001/P3", "also": [], "island": "1"}
+{"slot": "P2", "direction": "D3", "mode": "refine", "base": "R001/P3", "also": [], "island": "1"}
+{"slot": "P3", "direction": "D2", "mode": "refine", "base": "R001/P1", "also": ["R002/P2"], "island": "1"}
+
+==== where the prover of P3 is told to start
+
+This slot **builds on** the result below. Make one change at a time, and measure each change against that starting point with the official evaluator.
+
+- R001/P1: gate score -9.5; approach "familyR001P1: variantR001P1"; accepted; artifact `.hamstercule/rounds/R001/P1/work/x.json`, draft `.hamstercule/rounds/R001/P1/draft.md`
+
+&lt;file>
+The evaluator's output on R001/P1, exactly as the harness captured it:
+
+```
+score -9.5
+```
+&lt;/file>
+
+Beside it, a result from another line of attack. Your starting point stays the one above: take from this one what can improve it.
+
+- R002/P2: gate score -2.375; approach "familyR002P2: variantR002P2"; accepted; artifact `.hamstercule/rounds/R002/P2/work/x.json`, draft `.hamstercule/rounds/R002/P2/draft.md`
+
+Verified results are in `.hamstercule/ledger.md`: reuse them without re-establishing them, citing the entry id, and stay within each entry's stated conditions. Dead ends listed there are excluded: do not revisit them. Literature reviews are under `.hamstercule/literature`. The record of every attempt, `.hamstercule/record.md`, is there to look something up in; you do not need to read it through.
+
+
+==== summary.md of round 3
+
+# Round 3 summary
+
+- Champion: score -2.375 from R002/P1; artifact at .hamstercule/champion/R002-P1/x.json.
+- Champion improved this round: no; stall count 1.
+
+## Attempts
+
+- R003/P1 **scored**, gate -2.375 on D1, island 1: good attempt
+- R003/P2 **scored**, gate -2.375 on D3, island 1: good attempt
+- R003/P3 **scored**, gate -2.375 on D2, island 1: good attempt
+  - It also had a parent from island 2: R002/P2
+</file>

@@ -1,0 +1,26 @@
+Ja372a3e1981e: queued, next to start
+Ja372a3e1981e: placed on pve2-gpu
+<file job="Ja372a3e1981e">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+R001 [('P1', 'explore', None, [], None), ('P2', 'explore', None, [], None), ('P3', 'explore', None, [], None)]
+R002 [('P1', 'explore', None, [], None), ('P2', 'explore', None, [], None), ('P3', 'explore', None, [], None)]
+R003 [('P1', 'refine', 'R002/P1', [], None), ('P2', 'refine', 'R002/P2', [], None), ('P3', 'explore', None, [], None)]
+R004 [('P1', 'refine', 'R003/P1', ['R003/P3'], '2'), ('P2', 'refine', 'R002/P1', [], '2'), ('P3', 'refine', 'R003/P1', [], '2')]
+R005 [('P1', 'refine', 'R003/P2', [], '1'), ('P2', 'refine', 'R001/P1', [], '1'), ('P3', 'refine', 'R003/P2', [], '1')]
+R006 [('P1', 'refine', 'R004/P1', [], '2'), ('P2', 'refine', 'R004/P2', [], '2'), ('P3', 'refine', 'R004/P1', ['R003/P2'], '2')]
+islands of all attempts: {'R001/P1': '1', 'R001/P2': '2', 'R001/P3': '1', 'R002/P1': '2', 'R002/P2': '1', 'R002/P3': '2', 'R003/P1': '2', 'R003/P2': '1', 'R003/P3': '1', 'R004/P1': '2', 'R004/P2': '2', 'R004/P3': '2', 'R005/P1': '1', 'R005/P2': '1', 'R005/P3': '1', 'R006/P1': '2', 'R006/P2': '2', 'R006/P3': '2'}
+# Round 4 summary
+
+- Champion: score -0.1484375 from R004/P1; artifact at .hamstercule/champion/R004-P1/x.json.
+- Champion improved this round: yes; stall count 0.
+
+## Attempts
+
+- R004/P1 **accepted**, gate -0.1484375 ★champion on D1, island 2: good attempt
+  - It also had a parent from island 1: R003/P3
+- R004/P2 **scored**, gate -0.59375 on D3, island 2: good attempt
+- R004/P3 **accepted**, gate -0.1484375 on D2, island 2: good attempt
+
+
+status: running round 7
+</file>

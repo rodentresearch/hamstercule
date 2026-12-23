@@ -1,0 +1,76 @@
+Jf8d45f44353c: queued, next to start
+Jf8d45f44353c: placed on pve2-gpu
+<file job="Jf8d45f44353c">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+Jf8d45f44353c: running on pve2-gpu
+<file job="Jf8d45f44353c">
+== cost: exit 0 after 4 s
+cost: islands = 4, 100 attempts: 10 ms
+cost: islands = 4, 1000 attempts: 164 ms
+cost: islands = 4, 2900 attempts: 866 ms
+cost: islands = 0, 100 attempts: 0 ms
+cost: islands = 0, 1000 attempts: 15 ms
+cost: islands = 0, 2900 attempts: 46 ms
+== mutate: exit 0 after 15 s
+33 of 33 noticed
+== new: exit 0 after 16 s
+11 tests in 15s on 3 workers; slowest: test_the_island_that_improves_gets_more_slots_and_ 8s, test_off_a_round_is_planned_as_it_was 6s, test_the_same_record_giv
+OK
+== parity: exit 0 after 15 s
+== salt: exit 0 after 33 s
+salted: 12 rounds, 120 tests run, 0 failed
+== shares: exit 0 after 16 s
+-------- parity
+[ablation] (nothing set)
+  a full run: 53 events, 3 champions, 114 files and lists compared: the same
+  drafts that are rejected: 26 events, 0 champions, 66 files and lists compared: the same
+  confirm = 3: 43 events, 2 champions, 98 files and lists compared: the same
+  a held-out evaluator: 43 events, 2 champions, 104 files and lists compared: the same
+  stalls and a combination: 68 events, 2 champions, 153 files and lists compared: the same
+  a jump: 69 events, 4 champions, 150 files and lists compared: the same
+  satisfy: 29 events, 1 champions, 72 files and lists compared: the same
+exit 0 after 15 s
+-------- shares
+4 runs of 12 rounds of 3 slots for each niche; island 1 improves, 2 gets worse, 3 gives no score
+  niche (family, direction): slots of islands 1, 2, 3: 30-30, 3-3, 3-3; in the second half 16-16, 1-1, 1-1; slots with a parent from another island: [4, 4, 4, 4]; fresh starts on islands 1 and 2: [2, 2, 2, 2]
+  niche family: slots of islands 1, 2, 3: 30-30, 3-3, 3-3; in the second half 16-16, 1-1, 1-1; slots with a parent from another island: [0, 0, 0, 0]; fresh starts on islands 1 and 2: [2, 2, 2, 2]
+  niche one per island: slots of islands 1, 2, 3: 30-30, 3-3, 3-3; in the second half 16-16, 1-1, 1-1; slots with a parent from another island: [0, 0, 0, 0]; fresh starts on islands 1 and 2: [2, 2, 2, 2]
+exit 0 after 16 s
+-------- mutate
+noticed: a control run has islands (AssertionError: 'sland' unexpectedly found in 'This run is a control (round.control): every prover works from the proble)
+noticed: the setting is always on (AssertionError: 3 != 0)
+noticed: an attempt without a score does not count (AssertionError: Lists differ: [2, 1, 2] != [2, 2, 4])
+noticed: the baseline is not passed in (AssertionError: Tuples differ: (None, -4.5) != (-38.0, -4.5))
+noticed: the higher score is always the better one (AssertionError: 'R001/P2' != 'R001/P1')
+noticed: one niche for an island (AssertionError: Lists differ: [['R002/P2'], ['R001/P2'], ['R003/P2']] != [['R002/P2', 'R001/P1'], ['R001/P2'], ['R003/P2)
+noticed: a fatally wrong result is built on (AssertionError: Lists differ: [['R002/P2', 'R001/P1'], ['R001/P2'], ['R001/P3', 'R003/P2', 'R003/P1']] != [['R002/P2', ')
+noticed: the record's island is not read (AssertionError: {'R00[60 chars]'R002/P2': '1', 'R003/P1': '3', 'R003/P2': '1'} != {'R00[60 chars]'R002/P2': '1', 'R003/P)
+noticed: nor written (KeyError: 'island')
+noticed: a gain need not beat the parents (AssertionError: 2.6239979450918547 not less than 2.6239979450918547)
+noticed: the score that ablation left is not used (AssertionError: Tuples differ: (-38.0, -5.0) != (-38.0, -4.5))
+noticed: a negative min_delta stops the run (ValueError: min_delta must be at least 0, not -1.0)
+noticed: a child is not on its parent's island (AssertionError: {'R00[60 chars]'R002/P2': '3', 'R003/P1': '1', 'R003/P2': '3', 'R003/P3': '3'} != {'R00[60 chars]'R002/P)
+noticed: a method does not stay on its island (AssertionError: {'R00[51 chars]1': '1', 'R002/P2': '1', 'R003/P1': '2', 'R003[21 chars] '3'} != {'R00[51 chars]1': '2', )
+noticed: a new line goes to the first island (AssertionError: {'R00[19 chars]2': '1', 'R001/P3': '1', 'R002/P1': '1', 'R002[53 chars] '3'} != {'R00[19 chars]2': '2', )
+noticed: a slot that gave nothing opens a line (AssertionError: {'R00[75 chars] 'R002/P3': '1', 'R003/P1': '3', 'R003/P2': '3[13 chars] '3'} != {'R00[75 chars] 'R003/P1)
+noticed: plans of the round are not pending (AssertionError: Lists differ: [('1', 'explore'), ('1', 'explore'), ('1', 'explore')] != [('1', 'explore'), ('2', 'explor)
+noticed: a stuck result is a start (AssertionError: Lists differ: [{'mode': 'refine', 'base': 'R001/P1', 'also': [], 'island': '1'}] != [{'mode': 'explore',)
+noticed: a slot with `from` is placed too (AssertionError: Lists differ: [{'mo[88 chars] 'R002/P2', 'also': [], 'island': '2'}, {'mode[54 chars]'3'}] != [{'mo[88 c)
+noticed: a champion set by hand is not seen (AssertionError: Items in the second set but not the first:)
+noticed: the first baseline is an island's (ValueError: no island None: they are 1, 2, 3)
+noticed: the second parent is lost (AssertionError: 0 not greater than 0)
+noticed: the fixed rules place the slots (KeyError: 'island')
+noticed: check_plan goes by the stage (AssertionError: 'slots: D1 goes to more than one of the slots that start afresh' not found in 'slots: the run is still s)
+noticed: check_plan lets fresh starts stack (ValueError: not enough values to unpack (expected 1, got 0))
+noticed: check_plan refuses all that stack (AssertionError: Lists differ: ['slots: D1 goes to more than one of the s[123 chars]ots'] != [])
+noticed: check_plan stops at a missing direction (AssertionError: 'slots[1].direction: expected str' not found in ["the output has the wrong shape (TypeError: unhashable )
+noticed: the planner is told of the stage (AttributeError: 'NoneType' object has no attribute 'group')
+noticed: the planner is always asked for other directions (AssertionError: True != False)
+noticed: the prover is not shown the second parent (AssertionError: False != True)
+noticed: the summary names no island (AssertionError: Regex didn't match: '(?m)^- R001/P1 .* on D1, island 1: ' not found in '# Round 1 summary\n\n- Champion:)
+noticed: nor the second parent's (AssertionError: '  - It also had a parent from island 2: R002/P2\n' not found in '# Round 3 summary\n\n- Champion: score)
+noticed: any count is taken (AssertionError: HamError not raised)
+33 of 33 noticed
+exit 0 after 15 s
+</file>

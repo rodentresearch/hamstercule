@@ -1,0 +1,17 @@
+J6ee0e6df7b1a: queued, next to start
+J6ee0e6df7b1a: placed on pve2-gpu
+<file job="J6ee0e6df7b1a">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+J6ee0e6df7b1a: running on pve2-gpu
+<file job="J6ee0e6df7b1a">
+== config: exit 0 after 40 s
+102 tests in 39s on 4 workers; slowest: test_a_timed_out_evaluator_whose_child_holds_its_o 12s, test_switching_to_a_service_stops_the_process_star 6s, test_a_do
+OK
+== flow: exit 0 after 55 s
+80 tests in 54s on 4 workers; slowest: test_a_family_that_made_an_earlier_attempt_is_aske 10s, test_two_free_nodes_never_leave_a_task_to_each_oth 8s, test_confi
+OK
+== prompts: exit 0 after 40 s
+86 tests in 39s on 4 workers; slowest: test_a_hostile_marker_is_marked_as_data_wherever_i 28s, test_two_provers_on_two_machines_are_told_the_same 5s, test_contr
+OK
+</file>

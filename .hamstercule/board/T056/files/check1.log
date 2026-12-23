@@ -1,0 +1,230 @@
+J5b53144c590d: queued, next to start
+J5b53144c590d: placed on pve2-gpu
+<file job="J5b53144c590d">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+J5b53144c590d: running on pve2-gpu
+<file job="J5b53144c590d">
+12
+== config: exit 0 after 117 s
+102 tests in 112s on 2 workers; slowest: test_a_timed_out_evaluator_whose_child_holds_its_o 14s, test_switching_to_a_service_stops_the_process_star 12s, test_a_
+OK
+== flow: exit 0 after 147 s
+80 tests in 143s on 2 workers; slowest: test_audits_are_read_only_and_escape_user_text 15s, test_two_free_nodes_never_leave_a_task_to_each_oth 9s, test_a_family
+OK
+== gates: exit 0 after 101 s
+55 tests in 99s on 3 workers; slowest: test_a_block_that_costs_score_goes_unless_prune_ha 11s, test_what_ablation_leaves_has_to_be_better_by_more 11s, test_a_re
+OK
+== mutate: exit 1 after 210 s
+SURVIVED: a control run has islands
+SURVIVED: nor written
+SURVIVED: a method does not stay on its island
+SURVIVED: check_plan stops at a missing direction
+26 of 30 noticed
+== new: exit 0 after 25 s
+11 tests in 23s on 3 workers; slowest: test_the_island_that_improves_gets_more_slots_and_ 11s, test_the_same_record_gives_the_same_plan_after_a_r 9s, test_off_a
+OK
+== parity: exit 2 after 0 s
+== prompts: exit 0 after 118 s
+86 tests in 115s on 2 workers; slowest: test_a_hostile_marker_is_marked_as_data_wherever_i 40s, test_two_provers_on_two_machines_are_told_the_same 14s, test_two
+OK
+== quick: exit 0 after 62 s
+Ran 109 tests in 59.148s
+OK
+== rounds: exit 0 after 125 s
+129 tests in 123s on 3 workers; slowest: test_cli 22s, test_two_provers_of_a_round_do_not_take_the_same_a 20s, test_a_blind_revisit_is_told_nothing_of_the_round
+OK
+== salt: exit 1 after 56 s
+salted: 12 rounds, 120 tests run, 4 failed
+== shares: exit 0 after 30 s
+######## mutate
+ always on
+      test_off_a_round_is_planned_as_it_was
+noticed: an attempt without a score does not count
+      test_attempts_that_no_island_placed_have_one_all_the_same
+      test_the_island_that_improves_gets_more_slots_and_the_others_still_get_some
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+noticed: the baseline is not passed in
+      test_attempts_that_no_island_placed_have_one_all_the_same
+noticed: the lower score is never the better one
+      test_the_lower_score_is_the_better_one_where_the_run_says_so
+noticed: one niche for an island
+      test_a_stuck_result_is_no_start_and_an_island_without_another_starts_afresh
+      test_attempts_that_no_island_placed_have_one_all_the_same
+      test_the_same_record_gives_the_same_plan_after_a_restart
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+noticed: a fatally wrong result is built on
+      test_attempts_that_no_island_placed_have_one_all_the_same
+noticed: the record's island is not read
+      test_attempts_that_no_island_placed_have_one_all_the_same
+SURVIVED: nor written
+noticed: a child is not on its parent's island
+      test_attempts_that_no_island_placed_have_one_all_the_same
+SURVIVED: a method does not stay on its island
+noticed: a new line goes to the first island
+      test_attempts_that_no_island_placed_have_one_all_the_same
+noticed: no attempt is on an island after all
+      test_attempts_that_no_island_placed_have_one_all_the_same
+noticed: plans of the round are not pending
+      test_a_champion_set_by_hand_during_the_run_is_built_on
+      test_the_island_that_improves_gets_more_slots_and_the_others_still_get_some
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+      test_the_same_record_gives_the_same_plan_after_a_restart
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+      test_what_has_a_rule_of_its_own_keeps_it
+noticed: a stuck result is a start
+      test_a_stuck_result_is_no_start_and_an_island_without_another_starts_afresh
+noticed: a slot with `from` is placed too
+      test_what_has_a_rule_of_its_own_keeps_it
+noticed: a champion set by hand is not seen
+      test_a_champion_set_by_hand_during_the_run_is_built_on
+noticed: the first baseline is an island's
+      test_a_champion_set_by_hand_during_the_run_is_built_on
+      test_a_stuck_result_is_no_start_and_an_island_without_another_starts_afresh
+      test_the_island_that_improves_gets_more_slots_and_the_others_still_get_some
+      test_the_lower_score_is_the_better_one_where_the_run_says_so
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+      test_the_same_record_gives_the_same_plan_after_a_restart
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+      test_what_has_a_rule_of_its_own_keeps_it
+noticed: the second parent is lost
+      test_the_same_record_gives_the_same_plan_after_a_restart
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+noticed: the fixed rules place the slots
+      test_a_champion_set_by_hand_during_the_run_is_built_on
+      test_a_stuck_result_is_no_start_and_an_island_without_another_starts_afresh
+      test_the_island_that_improves_gets_more_slots_and_the_others_still_get_some
+      test_the_lower_score_is_the_better_one_where_the_run_says_so
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+      test_the_same_record_gives_the_same_plan_after_a_restart
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+      test_what_has_a_rule_of_its_own_keeps_it
+noticed: check_plan goes by the stage
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+noticed: check_plan lets fresh starts stack
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+noticed: check_plan refuses all that stack
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+SURVIVED: check_plan stops at a missing direction
+noticed: the planner is told of the stage
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+noticed: the planner is always asked for other directions
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+noticed: the prover is not shown the second parent
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+noticed: the summary names no island
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+      test_what_has_a_rule_of_its_own_keeps_it
+noticed: nor the second parent's
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+      test_what_has_a_rule_of_its_own_keeps_it
+noticed: any count is taken
+      test_a_config_with_no_count_of_islands_is_refused
+26 of 30 noticed
+exit 1 after 210 s
+######## parity
+python3: can't open file '/home/ham/.cache/hamstercule/executor/ham-job-J5b53144c590d-_8y3sws1/files/.hamstercule/board/T045/files/parity.py': [Errno 2] No such file or directory
+exit 2 after 0 s
+######## salt
+salted: 12 rounds, 120 tests run, 4 failed
+    3  test_a_champion_set_by_hand_during_the_run_is_built_on
+         '2'
+    1  test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+         -  'champion; this plan must dispatch at least one targeted literature request']
+exit 1 after 56 s
+-------- parity
+python3: can't open file '/home/ham/.cache/hamstercule/executor/ham-job-J5b53144c590d-_8y3sws1/files/.hamstercule/board/T045/files/parity.py': [Errno 2] No such file or directory
+exit 2 after 0 s
+-------- shares
+6 runs of 12 rounds of 3 slots for each niche; island 1 improves, 2 gets worse, 3 gives no score
+  niche (family, direction): slots of islands 1, 2, 3: 30-30, 3-3, 3-3; in the second half 16-16, 1-1, 1-1; slots with a parent from another island: [4, 4, 4, 4, 4, 4]; fresh starts on islands 1 and 2: [2, 2, 2, 2, 2, 2]
+  niche family: slots of islands 1, 2, 3: 30-30, 3-3, 3-3; in the second half 16-16, 1-1, 1-1; slots with a parent from another island: [0, 0, 0, 0, 0, 0]; fresh starts on islands 1 and 2: [2, 2, 2, 2, 2, 2]
+  niche one per island: slots of islands 1, 2, 3: 30-30, 3-3, 3-3; in the second half 16-16, 1-1, 1-1; slots with a parent from another island: [0, 0, 0, 0, 0, 0]; fresh starts on islands 1 and 2: [2, 2, 2, 2, 2, 2]
+exit 0 after 30 s
+-------- mutate
+SURVIVED: a control run has islands
+noticed: the setting is always on
+      test_off_a_round_is_planned_as_it_was
+noticed: an attempt without a score does not count
+      test_attempts_that_no_island_placed_have_one_all_the_same
+      test_the_island_that_improves_gets_more_slots_and_the_others_still_get_some
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+noticed: the baseline is not passed in
+      test_attempts_that_no_island_placed_have_one_all_the_same
+noticed: the lower score is never the better one
+      test_the_lower_score_is_the_better_one_where_the_run_says_so
+noticed: one niche for an island
+      test_a_stuck_result_is_no_start_and_an_island_without_another_starts_afresh
+      test_attempts_that_no_island_placed_have_one_all_the_same
+      test_the_same_record_gives_the_same_plan_after_a_restart
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+noticed: a fatally wrong result is built on
+      test_attempts_that_no_island_placed_have_one_all_the_same
+noticed: the record's island is not read
+      test_attempts_that_no_island_placed_have_one_all_the_same
+SURVIVED: nor written
+noticed: a child is not on its parent's island
+      test_attempts_that_no_island_placed_have_one_all_the_same
+SURVIVED: a method does not stay on its island
+noticed: a new line goes to the first island
+      test_attempts_that_no_island_placed_have_one_all_the_same
+noticed: no attempt is on an island after all
+      test_attempts_that_no_island_placed_have_one_all_the_same
+noticed: plans of the round are not pending
+      test_a_champion_set_by_hand_during_the_run_is_built_on
+      test_the_island_that_improves_gets_more_slots_and_the_others_still_get_some
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+      test_the_same_record_gives_the_same_plan_after_a_restart
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+      test_what_has_a_rule_of_its_own_keeps_it
+noticed: a stuck result is a start
+      test_a_stuck_result_is_no_start_and_an_island_without_another_starts_afresh
+noticed: a slot with `from` is placed too
+      test_what_has_a_rule_of_its_own_keeps_it
+noticed: a champion set by hand is not seen
+      test_a_champion_set_by_hand_during_the_run_is_built_on
+noticed: the first baseline is an island's
+      test_a_champion_set_by_hand_during_the_run_is_built_on
+      test_a_stuck_result_is_no_start_and_an_island_without_another_starts_afresh
+      test_the_island_that_improves_gets_more_slots_and_the_others_still_get_some
+      test_the_lower_score_is_the_better_one_where_the_run_says_so
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+      test_the_same_record_gives_the_same_plan_after_a_restart
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+      test_what_has_a_rule_of_its_own_keeps_it
+noticed: the second parent is lost
+      test_the_same_record_gives_the_same_plan_after_a_restart
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+noticed: the fixed rules place the slots
+      test_a_champion_set_by_hand_during_the_run_is_built_on
+      test_a_stuck_result_is_no_start_and_an_island_without_another_starts_afresh
+      test_the_island_that_improves_gets_more_slots_and_the_others_still_get_some
+      test_the_lower_score_is_the_better_one_where_the_run_says_so
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+      test_the_same_record_gives_the_same_plan_after_a_restart
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+      test_what_has_a_rule_of_its_own_keeps_it
+noticed: check_plan goes by the stage
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+noticed: check_plan lets fresh starts stack
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+noticed: check_plan refuses all that stack
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+SURVIVED: check_plan stops at a missing direction
+noticed: the planner is told of the stage
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+noticed: the planner is always asked for other directions
+      test_the_planner_is_told_what_happens_and_only_fresh_starts_need_directions_of_their_own
+noticed: the prover is not shown the second parent
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+noticed: the summary names no island
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+      test_what_has_a_rule_of_its_own_keeps_it
+noticed: nor the second parent's
+      test_the_summary_and_the_prover_are_told_of_a_parent_from_another_island
+      test_what_has_a_rule_of_its_own_keeps_it
+noticed: any count is taken
+      test_a_config_with_no_count_of_islands_is_refused
+26 of 30 noticed
+exit 1 after 210 s
+</file>

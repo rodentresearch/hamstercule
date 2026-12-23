@@ -1,0 +1,20 @@
+[
+  {
+    "title": "A compute job gets only its own task's scripts from the board",
+    "sentence": "Do pass --include for a script or file that lies in another task's folder; only the files/ folder of the task the job is for goes with every job.",
+    "content": "Reusing .hamstercule/board/T045/files/parity.py (K028) from T056 failed in the job with 'No such file or directory'. node.compute_run sends tracked and untracked files, this task's board/<task>/files and what --include names, and nothing else of the workspace.",
+    "pitfall": true
+  },
+  {
+    "title": "Let a prompt and a check ask the function that decides",
+    "sentence": "Do call the deciding function from the prompt and the plan check and use its answer; avoid restating its rule in either.",
+    "content": "For anything decided from the state alone, such as engine.starts. With round.islands on, _planner and check_plan ask starts for the round's first slots, so neither can say something else than slots.json. A test compares the prompt's list with slots.json round by round.",
+    "pitfall": false
+  },
+  {
+    "title": "Pick test data in which a fallback gives another answer",
+    "sentence": "Avoid test records in which the fallback of a rule happens to give the right value; do make each step of a chain of fallbacks give a different one.",
+    "content": "Three of thirty rules of the islands could be broken without a failing test: the island a method belongs to was also the one tried least, and an island missing in the record was worked out again from the parent. Breaking one rule at a time (.hamstercule/board/T056/files/mutate.py, 10 seconds) showed it.",
+    "pitfall": true
+  }
+]
