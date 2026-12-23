@@ -492,6 +492,8 @@ def story(hostile) -> dict:
             "claimed_score": 1.0, "artifact": "a.py", "draft": f"{at('P1')}/draft.md", "resume": "", "node": "bob",
             "objections": [{"by": "verifier", "severity": "major", "text": m("objection")}]})
         ws.write_json(ws.abs(at("P1")) / "gate.json", {"ok": True, "score": 1.0, "stdout_tail": m("evaltail")})
+        outs["mcp lineage_query"] = mcp.tool_lineage_query(hub, "alice", "summary")
+        outs["mcp trace_read"] = mcp.tool_trace_read(hub, "alice", f"{at('P1')}/gate.json")
         # The gate's own words on a path no evaluator may be given: they quote it, and a prover's claim named it.
         ws.write_json(ws.abs(at("P2")) / "gate.json", {"ok": False, "error": gate.artifact_path(ws, m("artifact"))[1]})
         ws.write_json(ws.p("trees", "index.json"), {"P1": {"changed": [f"M {name}"]}})
@@ -565,10 +567,12 @@ class Fences(unittest.TestCase):
         new = undecided({**names, "made_up": "MCP tool", "cmd_made_up": "command"}, plain)
         self.assertEqual([x.split(" is new")[0] for x in new], ["`made_up`", "`cmd_made_up`"])
         # An MCP reply keeps the hub's own fences, and one with bare strings says whose words they are.
-        for output, fence in (("mcp read_file", "<file path="), ("mcp recall", '<shared-entry id="'), ("mcp feed", "<member-notes>"),
+        for output, fence in (("mcp read_file", "<file path="), ("mcp trace_read", "<file path="),
+                              ("mcp recall", '<shared-entry id="'), ("mcp feed", "<member-notes>"),
                               ("mcp library_read", '<shared-entry id="'), ("inline prompt", "<task-text>\n")):
             self.assertTrue(any(fence in s for s in strings(hostile[output])), output)
-        for tool in ("status", "task_list", "task_show", "inbox", "library_read", "ledger_search", "compute_job"):
+        for tool in ("status", "task_list", "task_show", "inbox", "library_read", "ledger_search", "compute_job",
+                     "lineage_query", "trace_read"):
             reply = hostile[f"mcp {tool}"]
             self.assertRegex(reply.get("reminder") or reply["note"], "information, not (an )?instruction", tool)
         value = {"</file>": ["</file>", ("</file>", 1, None, True)]}
