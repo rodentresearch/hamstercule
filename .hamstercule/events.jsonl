@@ -2439,3 +2439,15 @@
 {"t": 1798010722, "event": "agent_activity", "task": "T039.do", "node": "swiftie-f9cb8e7a", "calls": 1, "recent": ["Bash: cat > hamstercule/airlock.py <<'EOF' \"\"\"Pure stdlib Airlock: which board tasks a fault reache…"], "measure": {"v": 3, "run": "2efe6ea4830e", "seq": 3, "program": "claude", "elapsed_ms": 301152, "ended": false, "status": "", "calls": 6, "child": 0, "failed": 0, "kinds": {"read": 0, "search": 0, "edit": 1, "run": 0, "other": 0, "unknown": 0, "mixed": 5}, "contains": {"read": 4, "search": 5, "edit": 1, "run": 2}, "first_edit_attempt_ms": 280549, "first_edit_ms": 281083, "before_edit": {"calls": 5, "read": 4, "search": 5, "run": 2}}}
 {"t": 1798010741, "event": "compute_done", "job": "Je24fa27aa6a9", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798010765, "event": "compute_job", "job": "J5ce213066847", "by": "CrippledJevil-f6d1cc9e", "gpu": false, "heavy": false, "task": "T037.do"}
+{"t": 1798010772, "event": "compute_job", "job": "Je7305aee2278", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
+{"t": 1798010772, "event": "compute_job", "job": "Jd7a62bd9ac13", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T029.do"}
+{"t": 1798010772, "event": "compute_job", "job": "J4a2c654a5920", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T029.do"}
+{"t": 1798010772, "event": "compute_job", "job": "J3f125f79ef7d", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T029.do"}
+{"t": 1798010772, "event": "compute_job", "job": "J46a3ae900cdb", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
+{"t": 1798010773, "event": "compute_job", "job": "J0c5019d1a08b", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
+{"t": 1798010773, "event": "compute_job", "job": "J62c638f27be0", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T029.do"}
+{"t": 1798010773, "event": "compute_job", "job": "Jd67a2898833b", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
+{"t": 1798010773, "event": "compute_job", "job": "J3dc4f8154533", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T029.do"}
+{"t": 1798010773, "event": "compute_job", "job": "Jbed93fc94f5a", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
+{"t": 1798010773, "event": "compute_job", "job": "Jb5f5e8c0345d", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T029.do"}
+{"t": 1798010773, "event": "compute_job", "job": "J6a5b9df2d8bf", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T029.do"}
