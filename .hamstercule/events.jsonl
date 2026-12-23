@@ -2741,3 +2741,4 @@
 {"t": 1798014337, "event": "checked", "task": "T040", "name": "tests", "ok": true, "seconds": 277, "queued": 8}
 {"t": 1798014337, "event": "task_completed", "task": "T040", "by": "CrippledJevil-f6d1cc9e", "commit": "c51058f0375bb18aa62c21b97273960019a5aa5d"}
 {"t": 1798014337, "event": "seed_scored", "task": "T040", "files": ["hamstercule/templates/config.toml", "hamstercule/ws.py", "hamstercule/ablation.py", "hamstercule/engine.py", "tests/test_next_config.py"], "changed": ["hamstercule/templates/config.toml", "hamstercule/ws.py"], "recall5": 1.0, "hit": true, "off": false}
+{"t": 1798014391, "event": "compute_done", "job": "J07d384f972a2", "executor": "pve1-gpu", "exit": 0}
