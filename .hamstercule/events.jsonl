@@ -2126,3 +2126,10 @@
 {"t": 1798006729, "event": "compute_done", "job": "J62a9617e677e", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798006730, "event": "check_ran", "name": "tests", "commit": "57fd81fd775c7aee2cf392bcd685af5c58f351e0", "ok": true, "seconds": 119, "reused": false}
 {"t": 1798006737, "event": "compute_done", "job": "Je4ea574b99aa", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798006747, "event": "check_ran", "name": "quick", "commit": "57fd81fd775c7aee2cf392bcd685af5c58f351e0", "ok": true, "seconds": 17.2, "reused": false}
+{"t": 1798006747, "event": "checked", "task": "T010", "name": "tests", "ok": true, "seconds": 119, "queued": 6}
+{"t": 1798006747, "event": "task_completed", "task": "T010", "by": "swiftie-f9cb8e7a", "commit": "57fd81fd775c7aee2cf392bcd685af5c58f351e0"}
+{"t": 1798006747, "event": "seed_scored", "task": "T010", "files": ["hamstercule/engine.py", "hamstercule/service.py", "tests/test_service_health.py", "tests/test_join_dir.py", "install.sh"], "changed": [], "recall5": null, "hit": false, "off": false}
+{"t": 1798006747, "event": "lesson", "id": "K014", "what": "lesson", "title": "Two UCB1 bandits fed the same rewards lock together", "summary": "Avoid choosing two things per slot (island and model, say) with two UCB1 bandits that are told the same gain; choose one of them by seeded Thompson sampling.", "node": "swiftie-f9cb8e7a"}
+{"t": 1798006747, "event": "lesson", "id": "K015", "what": "lesson", "title": "Lifetime counts in UCB1 fail in a long run", "summary": "Let a bandit's attempt counts fade along with its rewards.", "node": "swiftie-f9cb8e7a"}
+{"t": 1798006747, "event": "lesson", "id": "K016", "what": "lesson", "title": "Run tests of random behaviour under other seeds", "summary": "Before handing in tests that use seeded randomness, run them with every seed salted, and fix those that then fail.", "node": "swiftie-f9cb8e7a"}
