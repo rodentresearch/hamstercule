@@ -1871,3 +1871,4 @@
 {"t": 1798004232, "event": "seed_scored", "task": "T008", "files": ["hamstercule/prompts/_frame.md", "hamstercule/render.py", "tests/test_join_dir.py", "hamstercule/service.py", "INFO.md"], "changed": ["hamstercule/prompts/_frame.md", "hamstercule/render.py"], "recall5": 1.0, "hit": true, "off": false}
 {"t": 1798004232, "event": "compute_job", "job": "J106a6b6788f2", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T010.do"}
 {"t": 1798004232, "event": "compute_job", "job": "J6ae632897700", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T010.do"}
+{"t": 1798004238, "event": "compute_done", "job": "J6ae632897700", "executor": "pve2-gpu", "exit": 0}
