@@ -1,6 +1,1017 @@
 {
  "version": 1,
- "items": {},
+ "items": {
+  "T001": {
+   "state": "open",
+   "attempt": 1,
+   "why": [],
+   "reviews": [],
+   "approved": "c4fac9efde2138e4"
+  },
+  "T002": {
+   "state": "open",
+   "attempt": 1,
+   "why": [],
+   "reviews": [],
+   "approved": "3be9a4ef51e166f9"
+  },
+  "T003": {
+   "state": "open",
+   "attempt": 1,
+   "why": [],
+   "reviews": [],
+   "approved": "f90199b84955c5ff"
+  }
+ },
  "blocked": "",
- "tasks": {}
+ "tasks": {
+  "T001.do": {
+   "state": "leased",
+   "attempt": 1,
+   "try": 1,
+   "for": 1,
+   "item": "T001",
+   "node": "swiftie-1ee6e6fb",
+   "lease": "a7733090",
+   "until": 1798005955,
+   "expiries": 0,
+   "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
+   "sub": null,
+   "opened": 1797995153,
+   "errors": [],
+   "last_node": null,
+   "role": "worker",
+   "cap": "build",
+   "judges": [],
+   "files": [
+    ".hamstercule/board/T001/report.md",
+    ".hamstercule/board/T001/lessons.json"
+   ],
+   "prefixes": [
+    ".hamstercule/board/T001/files/"
+   ],
+   "code": true,
+   "minutes": 90,
+   "lessons": [],
+   "seed": {
+    "files": [
+     {
+      "path": "hamstercule/drive.py",
+      "why": "named in the task",
+      "syms": [
+       [
+        "need_sandbox",
+        445
+       ],
+       [
+        "probe_sandbox",
+        408
+       ],
+       [
+        "confine",
+        501
+       ]
+      ]
+     },
+     {
+      "path": "plan.md",
+      "why": "word match",
+      "syms": [
+       [
+        "M1: Hardening and agents that never ask for permission",
+        110
+       ],
+       [
+        "Hamstercule: autonomous runs, a plan.md-first loop, hardenin",
+        1
+       ],
+       [
+        "M2: No person in the loop",
+        171
+       ]
+      ]
+     },
+     {
+      "path": "INFO.md",
+      "why": "word match",
+      "syms": [
+       [
+        "The agents' sandbox",
+        1183
+       ],
+       [
+        "Account connectors",
+        1264
+       ],
+       [
+        "Any coding agent",
+        1147
+       ]
+      ]
+     },
+     {
+      "path": "ONBOARDING.md",
+      "why": "word match",
+      "syms": [
+       [
+        "3. Ask the person how to work",
+        122
+       ],
+       [
+        "Fast path",
+        24
+       ],
+       [
+        "2. Run the line",
+        72
+       ]
+      ]
+     },
+     {
+      "path": "tests/test_agents.py",
+      "why": "word match",
+      "syms": [
+       [
+        "SandboxedAgents.test_with_no_sandbox_to_be_had_the_node_refuses_rather_than_run_bare",
+        218
+       ],
+       [
+        "SandboxedAgents",
+        144
+       ],
+       [
+        "SandboxedAgents.test_a_sandboxed_agent_writes_its_worktree_and_nothing_outside_it",
+        323
+       ]
+      ]
+     }
+    ],
+    "notes": [],
+    "ranked": [
+     "hamstercule/drive.py",
+     "plan.md",
+     "INFO.md",
+     "ONBOARDING.md",
+     "tests/test_agents.py",
+     "hamstercule/node.py",
+     "hamstercule/service.py",
+     "install.sh",
+     "hamstercule/templates/config.toml",
+     "deploy/README.md",
+     "README.md",
+     "tests/test_stream.py",
+     "deploy/provision-hub-vm.md",
+     "tests/test_egress.py",
+     "tests/test_progress.py",
+     "hamstercule/selfupdate.py",
+     "hamstercule/httpd.py",
+     "tests/test_security.py",
+     "deploy/ham-node@.service",
+     "hamstercule/hubs.py",
+     "hamstercule/integrations.py",
+     "deploy/proxmox-cluster-setup.sh",
+     "deploy/pve-hub.sh",
+     "skills/join/SKILL.md",
+     "tests/test_board.py",
+     "tests/test_team.py",
+     "hamstercule/egress.py",
+     "tests/test_fix_c.py",
+     "skills/work/SKILL.md",
+     "tests/test_next_release.py",
+     "tests/test_platform.py",
+     "tests/test_board_more.py",
+     "hamstercule/board.py",
+     "tests/test_fix_f.py",
+     "hamstercule/render.py",
+     "hamstercule/invites.py",
+     "hamstercule/actions.py",
+     "deploy/ham-up@.service",
+     "hamstercule/engine.py",
+     "tests/test_codemap.py",
+     "hamstercule/stream.py",
+     "deploy/ham-executor.service",
+     "skills/inbox/SKILL.md",
+     "hamstercule/githubapp.py",
+     "tests/test_node_update.py",
+     "hamstercule/compute.py",
+     "hamstercule/census.py",
+     "hamstercule/prompts/guide.md",
+     "tests/test_fix_a.py",
+     "hamstercule/skills.py",
+     "hamstercule/metrics.py",
+     "tests/test_compute_cluster.py",
+     "hamstercule/executor.py",
+     "hamstercule/mcp.py",
+     "tests/test_drive.py",
+     "hamstercule/messages.py",
+     "tests/load.py",
+     "tests/test_join_choice.py",
+     "deploy/ham-agent@.service",
+     "hamstercule/tailscale.py",
+     "hamstercule/web.py",
+     "tests/test_fences.py",
+     "skills/run/SKILL.md",
+     "deploy/stage-release.sh",
+     "deploy/ham-hub@.service",
+     "deploy/pve-hub.md",
+     "hamstercule/library.py",
+     "tests/test_private_state.py",
+     "tests/test_invites.py",
+     "hamstercule/context.py",
+     "skills/share/SKILL.md",
+     "PLATFORM.md",
+     "hamstercule/standing.py",
+     "tests/test_node.py",
+     "hamstercule/discord.py",
+     "tests/test_next_ident.py",
+     "tests/test_fix_b.py",
+     "tests/test_join_summary.py",
+     "tests/test_skills.py",
+     "tests/test_fix_e.py",
+     "tests/fake_agent.py",
+     "tests/test_next_isolation.py",
+     "tests/test_newcomer_influence.py",
+     "hamstercule/instructions.py",
+     "tests/test_next_deploy.py",
+     "skills/setup/SKILL.md",
+     "tests/test_handoffs.py",
+     "hamstercule/gitio.py",
+     "tests/test_metrics.py",
+     "tests/test_mcp.py",
+     "tests/test_rounds.py",
+     "tests/run.py",
+     "hamstercule/replay.py",
+     "tests/test_http.py",
+     "tests/test_meet.py",
+     "tests/test_prompts.py",
+     "hamstercule/peers.py",
+     "tests/test_seed.py",
+     "tests/test_next_wrap.py",
+     "tests/test_newcomer_stream.py",
+     "hamstercule/seed.py",
+     "hamstercule/prompts/verifier.md",
+     "tests/test_stopnote.py",
+     "tests/test_parallel_queue.py",
+     "tests/test_standing.py",
+     "hamstercule/ws.py",
+     "tests/test_next_blind.py",
+     "hamstercule/feed.py",
+     "tests/test_newcomer_planners.py",
+     "tests/test_next_replay.py",
+     "tests/test_gate_review.py",
+     "tests/test_screen.py",
+     "deploy/ham-index.service",
+     "tests/test_next_integrated.py",
+     "tests/test_fix_d.py",
+     "hamstercule/codemap.py",
+     "tests/test_newcomer_ways.py",
+     "tests/test_hostile_outputs.py",
+     "hamstercule/loop.py",
+     "tests/test_refocus.py",
+     "hamstercule/adopt.py",
+     "hamstercule/gate.py",
+     "hamstercule/sources.py",
+     "hamstercule/askpeer.py",
+     "hamstercule/prompts/planner.md",
+     "tests/test_newcomer_tasks.py",
+     "skills/adopt/SKILL.md",
+     "tests/test_provenance.py",
+     "hamstercule/prompts/loop_blueprint.md",
+     "tests/test_recall.py",
+     "tests/test_next_budget.py",
+     "tests/test_census.py",
+     "tests/test_next_vm.py",
+     "hamstercule/prompts/_frame.md",
+     "hamstercule/prompts/board_triage.md",
+     "tests/test_next_stage.py",
+     "tests/test_askpeer.py",
+     "tests/test_next_monitor.py",
+     "skills/post/SKILL.md",
+     "deploy/release.md",
+     "hamstercule/prompts/board_intake.md",
+     "hamstercule/prompts/board_do.md",
+     "tests/test_context.py",
+     "skills/library/SKILL.md",
+     "hamstercule/templates/problem.md",
+     "tests/test_feed.py",
+     "hamstercule/prompts/final_auditor.md",
+     "hamstercule/prompts/loop_research.md",
+     "hamstercule/prompts/_sources.md",
+     "tests/test_newcomer_record.py",
+     "tests/test_independent_dead_ends.py",
+     "examples/binpack/problem.md",
+     "tests/test_task_scope.py",
+     "hamstercule/monitor.py",
+     "hamstercule/templates/ham-check.yml",
+     ".github/workflows/ham-check.yml",
+     ".github/workflows/land-tasks.yml",
+     "hamstercule/__main__.py",
+     "hamstercule/prompts/prover.md",
+     "deploy/provision-hub-vm.sh",
+     "hamstercule/prompts/loop_brainstorm.md",
+     "hamstercule/prompts/board_steer.md",
+     "tests/test_clone_paths.py",
+     "examples/binpack/README.md",
+     "hamstercule/prompts/loop_test.md",
+     "examples/binpack/tools/score.py",
+     "tests/test_research_summary.py",
+     "hamstercule/prompts/loop_feedback.md",
+     "tests/test_next_config.py",
+     "hamstercule/__init__.py",
+     "hamstercule/signals.py",
+     "examples/noisy-metric/cv_score.py",
+     "tests/test_research_config.py",
+     "tests/test_wide_scope.py",
+     ".claude-plugin/plugin.json",
+     "hamstercule/prompts/reviewer.md",
+     "tests/test_research_flow.py",
+     "hamstercule/prompts/writer.md",
+     ".claude-plugin/marketplace.json",
+     "tests/test_next_provenance.py",
+     "hamstercule/prompts/board_frame.md",
+     "tests/test_scope_busy.py",
+     "hamstercule/prompts/board_scout.md",
+     "hamstercule/audits.py",
+     "examples/noisy-metric/README.md",
+     "tests/test_next_signals.py",
+     "tests/test_audit_sampling.py",
+     "hamstercule/prompts/board_research.md",
+     "hooks/hooks.json"
+    ],
+    "named": [
+     "hamstercule/drive.py"
+    ],
+    "head": "fd100be05db24edfd2ca5782e3a8fd06746f324b"
+   },
+   "seed_off": true,
+   "context": {
+    "t": 1797995153,
+    "budget": 5000,
+    "items": []
+   },
+   "arms": {
+    "seed": false,
+    "map": true,
+    "skill": true,
+    "context": true,
+    "refocus": true
+   },
+   "leased_at": 1797995155,
+   "self_check": false
+  },
+  "T002.do": {
+   "state": "leased",
+   "attempt": 1,
+   "try": 1,
+   "for": 1,
+   "item": "T002",
+   "node": "swiftie-f9cb8e7a",
+   "lease": "d19d42a3",
+   "until": 1798000555,
+   "expiries": 0,
+   "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
+   "sub": null,
+   "opened": 1797995153,
+   "errors": [],
+   "last_node": null,
+   "role": "worker",
+   "cap": "build",
+   "judges": [],
+   "files": [
+    ".hamstercule/board/T002/report.md",
+    ".hamstercule/board/T002/lessons.json"
+   ],
+   "prefixes": [
+    ".hamstercule/board/T002/files/"
+   ],
+   "code": true,
+   "minutes": 45,
+   "lessons": [],
+   "seed": {
+    "files": [
+     {
+      "path": "hamstercule/service.py",
+      "why": "named in the task",
+      "syms": [
+       [
+        "start",
+        124
+       ],
+       [
+        "status",
+        334
+       ],
+       [
+        "_launchd_status",
+        296
+       ]
+      ]
+     },
+     {
+      "path": "plan.md",
+      "why": "word match",
+      "syms": [
+       [
+        "M1: Hardening and agents that never ask for permission",
+        110
+       ],
+       [
+        "Hamstercule: autonomous runs, a plan.md-first loop, hardenin",
+        1
+       ],
+       [
+        "M5: Deployment and visibility",
+        249
+       ]
+      ]
+     },
+     {
+      "path": "ONBOARDING.md",
+      "why": "word match",
+      "syms": [
+       [
+        "3. Ask the person how to work",
+        122
+       ],
+       [
+        "Fast path",
+        24
+       ],
+       [
+        "2. Run the line",
+        72
+       ]
+      ]
+     },
+     {
+      "path": "INFO.md",
+      "why": "word match",
+      "syms": [
+       [
+        "The agents' sandbox",
+        1183
+       ],
+       [
+        "Closing the network",
+        1227
+       ],
+       [
+        "4. A real agent in a closed sandbox",
+        1047
+       ]
+      ]
+     },
+     {
+      "path": "tests/test_fix_f.py",
+      "why": "word match",
+      "syms": [
+       [
+        "Background",
+        52
+       ],
+       [
+        "Background.test_switching_to_a_service_stops_the_process_started_before",
+        111
+       ],
+       [
+        "Background.setUp",
+        55
+       ]
+      ]
+     }
+    ],
+    "notes": [],
+    "ranked": [
+     "hamstercule/service.py",
+     "plan.md",
+     "ONBOARDING.md",
+     "INFO.md",
+     "tests/test_fix_f.py",
+     "hamstercule/templates/config.toml",
+     "hamstercule/node.py",
+     "tests/test_agents.py",
+     "hamstercule/drive.py",
+     "tests/test_egress.py",
+     "deploy/README.md",
+     "hamstercule/board.py",
+     "tests/test_join_summary.py",
+     "hamstercule/compute.py",
+     "deploy/release.md",
+     "tests/test_node_update.py",
+     "tests/test_board.py",
+     "skills/join/SKILL.md",
+     "tests/test_fix_a.py",
+     "tests/test_stream.py",
+     "README.md",
+     "hamstercule/hubs.py",
+     "skills/share/SKILL.md",
+     "tests/test_platform.py",
+     "install.sh",
+     "hamstercule/mcp.py",
+     "hamstercule/stream.py",
+     "tests/test_team.py",
+     "hamstercule/selfupdate.py",
+     "deploy/pve-hub.md",
+     "hamstercule/executor.py",
+     "hamstercule/engine.py",
+     "tests/test_fix_e.py",
+     "hamstercule/metrics.py",
+     "hamstercule/egress.py",
+     "tests/test_fix_c.py",
+     "PLATFORM.md",
+     "tests/test_http.py",
+     "hamstercule/httpd.py",
+     "skills/work/SKILL.md",
+     "tests/test_compute_cluster.py",
+     "hamstercule/tailscale.py",
+     "hamstercule/web.py",
+     "hamstercule/gate.py",
+     "deploy/proxmox-cluster-setup.sh",
+     "skills/run/SKILL.md",
+     "tests/test_security.py",
+     "deploy/provision-hub-vm.md",
+     "tests/test_next_release.py",
+     "tests/test_gate_review.py",
+     "tests/test_handoffs.py",
+     "tests/test_private_state.py",
+     "hamstercule/ws.py",
+     "tests/test_census.py",
+     "deploy/pve-hub.sh",
+     "hamstercule/actions.py",
+     "tests/test_invites.py",
+     "tests/test_fix_b.py",
+     "hamstercule/render.py",
+     "tests/test_seed.py",
+     "deploy/ham-agent@.service",
+     "deploy/ham-node@.service",
+     "hamstercule/githubapp.py",
+     "hamstercule/invites.py",
+     "skills/adopt/SKILL.md",
+     "hamstercule/library.py",
+     "tests/test_drive.py",
+     "tests/test_join_choice.py",
+     "hamstercule/loop.py",
+     "tests/test_newcomer_planners.py",
+     "hamstercule/seed.py",
+     "tests/test_fences.py",
+     "tests/test_next_replay.py",
+     "tests/test_metrics.py",
+     "tests/test_rounds.py",
+     "tests/test_next_wrap.py",
+     "hamstercule/census.py",
+     "deploy/ham-up@.service",
+     "hamstercule/discord.py",
+     "hamstercule/integrations.py",
+     "hamstercule/gitio.py",
+     "hamstercule/prompts/_frame.md",
+     "tests/test_standing.py",
+     "tests/fake_agent.py",
+     "hamstercule/context.py",
+     "tests/test_progress.py",
+     "hamstercule/adopt.py",
+     "deploy/ham-hub@.service",
+     "tests/test_next_budget.py",
+     "tests/test_next_monitor.py",
+     "tests/test_newcomer_influence.py",
+     "deploy/ham-executor.service",
+     "hamstercule/messages.py",
+     "hamstercule/prompts/prover.md",
+     "tests/test_skills.py",
+     "tests/test_next_blind.py",
+     "deploy/provision-hub-vm.sh",
+     "hamstercule/prompts/verifier.md",
+     "tests/load.py",
+     "hamstercule/codemap.py",
+     "hamstercule/instructions.py",
+     "tests/test_screen.py",
+     "skills/library/SKILL.md",
+     "tests/test_meet.py",
+     "hamstercule/replay.py",
+     "tests/test_node.py",
+     "tests/test_fix_d.py",
+     "tests/test_board_more.py",
+     "tests/test_next_integrated.py",
+     "tests/test_next_vm.py",
+     "deploy/stage-release.sh",
+     "tests/test_mcp.py",
+     "deploy/ham-index.service",
+     "skills/setup/SKILL.md",
+     "tests/test_next_deploy.py",
+     "skills/inbox/SKILL.md",
+     "tests/test_newcomer_stream.py",
+     "hamstercule/prompts/loop_feedback.md",
+     "tests/test_newcomer_tasks.py",
+     "hamstercule/templates/problem.md",
+     "hamstercule/monitor.py",
+     "hamstercule/standing.py",
+     "tests/test_stopnote.py",
+     "hamstercule/skills.py",
+     "hamstercule/feed.py",
+     "hamstercule/sources.py",
+     "hamstercule/prompts/loop_test.md",
+     "tests/test_research_flow.py",
+     "tests/test_provenance.py",
+     "skills/post/SKILL.md",
+     "tests/test_parallel_queue.py",
+     "tests/test_hostile_outputs.py",
+     "tests/test_refocus.py",
+     "tests/test_next_provenance.py",
+     "tests/test_context.py",
+     "hamstercule/prompts/loop_research.md",
+     "hamstercule/prompts/board_intake.md",
+     "hamstercule/prompts/board_scout.md",
+     "tests/test_independent_dead_ends.py",
+     "tests/test_codemap.py",
+     "hamstercule/peers.py",
+     "hamstercule/prompts/guide.md",
+     "tests/test_prompts.py",
+     "hamstercule/audits.py",
+     "examples/binpack/problem.md",
+     "hamstercule/prompts/board_do.md",
+     "tests/test_newcomer_ways.py",
+     "tests/test_newcomer_record.py",
+     "hamstercule/templates/ham-check.yml",
+     ".github/workflows/ham-check.yml",
+     "tests/test_next_ident.py",
+     "hamstercule/prompts/loop_blueprint.md",
+     "tests/test_clone_paths.py",
+     "tests/test_next_isolation.py",
+     "tests/test_next_stage.py",
+     "hamstercule/__init__.py",
+     "hamstercule/prompts/planner.md",
+     "hamstercule/askpeer.py",
+     "hamstercule/prompts/_sources.md",
+     "tests/test_askpeer.py",
+     "tests/run.py",
+     "hamstercule/prompts/board_triage.md",
+     "tests/test_audit_sampling.py",
+     ".claude-plugin/marketplace.json",
+     ".claude-plugin/plugin.json",
+     "hamstercule/prompts/board_frame.md",
+     "examples/binpack/README.md",
+     "hamstercule/prompts/loop_brainstorm.md",
+     "tests/test_next_config.py",
+     "hamstercule/prompts/board_steer.md",
+     "hamstercule/__main__.py",
+     "tests/test_feed.py",
+     "tests/test_recall.py",
+     "tests/test_research_summary.py",
+     "examples/noisy-metric/README.md",
+     "hamstercule/prompts/reviewer.md",
+     "hamstercule/prompts/writer.md",
+     "tests/test_next_signals.py",
+     "hamstercule/prompts/final_auditor.md",
+     "hamstercule/signals.py",
+     "tests/test_research_config.py",
+     "tests/test_task_scope.py",
+     "tests/test_wide_scope.py",
+     ".github/workflows/land-tasks.yml",
+     "tests/test_scope_busy.py",
+     "examples/binpack/tools/score.py",
+     "examples/noisy-metric/cv_score.py",
+     "hamstercule/prompts/board_research.md",
+     "hooks/hooks.json"
+    ],
+    "named": [
+     "hamstercule/service.py"
+    ],
+    "head": "fd100be05db24edfd2ca5782e3a8fd06746f324b"
+   },
+   "codemap_off": true,
+   "context": {
+    "t": 1797995153,
+    "budget": 5000,
+    "items": []
+   },
+   "arms": {
+    "seed": true,
+    "map": false,
+    "skill": true,
+    "context": true,
+    "refocus": true
+   },
+   "leased_at": 1797995155,
+   "self_check": false
+  },
+  "T003.do": {
+   "state": "leased",
+   "attempt": 1,
+   "try": 1,
+   "for": 1,
+   "item": "T003",
+   "node": "Pommedeterre08314-d1061c99",
+   "lease": "89e4d139",
+   "until": 1798000555,
+   "expiries": 0,
+   "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
+   "sub": null,
+   "opened": 1797995153,
+   "errors": [],
+   "last_node": null,
+   "role": "worker",
+   "cap": "build",
+   "judges": [],
+   "files": [
+    ".hamstercule/board/T003/report.md",
+    ".hamstercule/board/T003/lessons.json"
+   ],
+   "prefixes": [
+    ".hamstercule/board/T003/files/"
+   ],
+   "code": true,
+   "minutes": 45,
+   "lessons": [],
+   "seed": {
+    "files": [
+     {
+      "path": "hamstercule/drive.py",
+      "why": "module summary match",
+      "syms": [
+       [
+        "sandbox",
+        554
+       ],
+       [
+        "run_task",
+        1467
+       ],
+       [
+        "carry_on",
+        1798
+       ]
+      ]
+     },
+     {
+      "path": "hamstercule/templates/config.toml",
+      "why": "module summary match",
+      "syms": []
+     },
+     {
+      "path": "INFO.md",
+      "why": "word match",
+      "syms": [
+       [
+        "Install",
+        37
+       ],
+       [
+        "The agents' sandbox",
+        1183
+       ],
+       [
+        "Account connectors",
+        1264
+       ]
+      ]
+     },
+     {
+      "path": "hamstercule/integrations.py",
+      "why": "module summary match",
+      "syms": [
+       [
+        "install_skills",
+        188
+       ],
+       [
+        "render",
+        170
+       ],
+       [
+        "remove_skills",
+        265
+       ]
+      ]
+     },
+     {
+      "path": "ONBOARDING.md",
+      "why": "word match",
+      "syms": [
+       [
+        "2. Run the line",
+        72
+       ],
+       [
+        "Fast path",
+        24
+       ],
+       [
+        "5. Tell the person",
+        159
+       ]
+      ]
+     }
+    ],
+    "notes": [],
+    "ranked": [
+     "hamstercule/drive.py",
+     "hamstercule/templates/config.toml",
+     "INFO.md",
+     "hamstercule/integrations.py",
+     "ONBOARDING.md",
+     "hamstercule/node.py",
+     "tests/test_fix_f.py",
+     "tests/test_agents.py",
+     "plan.md",
+     "deploy/README.md",
+     "hamstercule/service.py",
+     "hamstercule/codemap.py",
+     "tests/test_egress.py",
+     "skills/join/SKILL.md",
+     "hamstercule/executor.py",
+     "README.md",
+     "tests/test_node_update.py",
+     "hamstercule/census.py",
+     "tests/test_team.py",
+     "hamstercule/stream.py",
+     "hamstercule/instructions.py",
+     "tests/test_stream.py",
+     "hamstercule/board.py",
+     "tests/test_join_choice.py",
+     "deploy/ham-node@.service",
+     "install.sh",
+     "skills/share/SKILL.md",
+     "deploy/proxmox-cluster-setup.sh",
+     "tests/test_platform.py",
+     "hamstercule/selfupdate.py",
+     "hamstercule/hubs.py",
+     "tests/test_fix_c.py",
+     "hamstercule/actions.py",
+     "deploy/ham-agent@.service",
+     "hamstercule/egress.py",
+     "hamstercule/render.py",
+     "tests/test_join_summary.py",
+     "skills/run/SKILL.md",
+     "hamstercule/githubapp.py",
+     "hamstercule/compute.py",
+     "skills/setup/SKILL.md",
+     "tests/test_fences.py",
+     "hamstercule/mcp.py",
+     "tests/test_security.py",
+     "hamstercule/web.py",
+     "tests/test_seed.py",
+     "hamstercule/engine.py",
+     "deploy/stage-release.sh",
+     "hamstercule/seed.py",
+     "tests/test_fix_a.py",
+     "tests/test_fix_e.py",
+     "tests/test_private_state.py",
+     "hamstercule/metrics.py",
+     "hamstercule/httpd.py",
+     "hamstercule/prompts/board_intake.md",
+     "hamstercule/adopt.py",
+     "tests/test_fix_d.py",
+     "skills/work/SKILL.md",
+     "deploy/pve-hub.sh",
+     "hamstercule/prompts/guide.md",
+     "tests/load.py",
+     "tests/test_node.py",
+     "tests/test_codemap.py",
+     "tests/fake_agent.py",
+     "hamstercule/invites.py",
+     "tests/test_invites.py",
+     "PLATFORM.md",
+     "tests/test_stopnote.py",
+     "tests/test_next_release.py",
+     "tests/test_newcomer_planners.py",
+     "tests/test_clone_paths.py",
+     "tests/test_fix_b.py",
+     "tests/test_census.py",
+     "deploy/ham-up@.service",
+     "hamstercule/prompts/_frame.md",
+     "hamstercule/library.py",
+     "tests/test_gate_review.py",
+     "hamstercule/discord.py",
+     "skills/adopt/SKILL.md",
+     "tests/test_board.py",
+     "hamstercule/ws.py",
+     "tests/test_metrics.py",
+     "tests/test_independent_dead_ends.py",
+     "tests/test_screen.py",
+     "tests/test_compute_cluster.py",
+     "tests/test_rounds.py",
+     "deploy/ham-index.service",
+     "tests/test_handoffs.py",
+     "deploy/ham-hub@.service",
+     "skills/post/SKILL.md",
+     "deploy/ham-executor.service",
+     "deploy/release.md",
+     "tests/test_board_more.py",
+     "tests/test_next_ident.py",
+     "hamstercule/gate.py",
+     "tests/test_standing.py",
+     "hamstercule/askpeer.py",
+     "tests/test_http.py",
+     "deploy/provision-hub-vm.sh",
+     "tests/test_next_integrated.py",
+     "tests/test_progress.py",
+     "tests/run.py",
+     "tests/test_task_scope.py",
+     "hamstercule/replay.py",
+     "hamstercule/standing.py",
+     "tests/test_next_replay.py",
+     "hamstercule/prompts/verifier.md",
+     "hamstercule/context.py",
+     "skills/inbox/SKILL.md",
+     "tests/test_prompts.py",
+     "hamstercule/gitio.py",
+     "tests/test_next_blind.py",
+     "hamstercule/sources.py",
+     "tests/test_next_stage.py",
+     "tests/test_drive.py",
+     "tests/test_context.py",
+     ".github/workflows/land-tasks.yml",
+     "tests/test_parallel_queue.py",
+     "tests/test_recall.py",
+     "hamstercule/prompts/loop_blueprint.md",
+     "hamstercule/messages.py",
+     "hamstercule/skills.py",
+     "tests/test_next_monitor.py",
+     "tests/test_refocus.py",
+     "hamstercule/tailscale.py",
+     "tests/test_skills.py",
+     "hamstercule/templates/ham-check.yml",
+     "tests/test_provenance.py",
+     "tests/test_next_isolation.py",
+     "tests/test_newcomer_influence.py",
+     "tests/test_next_wrap.py",
+     ".github/workflows/ham-check.yml",
+     "skills/library/SKILL.md",
+     "tests/test_next_budget.py",
+     "hamstercule/prompts/loop_brainstorm.md",
+     "tests/test_meet.py",
+     "hamstercule/loop.py",
+     "hamstercule/feed.py",
+     "tests/test_newcomer_ways.py",
+     "tests/test_newcomer_stream.py",
+     ".claude-plugin/marketplace.json",
+     ".claude-plugin/plugin.json",
+     "tests/test_newcomer_tasks.py",
+     "tests/test_newcomer_record.py",
+     "hamstercule/prompts/board_triage.md",
+     "hamstercule/__main__.py",
+     "hamstercule/__init__.py",
+     "hooks/hooks.json",
+     "tests/test_askpeer.py",
+     "hamstercule/prompts/board_do.md",
+     "tests/test_hostile_outputs.py",
+     "tests/test_next_vm.py",
+     "hamstercule/prompts/prover.md",
+     "tests/test_wide_scope.py",
+     "hamstercule/templates/problem.md",
+     "tests/test_next_deploy.py",
+     "hamstercule/prompts/loop_test.md",
+     "hamstercule/prompts/_sources.md",
+     "hamstercule/prompts/board_frame.md",
+     "tests/test_next_config.py",
+     "tests/test_mcp.py",
+     "hamstercule/prompts/writer.md",
+     "hamstercule/prompts/planner.md",
+     "hamstercule/peers.py",
+     "hamstercule/audits.py",
+     "tests/test_scope_busy.py",
+     "hamstercule/signals.py",
+     "deploy/provision-hub-vm.md",
+     "hamstercule/prompts/board_steer.md",
+     "hamstercule/prompts/loop_feedback.md",
+     "tests/test_research_flow.py",
+     "hamstercule/monitor.py",
+     "deploy/pve-hub.md",
+     "tests/test_next_provenance.py",
+     "hamstercule/prompts/loop_research.md",
+     "hamstercule/prompts/reviewer.md",
+     "tests/test_feed.py",
+     "hamstercule/prompts/board_scout.md",
+     "tests/test_audit_sampling.py",
+     "hamstercule/prompts/board_research.md",
+     "hamstercule/prompts/final_auditor.md",
+     "tests/test_research_config.py",
+     "examples/binpack/tools/score.py",
+     "tests/test_research_summary.py",
+     "tests/test_next_signals.py",
+     "examples/noisy-metric/cv_score.py",
+     "examples/binpack/README.md",
+     "examples/binpack/problem.md",
+     "examples/noisy-metric/README.md"
+    ],
+    "named": [],
+    "head": "fd100be05db24edfd2ca5782e3a8fd06746f324b"
+   },
+   "seed_off": true,
+   "codemap_off": true,
+   "context": {
+    "t": 1797995153,
+    "budget": 5000,
+    "items": []
+   },
+   "arms": {
+    "seed": false,
+    "map": false,
+    "skill": true,
+    "context": true,
+    "refocus": true
+   },
+   "leased_at": 1797995155,
+   "self_check": false
+  }
+ }
 }

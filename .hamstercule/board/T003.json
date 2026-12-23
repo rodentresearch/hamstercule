@@ -1,0 +1,21 @@
+{
+ "id": "T003",
+ "title": "Stop ham join from nesting clones inside unrelated git repos or ephemeral agent scratch dirs",
+ "body": "Real joins from Claude Code (inside an existing repo) and Antigravity (inside ~/.gemini/antigravity/brain/<id>/scratch) placed permanent joined clones inside unrelated git repos (creating untracked folders) or inside ephemeral scratch directories, and still started a crash-looping background service after printing a sandbox warning. Fix destination selection and --background gating in hamstercule/cli.py.",
+ "kind": "do",
+ "check": "quick",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797995153,
+ "scope": [
+  "hamstercule/cli.py",
+  "tests/test_join_dir.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "When ham join runs inside a git repo that does not share history with the hub project (and --dir is not set), place the new clone beside that repo (parent directory) or in ~/hamstercule-runs rather than inside the unrelated repo as an untracked subfolder",
+  "When ham join runs inside an ephemeral or agent-internal directory (such as ~/.gemini/, /tmp, /var/tmp, /private/tmp, or tempfile.gettempdir()) and --dir is not set, place the new clone under ~/hamstercule-runs/<project> instead of inside the scratch directory",
+  "Explicit --dir always overrides the default destination; existing same-project repo reuse stays unchanged",
+  "When probe_sandbox() fails and --no-sandbox was not given, ham join --background does not register a broken background service and reports not started clearly in the JOINED block"
+ ]
+}

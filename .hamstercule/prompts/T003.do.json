@@ -1,0 +1,15 @@
+{
+ "id": "T003.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T003/report.md"
+ },
+ "ctx": {
+  "item": "T003",
+  "part": "do",
+  "kind": "do",
+  "title": "Stop ham join from nesting clones inside unrelated git repos or ephemeral agent scratch dirs",
+  "difficulty": "medium"
+ }
+}

@@ -1,0 +1,21 @@
+{
+ "id": "T001",
+ "title": "Add native macOS sandbox-exec sandboxing and OS-aware sandbox errors",
+ "body": "Mac contributors hitting ham join --background currently fail with exit code 2 because drive.py only supports Linux bubblewrap and tells macOS users to run sudo apt install bubblewrap. Implement native macOS Seatbelt (sandbox-exec) support in hamstercule/drive.py so headless agents on macOS are sandboxed by default without requiring --no-sandbox, and make sandbox error messages OS-aware.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797995152,
+ "scope": [
+  "hamstercule/drive.py",
+  "tests/test_macos_sandbox.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "On macOS (darwin), probe_sandbox() detects working /usr/bin/sandbox-exec and returns a valid sandbox level instead of failing with Linux-only bubblewrap error",
+  "On macOS, sandbox() emits a sandbox-exec Seatbelt command restricting writes to worktree/harness/tmp paths while denying reads of sensitive credential directories (~/.ssh, ~/.aws, ~/.gnupg, ~/.kube) outside allowed read paths",
+  "HOW_TO_SANDBOX / need_sandbox() gives macOS-appropriate guidance on darwin instead of Linux apt/dnf/pacman/AppArmor instructions",
+  "All existing Linux bubblewrap behavior and tests remain unchanged; new unit tests in tests/test_macos_sandbox.py cover darwin probing, profile generation, and error messaging (mocking platform/subprocess cleanly on Linux)"
+ ]
+}

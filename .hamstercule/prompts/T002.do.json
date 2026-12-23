@@ -1,0 +1,15 @@
+{
+ "id": "T002.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T002/report.md"
+ },
+ "ctx": {
+  "item": "T002",
+  "part": "do",
+  "kind": "do",
+  "title": "Verify background launchd/systemd startup health and avoid reporting crash-looping services as active",
+  "difficulty": "medium"
+ }
+}

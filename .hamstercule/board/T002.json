@@ -1,0 +1,21 @@
+{
+ "id": "T002",
+ "title": "Verify background launchd/systemd startup health and avoid reporting crash-looping services as active",
+ "body": "On macOS, ham join --background registered a launchd KeepAlive plist even when the agent immediately exited with code 2, and printed background service: launchd ... (active) while launchd crash-looped forever. Harden hamstercule/service.py to refuse registering a crash-looping service when required sandbox probing fails and to verify real running state in start() and status().",
+ "kind": "do",
+ "check": "quick",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797995153,
+ "scope": [
+  "hamstercule/service.py",
+  "tests/test_service_health.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "service.start() checks briefly after launching launchd/systemd that the service has not immediately exited with a nonzero code, and reports failure/exit status clearly instead of claiming active",
+  "service.status() on launchd distinguishes an actually running agent from a loaded plist whose last exit was nonzero (crash-looping)",
+  "When sandbox=True is requested on a host with no working sandbox, service.start() fails cleanly before registering a KeepAlive plist/unit that would crash-loop forever",
+  "Unit tests in tests/test_service_health.py cover launchd/systemd startup failure detection and pre-start sandbox refusal"
+ ]
+}

@@ -7,3 +7,12 @@
 {"t": 1797994631, "event": "joined", "node": "swiftie-946af1ce", "owner": "justanotherinternetguy@github", "uuid": "946af1ce-3970-4e94-b1b9-ec757f6d67c8", "verified": true}
 {"t": 1797994862, "event": "joined", "node": "Pommedeterre08314-d1061c99", "owner": "wintersnowman140@gmail.com", "uuid": "d1061c99-c40e-4d82-9a90-d9b4e09823c8", "verified": true}
 {"t": 1797994878, "event": "joined", "node": "Pommedeterre08314-c5888e7c", "owner": "wintersnowman140@gmail.com", "uuid": "c5888e7c-4043-45e5-88a7-03ad41db346b", "verified": true}
+{"t": 1797995152, "event": "task_posted", "task": "T001", "by": "human", "approved": true}
+{"t": 1797995153, "event": "task_posted", "task": "T002", "by": "human", "approved": true}
+{"t": 1797995153, "event": "task_posted", "task": "T003", "by": "human", "approved": true}
+{"t": 1797995155, "event": "task_open", "task": "T001.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": true, "context": true, "refocus": true}}
+{"t": 1797995155, "event": "task_open", "task": "T002.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": true, "context": true, "refocus": true}}
+{"t": 1797995155, "event": "task_open", "task": "T003.do", "cap": "build", "arms": {"seed": false, "map": false, "skill": true, "context": true, "refocus": true}}
+{"t": 1797995155, "event": "leased", "task": "T001.do", "node": "swiftie-1ee6e6fb"}
+{"t": 1797995155, "event": "leased", "task": "T002.do", "node": "swiftie-f9cb8e7a"}
+{"t": 1797995155, "event": "leased", "task": "T003.do", "node": "Pommedeterre08314-d1061c99"}
