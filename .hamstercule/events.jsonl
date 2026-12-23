@@ -2204,3 +2204,11 @@
 {"t": 1798007519, "event": "compute_done", "job": "J10ad81ab9259", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798007519, "event": "check_ran", "name": "tests", "commit": "6914ee5cbcce14ff1da4eade4647d3bcbe9e28dd", "ok": true, "seconds": 134, "reused": false}
 {"t": 1798007527, "event": "compute_done", "job": "J3305774673c1", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798007533, "event": "check_ran", "name": "quick", "commit": "6914ee5cbcce14ff1da4eade4647d3bcbe9e28dd", "ok": true, "seconds": 14.2, "reused": false}
+{"t": 1798007533, "event": "checked", "task": "T001", "name": "tests", "ok": true, "seconds": 134, "queued": 7}
+{"t": 1798007533, "event": "task_completed", "task": "T001", "by": "swiftie-f9cb8e7a", "commit": "6914ee5cbcce14ff1da4eade4647d3bcbe9e28dd"}
+{"t": 1798007533, "event": "seed_scored", "task": "T001", "files": ["hamstercule/drive.py", "hamstercule/service.py", "install.sh", "tests/test_service_health.py", "tests/test_install_reuse.py"], "changed": ["hamstercule/drive.py"], "recall5": 1.0, "hit": true, "off": true}
+{"t": 1798007533, "event": "lesson", "id": "K017", "what": "lesson", "title": "A cluster job cannot write in its own folder", "summary": "Start a `ham compute run` script with `mkdir /tmp/w && cp -r . /tmp/w && cd /tmp/w`, and print what you want to keep.", "node": "swiftie-f9cb8e7a"}
+{"t": 1798007533, "event": "lesson", "id": "K018", "what": "lesson", "title": "Test generated rules by what they allow, not by their text", "summary": "For a sandbox profile, a mount list or an allowlist, write a small evaluator in the test and ask it what can be written, read, moved and connected to.", "node": "swiftie-f9cb8e7a"}
+{"t": 1798007533, "event": "lesson", "id": "K019", "what": "lesson", "title": "On macOS a path refused by Seatbelt is EPERM, not missing, and some programs stop at it", "summary": "In a Seatbelt profile, do not deny reads of the whole home directory, and keep `C/mds/mds.lock` in the per-user cache writable.", "node": "swiftie-f9cb8e7a"}
+{"t": 1798007533, "event": "leased", "task": "T017.do", "node": "swiftie-f9cb8e7a"}
