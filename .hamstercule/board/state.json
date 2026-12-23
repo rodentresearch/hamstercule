@@ -1179,14 +1179,14 @@
    "for": 1,
    "item": "T051",
    "node": "CrippledJevil-72fa751a",
-   "lease": "66a78fd0",
-   "until": 1798051521,
+   "lease": "26d116c0",
+   "until": 1798051530,
    "expiries": 0,
    "base": "b9f6f4e8922cab98d03280fd2348e021815a742d",
    "sub": null,
-   "opened": 1798047921,
+   "opened": 1798047930,
    "errors": [],
-   "last_node": null,
+   "last_node": "CrippledJevil-72fa751a",
    "role": "orchestrator",
    "cap": "plan",
    "judges": [],
@@ -1196,8 +1196,11 @@
    "prefixes": [],
    "code": false,
    "minutes": 30,
-   "leased_at": 1798047921,
-   "self_check": false
+   "leased_at": 1798047930,
+   "self_check": false,
+   "given_back": {
+    "CrippledJevil-72fa751a": 1
+   }
   }
  },
  "triaged": 1798047875
