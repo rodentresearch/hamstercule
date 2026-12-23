@@ -1,0 +1,32 @@
+F
+1 tests in 0s on 8 workers; slowest: test_retry_after_a_conflicting_branch_is_cleared 0s
+
+==== FAILED test_mirror_retry.MirrorRetry.test_retry_after_a_conflicting_branch_is_cleared
+---- its errors
+E
+======================================================================
+ERROR: test_retry_after_a_conflicting_branch_is_cleared (test_mirror_retry.MirrorRetry.test_retry_after_a_conflicting_branch_is_cleared)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/swiftie/test/hamstercule-dev/.ham-node/wt/T014.do/tests/test_mirror_retry.py", line 51, in test_retry_after_a_conflicting_branch_is_cleared
+    self.mirror()
+    ~~~~~~~~~~~^^
+  File "/home/swiftie/test/hamstercule-dev/.ham-node/wt/T014.do/tests/test_mirror_retry.py", line 40, in mirror
+    hubmod.set_mirror(self.root, "acme/widget", out=lambda *a: None)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/swiftie/test/hamstercule-dev/.ham-node/wt/T014.do/hamstercule/hub.py", line 3184, in set_mirror
+    git(root, "config", "credential.https://github.com.helper", "")
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/swiftie/test/hamstercule-dev/.ham-node/wt/T014.do/hamstercule/gitio.py", line 43, in git
+    raise HamError(f"git {_words(args, 3)} failed: "
+                   f"{scrub_url(p.stderr.decode(errors='replace').strip()[-400:])}")
+hamstercule.ws.HamError: git config credential.https://github.com.helper  failed: warning: credential.https://github.com.helper has multiple values
+error: cannot overwrite multiple values with a single value
+       Use a regexp, --add or --replace-all to change credential.https://github.com.helper.
+
+----------------------------------------------------------------------
+Ran 1 test in 0.178s
+
+FAILED (errors=1)
+
+FAILED (1)
