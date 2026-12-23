@@ -2221,3 +2221,9 @@
 {"t": 1798007639, "event": "compute_done", "job": "Jf8df72ce3df0", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798007650, "event": "compute_done", "job": "Jc9f123ffe802", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798007651, "event": "agent_activity", "task": "T029.do", "node": "swiftie-f9cb8e7a", "calls": 3, "recent": ["Bash: SCRIPT=$(cat <<'EOF' import os, sys, random, tempfile, time, inspect, textwrap sys.path[:0] =…", "Bash: cat /tmp/claude-1000/-home-swiftie-test-hamstercule-dev--ham-node-wt-T029-do/e7096d13-e67f-46…", "Bash: grep -n \"def tar_files\" -A28 hamstercule/compute.py; grep -n '\"--include\"' -A3 hamstercule/cl…"], "measure": {"v": 3, "run": "d4e33a8c4627", "seq": 74, "program": "claude", "elapsed_ms": 6100090, "ended": false, "status": "", "calls": 728, "child": 228, "failed": 2, "kinds": {"read": 315, "search": 122, "edit": 126, "run": 14, "other": 12, "unknown": 8, "mixed": 131}, "contains": {"read": 441, "search": 244, "edit": 143, "run": 28}, "first_edit_attempt_ms": 1332645, "first_edit_ms": 1333149, "before_edit": {"calls": 142, "read": 117, "search": 50, "run": 0}}}
+{"t": 1798007684, "event": "compute_job", "job": "J1faca08ea471", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
+{"t": 1798007684, "event": "compute_job", "job": "J729083c53db2", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
+{"t": 1798007685, "event": "compute_job", "job": "Jfc8718c8252a", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
+{"t": 1798007685, "event": "compute_job", "job": "Ja60ca4a9b3a3", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
+{"t": 1798007685, "event": "compute_job", "job": "J37b14857831b", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
+{"t": 1798007685, "event": "compute_job", "job": "J59d3c2e28394", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
