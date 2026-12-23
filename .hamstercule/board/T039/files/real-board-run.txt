@@ -1,0 +1,24 @@
+J0cd99bee5375: queued, 9 job(s) ahead of it
+J0cd99bee5375: queued, 8 job(s) ahead of it
+J0cd99bee5375: queued, 6 job(s) ahead of it
+J0cd99bee5375: queued, 4 job(s) ahead of it
+J0cd99bee5375: queued, 1 job(s) ahead of it
+J0cd99bee5375: placed on pve2-gpu
+<file job="J0cd99bee5375">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+.........................
+----------------------------------------------------------------------
+Ran 25 tests in 0.065s
+
+OK
+40 tasks 390 commits 1095 edges
+T001 {'quarantine': ['T022'], 'recheck': ['T017', 'T026'], 'warn': ['T003', 'T035', 'T036'], 'unaffected': 30, 'faulted': ['T001'], 'excluded': ['T005', 'T006', 'T016']}
+T002 {'quarantine': [], 'recheck': [], 'warn': [], 'unaffected': 36, 'faulted': ['T002'], 'excluded': ['T005', 'T006', 'T016']}
+T003 {'quarantine': [], 'recheck': [], 'warn': ['T017', 'T022', 'T026', 'T035', 'T036'], 'unaffected': 31, 'faulted': ['T003'], 'excluded': ['T005', 'T006', 'T016']}
+T004 {'quarantine': [], 'recheck': [], 'warn': ['T019'], 'unaffected': 35, 'faulted': ['T004'], 'excluded': ['T005', 'T006', 'T016']}
+T007 {'quarantine': ['T029'], 'recheck': ['T014'], 'warn': ['T035'], 'unaffected': 33, 'faulted': ['T007'], 'excluded': ['T005', 'T006', 'T016']}
+T008 {'quarantine': [], 'recheck': [], 'warn': [], 'unaffected': 36, 'faulted': ['T008'], 'excluded': ['T005', 'T006', 'T016']}
+1000 landed tasks: 1.22 s, 733 recheck, 6447446 bytes
+</file>
+
+[exited with code 0]
