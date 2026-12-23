@@ -1,0 +1,15 @@
+{
+ "id": "T036.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T036/report.md"
+ },
+ "ctx": {
+  "item": "T036",
+  "part": "do",
+  "kind": "do",
+  "title": "Clamp agy max effort to xhigh and retry with highest supported effort on model effort errors",
+  "difficulty": "easy"
+ }
+}
