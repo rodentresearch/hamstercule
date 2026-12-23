@@ -70,6 +70,7 @@ ABOUT_A_TASK = {"task_approved", "task_asked", "task_answered", "task_canceled",
                 "task_completed", "task_sent_back", "task_failed", "submitted", "task_nearby",
                 "task_clash", "task_overlap", "task_outside_scope", "task_flagged", "task_superseded",
                 "task_duplicate", "task_deferred", "task_woke", "lease_released",
+                "task_reverted", "task_quarantined", "task_unquarantined",
                 "review_asked", "task_reviewed", "review_skipped", "agent_activity"}
 
 
@@ -290,6 +291,11 @@ def log_line(e) -> str | None:
         "task_duplicate": f"{who} proposed {task} again; noted on it, not added",
         "task_deferred": f"{task} deferred" + (f" until {time.strftime('%Y-%m-%d %H:%M', time.localtime(e['until']))}"
                                                if e.get("until") else ": woken"),
+        "task_reverted": f"{task} was reverted on ham/main ({str(e.get('commit'))[:8]}): {len(e.get('quarantine') or [])} "
+                         f"task(s) built on it on hold, {len(e.get('recheck') or [])} finished to check again "
+                         f"(`ham task show {task}`)",
+        "task_quarantined": f"{task} is on hold: {', '.join(e.get('reverted') or [])} was reverted (`ham task show {task}`)",
+        "task_unquarantined": f"{task} is no longer on hold",
         "checked": f"{task} check `{e.get('name')}` " + ("passed" if e.get("ok") else "FAILED") + f" in {e.get('seconds', 0)}s",
         "review_asked": f"{task} passed, and waits for a review by another model family than {e.get('family')}",
         "task_reviewed": f"{task} reviewed by {who}: {e.get('verdict')}",
@@ -941,6 +947,8 @@ class Hub:
         m = team["members"].get(node) or {}
         if m.get("release_until", 0) > now:
             return False
+        if rec.get("item") and board.airlocked(self.ws, st, rec["item"]):
+            return False                        # on hold: what it was built on was reverted (board.contain)
         cap = rec.get("cap")
         if rec.get("not_before", 0) > now and rec.get("not_before_node") in (None, node):
             return False                        # its last lease ran out a moment ago (see `expire`), or this node
@@ -1334,6 +1342,8 @@ class Hub:
         self.asking[node] = (now, 0 if gate or inline else want)
         full = lambda: bool(gate) or len(held) >= want or owned >= self.cfg("max_leases")
         kept = False                                    # does dispatch leave the open tasks to other nodes for now?
+        if not full():
+            board.contain(self.ws, turn.board, now)     # what was reverted since the last step holds tasks from here on
         for tid, why, takes in () if full() else self.offers(turn, node, now, inline):
             if full():
                 break
