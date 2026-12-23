@@ -673,3 +673,6 @@
 {"t": 1797997638, "event": "compute_job", "job": "Jdb46b1724cab", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1797997681, "event": "task_posted", "task": "T016", "by": "human", "approved": true}
 {"t": 1797997682, "event": "task_open", "task": "T016.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true, "context": true, "refocus": false}}
+{"t": 1797997693, "event": "task_posted", "task": "T017", "by": "human", "approved": true}
+{"t": 1797997693, "event": "task_superseded", "task": "T016", "by": "human", "replacement": "T017"}
+{"t": 1797997693, "event": "task_open", "task": "T017.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": true, "context": true, "refocus": false}}

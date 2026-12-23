@@ -1,0 +1,24 @@
+{
+ "id": "T017",
+ "title": "Allow per-node local override of worker subagent copies (HAM_COPIES / --copies / node.json) without affecting other members",
+ "body": "Currently WorkerCopies in hamstercule/drive.py reads only ws.cfg[\"board\"][\"copies\"] (default 2), which applies uniformly to every member on a shared run. A member with unlimited usage on one harness (e.g. Claude) cannot raise their own node ham copy subagent concurrency for large tasks without forcing teammates on tighter quotas to spawn more copies too.\n\nAdd a clean per-node local override:\n1. Support --copies N on ham agent (and HAM_COPIES env var in agent.env, plus optional \"copies\": N in .ham-node/node.json persisted when passed with --background).\n2. Precedence: --copies CLI flag > HAM_COPIES env > node.json copies > ws.cfg[\"board\"][\"copies\"] (default 2). Validate non-negative int in 0..32 (0 disables ham copy; reject negative or >32 cleanly).\n3. Pass the effective local copy limit into WorkerCopies (and when > 2 on medium/hard tasks, include a brief local note telling the worker its concurrent ham copy budget for spawning parallel subagents on large tasks).\n4. Add unit tests in tests/test_local_copies.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797997693,
+ "scope": [
+  "hamstercule/drive.py",
+  "hamstercule/cli.py",
+  "hamstercule/node.py",
+  "tests/test_local_copies.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A member can override how many concurrent worker copies (ham copy) their own node allows via ham agent --copies N, HAM_COPIES=N, or \"copies\": N in .ham-node/node.json (defaulting to the run board.copies when unset, capped 0..32)",
+  "Setting local copies on one member node does NOT alter board.copies for other members on the same run",
+  "When local copies > 2 on a medium or hard task, the worker local prompt note tells it how many concurrent ham copy subagents it may spawn on this machine",
+  "tests/test_local_copies.py verifies precedence (CLI flag > env var > node.json > board.copies), zero disabling copies, invalid/negative value rejection, and isolation from other nodes"
+ ],
+ "supersedes": "T016"
+}

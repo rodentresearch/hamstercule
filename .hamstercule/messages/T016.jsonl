@@ -1,0 +1,1 @@
+{"id": "T016#1", "thread": "T016", "from": "human", "kind": "superseded", "text": "replaced by T017 (Allow per-node local override of worker subagent copies (HAM_COPIES / --copies / node.json) without affecting other members), proposed by human", "t": 1797997693}
