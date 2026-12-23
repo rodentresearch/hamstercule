@@ -442,6 +442,61 @@ class Cluster(unittest.TestCase):
         self.assertEqual(broker.get(c)["state"], "failed")
         self.assertIn("no longer runs it", broker.get(c)["error"])
 
+    def test_a_folder_candidate_gets_the_score_on_the_cluster_that_it_gets_on_the_hub(self):
+        from hamstercule import board, gate
+        t, _ = self.cluster()
+        ws, art = t.hub.ws, ".hamstercule/rounds/R001/P1/sol"
+        at = ws.root / art
+        (at / "sub" / "deep").mkdir(parents=True)
+        (at / "empty").mkdir()
+        (at / "a.txt").write_text("1")
+        (at / "sub" / "deep" / "b.txt").write_text("41")
+        # the sum of the numbers in the files, and 100 for each folder
+        (ws.root / "sum.py").write_text("import pathlib, sys\nfs = list(pathlib.Path(sys.argv[1]).rglob('*'))\n"
+                                        "print('score', sum(100 if f.is_dir() else int(f.read_text()) for f in fs))\n")
+        sh(ws.root, "add", "sum.py")
+        ws.cfg["eval"]["cmd"] = "python3 sum.py {artifact}"
+        here = gate.run_eval(ws, art)
+        self.assertEqual((here["score"], here.get("executor")), (342.0, None), here)
+        ws.cfg["eval"]["compute"] = "gpu"
+        away = gate.run_eval(ws, art)
+        self.assertEqual((away["score"], away.get("executor")), (342.0, "pve1-gpu"), away)
+        # a job that ended before the evaluator could run says nothing about the folder
+        lost = {"ok": False, "exit": None, "tail": "", "log": "", "error": "OSError: [Errno 28] No space left on device"}
+        with patch.object(board, "run_remote", return_value=lost), self.assertRaisesRegex(gate.NoVerdict, "No space"):
+            gate.run_eval(ws, art)
+        with patch.object(board, "run_remote", return_value={**lost, "timed_out": 9}):      # but it can hang
+            self.assertIn("timed out after 9s", gate.run_eval(ws, art)["error"])
+
+    def test_a_folder_candidate_with_a_link_is_not_scored_and_the_hub_says_why(self):
+        import fake_agent
+        from hamstercule import board, hub as hubmod
+        from test_team import Team
+        t = Team(tmpdir(self), names=("alice",), rounds=1)
+        self.addCleanup(t.close)
+        t.play(until=lambda v: v["phase"] == "prove")
+        t.hub.inline = False                                # as served: score() is called apart from the cycle
+        for _ in range(10):
+            for task in t.nodes["alice"].next(1)["tasks"]:
+                fake_agent.act(task["prompt_file"][:-3] + ".json")
+                self.assertTrue(t.nodes["alice"].submit(task["id"])["ok"])
+            t.hub.cycle(now=t.clock)
+        self.assertTrue(t.ws.state()["gates_due"])
+        slot = lambda n: t.ws.p("rounds", "R001", f"P{n}")
+        art = t.ws.read_json(slot(1) / "claim.json")["candidate"]["artifact"]
+        (t.ws.root / art).unlink()
+        (t.ws.root / art).mkdir()
+        (t.ws.root / art / "x.json").symlink_to(t.ws.root / "base.json")
+        ran = {"ok": True, "exit": 0, "tail": "score 1", "log": "score 1", "executor": "pve1-gpu"}
+        with patch.object(board, "offloaded", return_value=True), \
+                patch.object(board, "run_remote", return_value=ran) as remote:
+            t.hub.score(t.clock)
+        self.assertEqual(remote.call_count, 2)              # the other two candidates
+        self.assertEqual([(slot(n) / "gate.json").exists() for n in (1, 2, 3)], [False, True, True])
+        (said,) = t.events("score_infra")
+        self.assertIn("holds a link or special file", hubmod.log_line(said))
+        self.assertIn("nothing is held against the candidate", hubmod.log_line(said))
+
     def test_checks_evaluations_gpu_tasks_and_mcp_agents_use_the_cluster(self):
         from hamstercule import board, gate, mcp
         t, _ = self.cluster(names=("alice", "bob"))
