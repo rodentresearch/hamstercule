@@ -676,3 +676,11 @@
 {"t": 1797997693, "event": "task_posted", "task": "T017", "by": "human", "approved": true}
 {"t": 1797997693, "event": "task_superseded", "task": "T016", "by": "human", "replacement": "T017"}
 {"t": 1797997693, "event": "task_open", "task": "T017.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": true, "context": true, "refocus": false}}
+{"t": 1797997705, "event": "compute_done", "job": "Jdb46b1724cab", "executor": "pve2-gpu", "exit": 1}
+{"t": 1797997705, "event": "check_ran", "name": "tests", "commit": "d0baa48d56539c46192f167342b379edfd6d6203", "ok": false, "seconds": 57, "reused": false}
+{"t": 1797997705, "event": "check_base_fails", "task": "T001", "name": "tests", "base": "d0baa48d56539c46192f167342b379edfd6d6203", "exit": 1}
+{"t": 1797997705, "event": "checked", "task": "T001", "name": "tests", "ok": false, "seconds": 57, "queued": 9}
+{"t": 1797997705, "event": "task_sent_back", "task": "T001", "why": ["the check `tests` failed on your change merged onto the integration branch (exit 1): cache/hamstercule/executor/ham-job-Jcfe2bdd3cd7b-31zlbdma/files/hamstercule/drive.py\", line 1087, in refuse_root raise HamError(\"Claude Code refuses to run without permission prompts as root, which is how agents run: \" \"run `ham` as an ordinary user (on a server, make one: `useradd -m ham`)\") hamstercule.ws.HamError: Claude Code refuses to run without permission prompts as root, which is how agents run: run `ham` as an ordinary user (on a server, make one: `useradd -m ham`) ---------------------------------------------------------------------- Ran 1 test in 0.001s FAILED (errors=1) FAILED (27)", "the check `tests` fails the same way on the integration branch without this change (d0baa48d5653, exit 1): the failure may not be this change's alone"]}
+{"t": 1797997705, "event": "compute_job", "job": "J904ddb94f160", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1797997705, "event": "task_open", "task": "T001.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": true, "context": true, "refocus": true}}
+{"t": 1797997705, "event": "leased", "task": "T017.do", "node": "swiftie-f9cb8e7a"}

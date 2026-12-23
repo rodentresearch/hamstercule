@@ -27,8 +27,8 @@
   "commit": "089cd0f281c057905885acd47fa096fcb9f362b0"
  },
  "helped": 1,
- "hurt": 0,
- "seen": 1,
+ "hurt": 1,
+ "seen": 2,
  "attachments": [],
  "used_by": [
   {
