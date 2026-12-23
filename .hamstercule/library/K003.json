@@ -1,0 +1,28 @@
+{
+ "id": "K003",
+ "kind": "finding",
+ "title": "Design post-win automated block-level ablation (MLE-STAR) and GEPA/Meta-Harness outer-loop evolution for Hamstercule",
+ "summary": "Answer to T013. This specification defines two opt-in, stdlib-only capabilities mapped from library note **`K002`** (*5-Layer Frontier Agentic Hillclimbing Architecture (2025-2026 Synthesis)*, `.hamstercule/library/K002.md`) onto Hamstercule's real architecture, coordinated with sibling building-block tasks **T009** (`novelty.py`), **T010** (`islands.py`), **T011** (`gates.py`), and **T012** (`lineage.py`): 1. **Post-Win Automated Block-Level Ablation (MLE-STAR)** (`hamstercule/ablation.py` + optional `\"ablate\"` phase in `hamstercule/engine.py`): - Runs **after** a winning candidate clears adv",
+ "tags": [
+  "answer"
+ ],
+ "links": [
+  "T013"
+ ],
+ "by": "CrippledJevil-72fa751a",
+ "owner": "drewshulman63@gmail.com",
+ "t": 1797997463,
+ "status": "open",
+ "chars": 64011,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "CrippledJevil-72fa751a",
+  "owner": "drewshulman63@gmail.com",
+  "agent": "agy",
+  "family": "gemini",
+  "task": "T013.do",
+  "commit": "d0baa48d56539c46192f167342b379edfd6d6203"
+ },
+ "attachments": []
+}

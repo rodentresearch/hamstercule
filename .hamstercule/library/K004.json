@@ -1,0 +1,29 @@
+{
+ "id": "K004",
+ "kind": "lesson",
+ "title": "Config schema lives in hamstercule/ws.py, not config.py",
+ "summary": "Add new config.toml sections and bounds in hamstercule/ws.py (DEFAULTS, _BOUNDS, load_config) and hamstercule/templates/config.toml.",
+ "tags": [],
+ "links": [
+  "T013.do"
+ ],
+ "by": "CrippledJevil-72fa751a",
+ "owner": "drewshulman63@gmail.com",
+ "t": 1797997463,
+ "status": "open",
+ "chars": 211,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "CrippledJevil-72fa751a",
+  "owner": "drewshulman63@gmail.com",
+  "agent": "agy",
+  "family": "gemini",
+  "task": "T013.do",
+  "commit": "d0baa48d56539c46192f167342b379edfd6d6203"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}

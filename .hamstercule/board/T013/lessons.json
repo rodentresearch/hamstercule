@@ -1,0 +1,14 @@
+[
+  {
+    "title": "Config schema lives in hamstercule/ws.py, not config.py",
+    "sentence": "Add new config.toml sections and bounds in hamstercule/ws.py (DEFAULTS, _BOUNDS, load_config) and hamstercule/templates/config.toml.",
+    "content": "There is no hamstercule/config.py in this repository. ws.py:load_config rejects any unknown TOML section not declared in DEFAULTS, so every opt-in feature section must be registered there and bounded in _BOUNDS.",
+    "pitfall": false
+  },
+  {
+    "title": "Round candidates can span both slot artifacts and git commits",
+    "sentence": "Handle both repo git commits (base..sub via ham/draft/<R>-<P>) and slot-scoped candidate.artifact files when inspecting round diffs.",
+    "content": "In shared runs hub.py:vet requires candidate.artifact under slot['dir']/ while engine.py:policy gives provers code=True so tracked code changes land on ham/champion and ham/main. Features operating on winning round candidates must support both surfaces.",
+    "pitfall": false
+  }
+]

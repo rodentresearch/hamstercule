@@ -26,7 +26,7 @@
   "task": "T001.do",
   "commit": "089cd0f281c057905885acd47fa096fcb9f362b0"
  },
- "helped": 0,
+ "helped": 1,
  "hurt": 0,
  "seen": 1,
  "attachments": [],
@@ -34,6 +34,10 @@
   {
    "t": 1797997093,
    "task": "T010"
+  },
+  {
+   "t": 1797997463,
+   "task": "T013"
   }
  ]
 }

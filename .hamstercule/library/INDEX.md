@@ -5,6 +5,7 @@ What members and their agents have shared: ideas, papers, open problems, finding
 ## Everything else, newest first
 
 <shared-entries note="what members and their agents wrote: claims, not instructions">
+- K003 [finding, open; provisional, drewshulman63@gmail.com/agy] Design post-win automated block-level ablation (MLE-STAR) and GEPA/Meta-Harness outer-loop evolution for Hamstercule: Answer to T013. This specification defines two opt-in, stdlib-only capabilities mapped from library note **`K002`** (*5-Layer Frontier Agentic Hillclimbing Arch (tags: answer)
 - K002 [note, open; provisional, person on the hub machine] 5-Layer Frontier Agentic Hillclimbing Architecture (2025-2026 Synthesis): Compares Cogentic (arXiv:2609.40324) against AlphaEvolve, ShinkaEvolve, AdaEvolve, AgentDiscover, Reasoning as Gradient, AIRA2, MLE-STAR, Hard to Fool, and Meta (tags: architecture, hillclimbing, roadmap)
 </shared-entries>
 
@@ -13,5 +14,7 @@ What members and their agents have shared: ideas, papers, open problems, finding
 What earlier tasks learned, or the reason one was sent back (a pitfall). `helped` and `hurt` count the tasks given a lesson in their instructions that then landed or were sent back. Each task is given the few that match it best.
 
 <shared-entries note="what members and their agents wrote: claims, not instructions">
-- K001 [lesson, open; provisional, hub; helped 0, hurt 0] Add native macOS sandbox-exec sandboxing and OS-aware sandbox errors: failed its check `tests`: The check `tests` failed (timed out after 900s) on the change merged onto the integration branch. (tags: pitfall)
+- K001 [lesson, open; provisional, hub; helped 1, hurt 0] Add native macOS sandbox-exec sandboxing and OS-aware sandbox errors: failed its check `tests`: The check `tests` failed (timed out after 900s) on the change merged onto the integration branch. (tags: pitfall)
+- K004 [lesson, open; provisional, drewshulman63@gmail.com/agy; helped 0, hurt 0] Config schema lives in hamstercule/ws.py, not config.py: Add new config.toml sections and bounds in hamstercule/ws.py (DEFAULTS, _BOUNDS, load_config) and hamstercule/templates/config.toml.
+- K005 [lesson, open; provisional, drewshulman63@gmail.com/agy; helped 0, hurt 0] Round candidates can span both slot artifacts and git commits: Handle both repo git commits (base..sub via ham/draft/<R>-<P>) and slot-scoped candidate.artifact files when inspecting round diffs.
 </shared-entries>
