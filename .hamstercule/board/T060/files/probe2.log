@@ -1,0 +1,34 @@
+J8a9f94b09df9: queued, next to start
+<file job="J8a9f94b09df9">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+rebase: cherry-pick --no-commit, tree otherwise clean              rc=0 ran: 
+rebase: cherry-pick --quit                                         rc=0 ran: 
+submit: push of a moved submodule, recurseSubmodules=check         rc=128 ran: 
+The following submodule paths contain changes that can
+not be found on any remote:
+  d/sub
+submit: the same with --no-recurse-submodules                      rc=0 ran: 
+submit: push of a moved submodule, recurseSubmodules=on-demand     rc=0 ran: 
+submit: the same with --no-recurse-submodules                      rc=0 ran: 
+== a member whose core.hooksPath is relative: hooks come from the worktree
+submit: push in the worktree                                       rc=0 ran: ran.pre-push 
+stage: read-tree                                                   rc=0 ran: ran.post-index-change 
+stage: add                                                         rc=0 ran: ran.post-index-change 
+scan: diff                                                         rc=0 ran: ran.clean 
+== the submodule's place holds something else: add -A | add without it, then update-index
+file: add rc=0, instead rc=0,0: same
+link: add rc=0, instead rc=0,0: same
+gone: add rc=0, instead rc=0,0: same
+parentgone: add rc=0, instead rc=0,0: same
+empty: add rc=0, instead rc=0,0: same
+plain: add rc=0, instead rc=0,0: same
+parentlink: add rc=0, instead rc=128,128: DIFFERENT
+120000 702d9fcb90cc8d3666f9346ab004d1374c4dadde 0	d
+---
+160000 2d1e55dbfd3c72e7badbf10c0b1b03f70607e8b1 0	d/sub
+error: 'd/sub' is beyond a symbolic link
+fatal: Unable to process path d/sub
+fatal: pathspec ':(exclude,literal)d/sub' is beyond a symbolic link
+parentfile: add rc=0, instead rc=0,0: same
+unborn: add rc=0, instead rc=0,0: same
+</file>

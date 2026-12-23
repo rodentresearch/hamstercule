@@ -1,0 +1,13 @@
+Jb6c1743d3279: queued, next to start
+Jb6c1743d3279: placed on pve2-gpu
+<file job="Jb6c1743d3279">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+to origin, check : rc=128 hook did not run; The following submodule paths contain changes that can not be found on any remote: 
+to origin, check --no-recurse-submodules: rc=0 hook did not run; 
+to origin, on-demand : rc=128 hook did not run; fatal: src refspec '0e099653fcb95bda63d9e214550846fc27b7b998' must name a ref fatal: process for submodule 'sub' failed 
+to origin, on-demand --no-recurse-submodules: rc=0 hook did not run; 
+to url, check : rc=128 hook did not run; The following submodule paths contain changes that can not be found on any remote: 
+to url, check --no-recurse-submodules: rc=0 hook did not run; 
+to url, on-demand : rc=0 hook RAN; Pushing submodule 'sub' To /tmp/tmp.02wL3JDa3d/wt/../sr.git 
+to url, on-demand --no-recurse-submodules: rc=0 hook did not run;
+</file>

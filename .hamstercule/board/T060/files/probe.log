@@ -1,0 +1,100 @@
+J0e3fbf845d44: queued, next to start
+<file job="J0e3fbf845d44">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+git version 2.47.3
+== the repository in the submodule's place, its commit: same
+scan: diff                                                                 rc=0 ran.clean 
+scan: diff --ignore-submodules=dirty                                       rc=0 
+scan: the same, member has diff.submodule=diff                             rc=0 
+scan: the same, and --submodule=short                                      rc=0 
+scan: diff --name-only                                                     rc=0 ran.clean 
+scan: diff --name-only --ignore-submodules=dirty                           rc=0 
+x 
+scan: ls-files --others                                                    rc=0 
+rebase: diff --diff-filter=U                                               rc=0 ran.clean ran.fsmonitor 
+rebase: the same with --ignore-submodules=dirty                            rc=0 
+compute: ls-files -co                                                      rc=0 
+rev-parse HEAD                                                             rc=0 
+stage: git  add -A                                                         rc=0 ran.clean ran.fsmonitor 
+100644 3e757656cf36eca53338e520d134963a44f793f8 0	new
+160000 1c73132b4e8fc54fdf6d30f41ace8282b7a6be33 0	sub
+100644 b77b4eb1d946f923f61785536da9ca5af6909f06 0	x
+stage: git -c diff.ignoreSubmodules=dirty add -A                           rc=0 ran.clean ran.fsmonitor 
+100644 3e757656cf36eca53338e520d134963a44f793f8 0	new
+160000 1c73132b4e8fc54fdf6d30f41ace8282b7a6be33 0	sub
+100644 b77b4eb1d946f923f61785536da9ca5af6909f06 0	x
+stage: git -c submodule.sub.ignore=dirty add -A                            rc=0 ran.clean ran.fsmonitor 
+100644 3e757656cf36eca53338e520d134963a44f793f8 0	new
+160000 1c73132b4e8fc54fdf6d30f41ace8282b7a6be33 0	sub
+100644 b77b4eb1d946f923f61785536da9ca5af6909f06 0	x
+stage: read-tree                                                           rc=0 
+stage: add -A with sub left out                                            rc=0 
+stage: update-index --add --remove sub                                     rc=0 
+100644 3e757656cf36eca53338e520d134963a44f793f8 0	new
+160000 1c73132b4e8fc54fdf6d30f41ace8282b7a6be33 0	sub
+100644 b77b4eb1d946f923f61785536da9ca5af6909f06 0	x
+stage: ls-files -s                                                         rc=0 
+stage: write-tree                                                          rc=0 
+submit: push                                                               rc=0 
+submit: push, member has push.recurseSubmodules=check                      rc=0 
+submit: the same with --no-recurse-submodules                              rc=0 
+submit: push, member has push.recurseSubmodules=on-demand                  rc=0 
+submit: the same with --no-recurse-submodules                              rc=0 
+rebase: cherry-pick --no-commit                                            rc=128 
+fatal: cherry-pick failed
+rebase: cherry-pick --quit                                                 rc=0 
+discard: worktree remove --force                                           rc=0 
+== the repository in the submodule's place, its commit: moved
+scan: diff                                                                 rc=0 
+scan: diff --ignore-submodules=dirty                                       rc=0 
+scan: the same, member has diff.submodule=diff                             rc=0 ran.extdiff 
+scan: the same, and --submodule=short                                      rc=0 
+scan: diff --name-only                                                     rc=0 
+scan: diff --name-only --ignore-submodules=dirty                           rc=0 
+sub x 
+scan: ls-files --others                                                    rc=0 
+rebase: diff --diff-filter=U                                               rc=0 
+rebase: the same with --ignore-submodules=dirty                            rc=0 
+compute: ls-files -co                                                      rc=0 
+rev-parse HEAD                                                             rc=0 
+stage: git  add -A                                                         rc=0 
+100644 3e757656cf36eca53338e520d134963a44f793f8 0	new
+160000 c2bb4e91b65a13ea45831f8eeefb30e091133e22 0	sub
+100644 b77b4eb1d946f923f61785536da9ca5af6909f06 0	x
+stage: git -c diff.ignoreSubmodules=dirty add -A                           rc=0 
+100644 3e757656cf36eca53338e520d134963a44f793f8 0	new
+160000 c2bb4e91b65a13ea45831f8eeefb30e091133e22 0	sub
+100644 b77b4eb1d946f923f61785536da9ca5af6909f06 0	x
+stage: git -c submodule.sub.ignore=dirty add -A                            rc=0 
+100644 3e757656cf36eca53338e520d134963a44f793f8 0	new
+160000 c2bb4e91b65a13ea45831f8eeefb30e091133e22 0	sub
+100644 b77b4eb1d946f923f61785536da9ca5af6909f06 0	x
+stage: read-tree                                                           rc=0 
+stage: add -A with sub left out                                            rc=0 
+stage: update-index --add --remove sub                                     rc=0 
+100644 3e757656cf36eca53338e520d134963a44f793f8 0	new
+160000 c2bb4e91b65a13ea45831f8eeefb30e091133e22 0	sub
+100644 b77b4eb1d946f923f61785536da9ca5af6909f06 0	x
+stage: ls-files -s                                                         rc=0 
+stage: write-tree                                                          rc=0 
+submit: push                                                               rc=0 
+submit: push, member has push.recurseSubmodules=check                      rc=0 
+submit: the same with --no-recurse-submodules                              rc=0 
+submit: push, member has push.recurseSubmodules=on-demand                  rc=0 
+submit: the same with --no-recurse-submodules                              rc=0 
+rebase: cherry-pick --no-commit                                            rc=128 
+fatal: cherry-pick failed
+rebase: cherry-pick --quit                                                 rc=0 
+discard: worktree remove --force                                           rc=0 
+== a repository in a new folder (no submodule in the project)
+stage: add -A, first                                                       rc=0 
+160000 1f7e03dd28113ec0515788ea7be3945078ec93eb 0	nest
+stage: add -A, again on the same index                                     rc=0 ran.clean 
+stage: add -A of the repository's folder itself, again                     rc=0 ran.clean 
+scan: diff                                                                 rc=0 
+scan: ls-files --others                                                    rc=0 
+scan: diff, the agent put it in the worktree's index                       rc=0 ran.clean 
+== .git of the worktree itself replaced by a repository of the agent's
+compute: ls-files -co                                                      rc=0 ran.fsmonitor 
+compute: with core.fsmonitor=false                                         rc=0
+</file>

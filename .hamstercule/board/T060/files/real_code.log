@@ -1,0 +1,27 @@
+Jd9c528cb6f84: queued, next to start
+Jd9c528cb6f84: placed on pve1-gpu
+<file job="Jd9c528cb6f84">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+== node.py before
+control: git status in the planted repository              program RAN: M f
+rebase                                                     program RAN: None
+scan                                                       program RAN: ['calc.py', 'lib/sub', 'new.py']
+stage, a board task                                        program RAN: [':000000 160000 0000000 051ca4f A\t.hamstercule/board/T1/nest', ':000000 100644 0000000 4286f42 A\t.hamstercule/board/T1/report.md', ':100644 100644 587be6b b77b4eb M\tcalc.py', ':000000 100644 0000000 8ba3a16 A\tnew.py']
+stage, a prover (its candidate added twice)                program RAN: [':000000 160000 0000000 051ca4f A\t.hamstercule/slot/cand/nest', ':100644 100644 587be6b b77b4eb M\tcalc.py', ':000000 100644 0000000 8ba3a16 A\tnew.py']
+scan, its commit moved                                     program RAN: ['calc.py', 'lib/sub', 'new.py']
+stage, its commit moved                                    program did not run: [':100644 100644 587be6b b77b4eb M\tcalc.py', ':160000 160000 051ca4f 5770efb M\tlib/sub', ':000000 100644 0000000 8ba3a16 A\tnew.py']
+stage, the submodule's folder gone                         program did not run: [':100644 100644 587be6b b77b4eb M\tcalc.py', ':160000 000000 051ca4f 0000000 D\tlib/sub', ':000000 100644 0000000 8ba3a16 A\tnew.py']
+stage, its parent a link to a planted repository           program did not run: [':100644 100644 587be6b b77b4eb M\tcalc.py', ':000000 120000 0000000 503f057 A\tlib', ':160000 000000 051ca4f 0000000 D\tlib/sub', ':000000 100644 0000000 8ba3a16 A\tnew.py']
+stage, a file in its place                                 program did not run: [':100644 100644 587be6b b77b4eb M\tcalc.py', ':160000 100644 051ca4f b680253 T\tlib/sub', ':000000 100644 0000000 8ba3a16 A\tnew.py']
+== node.py after
+control: git status in the planted repository              program RAN: M f
+rebase                                                     program did not run: None
+scan                                                       program did not run: ['calc.py', 'new.py']
+stage, a board task                                        program did not run: [':000000 160000 0000000 38ba9da A\t.hamstercule/board/T1/nest', ':000000 100644 0000000 4286f42 A\t.hamstercule/board/T1/report.md', ':100644 100644 587be6b b77b4eb M\tcalc.py', ':000000 100644 0000000 8ba3a16 A\tnew.py']
+stage, a prover (its candidate added twice)                program did not run: [':000000 160000 0000000 38ba9da A\t.hamstercule/slot/cand/nest', ':100644 100644 587be6b b77b4eb M\tcalc.py', ':000000 100644 0000000 8ba3a16 A\tnew.py']
+scan, its commit moved                                     program did not run: ['calc.py', 'lib/sub', 'new.py']
+stage, its commit moved                                    program did not run: [':100644 100644 587be6b b77b4eb M\tcalc.py', ':160000 160000 38ba9da 499d519 M\tlib/sub', ':000000 100644 0000000 8ba3a16 A\tnew.py']
+stage, the submodule's folder gone                         program did not run: [':100644 100644 587be6b b77b4eb M\tcalc.py', ':160000 000000 38ba9da 0000000 D\tlib/sub', ':000000 100644 0000000 8ba3a16 A\tnew.py']
+stage, its parent a link to a planted repository           program did not run: [':100644 100644 587be6b b77b4eb M\tcalc.py', ':000000 120000 0000000 61948a4 A\tlib', ':160000 000000 38ba9da 0000000 D\tlib/sub', ':000000 100644 0000000 8ba3a16 A\tnew.py']
+stage, a file in its place                                 program did not run: [':100644 100644 587be6b b77b4eb M\tcalc.py', ':160000 100644 38ba9da b680253 T\tlib/sub', ':000000 100644 0000000 8ba3a16 A\tnew.py']
+</file>
