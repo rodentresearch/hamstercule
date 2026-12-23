@@ -2515,3 +2515,4 @@
 {"t": 1798011129, "event": "context_scored", "task": "T037.do", "attempt": 1, "arms": {"seed": false, "map": true, "skill": false, "context": true, "refocus": true}, "handed": 3, "used": 0, "chars": 1402, "used_chars": 0, "off_task": 0.3, "longest_off": 3}
 {"t": 1798011129, "event": "submitted", "task": "T037.do", "node": "CrippledJevil-f6d1cc9e", "sha": "2d172cbaa303b7362c91efa63debcfdb7d615f5d"}
 {"t": 1798011131, "event": "compute_done", "job": "J6a5b9df2d8bf", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798011183, "event": "compute_job", "job": "Ja2008bcb6211", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T022.do"}
