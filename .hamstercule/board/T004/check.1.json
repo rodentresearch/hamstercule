@@ -1,0 +1,9 @@
+{
+ "name": "quick",
+ "cmd": "python3 -m unittest tests/test_next_config.py tests/test_next_blind.py tests/test_next_monitor.py tests/test_next_replay.py tests/test_next_wrap.py tests/test_next_release.py",
+ "commit": "089cd0f281c057905885acd47fa096fcb9f362b0",
+ "ok": true,
+ "exit": 0,
+ "tail": ".............................................................................................................\n----------------------------------------------------------------------\nRan 109 tests in 9.367s\n\nOK\n",
+ "seconds": 9.9
+}
