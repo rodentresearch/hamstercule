@@ -1,0 +1,15 @@
+{
+ "id": "T022.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T022/report.md"
+ },
+ "ctx": {
+  "item": "T022",
+  "part": "do",
+  "kind": "do",
+  "title": "Integrate multi-harness node pool, (role/kind/difficulty) model routing, and opt-in autoscaling into ham agent",
+  "difficulty": "hard"
+ }
+}
