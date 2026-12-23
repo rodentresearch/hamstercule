@@ -1,0 +1,15 @@
+{
+ "id": "T049.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T049/report.md"
+ },
+ "ctx": {
+  "item": "T049",
+  "part": "do",
+  "kind": "do",
+  "title": "A finished compute job's upload stops counting against its owner's blob quota",
+  "difficulty": "medium"
+ }
+}

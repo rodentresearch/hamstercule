@@ -1,0 +1,23 @@
+{
+ "id": "T049",
+ "title": "A finished compute job's upload stops counting against its owner's blob quota",
+ "body": "Every `ham compute run` uploads a new gzipped tar of its files (`compute.tar_files`; about 1.6 MB for this repository). The upload is charged to the sender's owner against `team.blob_quota_mb` (500 MB by default) and stays charged long after the job has ended. About 300 jobs fill the quota, and then every upload by any of that owner's agents is refused with a 413. That happened on this run on 2026-12-23: T045 and T047 could not run their checks for hours, and T047 was handed in untested. Library lesson K029 and the T045 and T047 reports describe it.\n\nTwo things keep the input, and both must be dealt with:\n1. `Broker.referenced()` in `hamstercule/compute.py` counts `j[\"tar\"]` of every job in compute.json, finished ones too, and `Broker.save` keeps the last `KEEP_JOBS` (500) finished jobs.\n2. `library.collect()` in `hamstercule/library.py` removes an unreferenced blob only once it is older than `BLOB_GRACE` (a day) since its upload. One owner can send more than 300 jobs in a day, so fixing (1) alone does not cure this.\n\nWanted: when a job reaches a final state, its input tar stops counting against the owner's quota and is removed soon after, without waiting a day.\n\nWhat must not change:\n- A tar that a queued, placed or running job uses is kept, also when a finished job had the same content, and also for a job that goes back to the queue. Check first whether anything reads `job[\"tar\"]` after a job has ended (a rerun, `ham compute wait` or `fetch`, the hub's own checks); if something does, keep the tar until that is done.\n- A tar uploaded for a job that is not submitted yet is kept: the upload and the submit are two requests, so there must be no race between them.\n- Job outputs stay fetchable as they are now (`Broker.kept`, `ham compute fetch`).\n- Blobs attached to library entries are never removed. An upload with no job and no entry keeps its one-day grace.\n- Finished jobs stay in compute.json as before, with their logs and time accounting.\n\nAlso correct the refusal text in `library.charge`, which says only that attachments no entry uses are removed after a day, so that it says what is true for job uploads.\n\nOut of scope: raising the default quota, new settings, and making equal trees upload once. `hamstercule/templates/config.toml` is left alone so that this does not wait for tasks that hold it.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798042659,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/compute.py",
+  "hamstercule/library.py",
+  "tests/test_job_uploads.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "One owner sends jobs one after another whose uploads add up to more than blob_quota_mb within a day: no upload is refused, since the earlier jobs have finished",
+  "Two jobs share the same tar and one finishes: the other, still queued or running, can still fetch it",
+  "A finished job's outputs can still be fetched after its input is gone",
+  "An upload attached to a library entry stays, and one with no job and no entry stays for its day of grace"
+ ]
+}
