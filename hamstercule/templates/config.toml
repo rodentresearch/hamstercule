@@ -112,6 +112,15 @@ spread = 4                   # the run spreads out until this many method famili
                              # After that the slots build on the best result of each of the best families.
 explore = 1                  # once the run deepens: slots that still start afresh. One more after a round without
                              # improvement; none in the last third of the round budget. 0: none.
+# islands = 0                  # above 0: this many islands decide where slots start, and spread and explore have no say.
+#                              # An island is a line of attack that builds on its own results. Its first slot starts
+#                              # afresh, later ones from its best results (one is kept for each method family and
+#                              # direction), and every fifth is also given a result of another island, if one has any
+#                              # besides its best. Islands whose attempts still improve get more slots, and the others
+#                              # still some. One with nothing left to build on starts afresh. Slots with `from`, blind
+#                              # pairs, revisits and the combination after a stall keep their own rules, and a control
+#                              # run has no islands. summary.md names each slot's island. Each island takes a slot
+#                              # before any gets a second, so take few for a short run
 control = ""                 # a control run, to see what the rounds add on this problem: "independent" (every
                              # prover works from the problem statement alone) or "random" (each is shown three
                              # earlier accepted results drawn at random). Compare champions at equal agent calls.
