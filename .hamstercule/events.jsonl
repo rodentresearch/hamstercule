@@ -2716,3 +2716,5 @@
 {"t": 1798014027, "event": "context_used", "task": "T040.do", "attempt": 2, "shown": ["K004", "K020", "K005", "T032", "T029"], "used": ["T029"]}
 {"t": 1798014027, "event": "context_scored", "task": "T040.do", "attempt": 2, "arms": {"seed": true, "map": true, "skill": true, "context": false, "refocus": true}, "handed": 0, "used": 0, "chars": 0, "used_chars": 0, "off_task": 0.2857, "longest_off": 2}
 {"t": 1798014027, "event": "submitted", "task": "T040.do", "node": "CrippledJevil-f6d1cc9e", "sha": "7881f55398016deef72a43ebda124717e67fc1d9"}
+{"t": 1798014027, "event": "compute_job", "job": "J421305db576b", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798014029, "event": "compute_done", "job": "J1153a4a747c3", "executor": "pve2-gpu", "exit": 0}
