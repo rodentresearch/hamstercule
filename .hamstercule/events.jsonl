@@ -2965,3 +2965,5 @@
 {"t": 1798020047, "event": "compute_done", "job": "Jca95c45feb2b", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798020049, "event": "compute_done", "job": "Je75a0cf0ab91", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798020080, "event": "compute_done", "job": "J115c0d755ff3", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798020092, "event": "compute_done", "job": "Je6cd0e2fc3a1", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798020092, "event": "agent_activity", "task": "T045.do", "node": "swiftie-f9cb8e7a", "calls": 1, "recent": ["Bash: cat > compute-out/show.py <<'EOF' \"\"\"Print what an ablated round leaves for people and agents…"], "measure": {"v": 3, "run": "d45d83ccd6c6", "seq": 19, "program": "claude", "elapsed_ms": 1931524, "ended": false, "status": "", "calls": 98, "child": 0, "failed": 0, "kinds": {"read": 41, "search": 15, "edit": 7, "run": 1, "other": 0, "unknown": 1, "mixed": 33}, "contains": {"read": 71, "search": 42, "edit": 18, "run": 4}, "first_edit_attempt_ms": 968269, "first_edit_ms": 968269, "before_edit": {"calls": 51, "read": 41, "search": 22, "run": 0}}}
