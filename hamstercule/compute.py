@@ -1113,21 +1113,33 @@ def images_text(images) -> str:
                      for i in images if isinstance(i, dict)) or "none"
 
 
-def tar_files(root, paths) -> bytes:
-    """A gzipped tar of these files under `root` (regular files only: no link is followed or kept)."""
+def tar_files(root, paths, whole=()) -> bytes:
+    """A gzipped tar of these files under `root` (regular files only: no link is followed or kept). Of `paths` whatever
+    else is left out; `whole` names files and folders (as entries, without what they hold) that go in or raise OSError."""
     import io
     import tarfile
     buf = io.BytesIO()
+
+    def add(tf, p, rel):
+        info = tf.gettarinfo(str(p), arcname=str(rel))
+        info.uid = info.gid = 0
+        info.uname = info.gname = ""
+        if info.isdir():
+            return tf.addfile(info)
+        with open(p, "rb") as f:
+            tf.addfile(info, f)
+
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
         for rel in paths:
             p = Path(root) / rel
             if p.is_symlink() or not p.is_file():
                 continue
-            info = tf.gettarinfo(str(p), arcname=str(rel))
-            info.uid = info.gid = 0
-            info.uname = info.gname = ""
-            with open(p, "rb") as f:
-                tf.addfile(info, f)
+            add(tf, p, rel)
+        for rel in whole:
+            p = Path(root) / rel
+            if p.is_symlink() or not (p.is_file() or p.is_dir()):
+                raise OSError(f"{rel} is gone, or is no longer a regular file or folder")
+            add(tf, p, rel)
     return buf.getvalue()
 
 

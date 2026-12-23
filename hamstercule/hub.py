@@ -2939,10 +2939,10 @@ class Hub:
     def offload_eval(self, cmd, artifact, private=False) -> dict | None:
         """Score a candidate on the cluster when [eval] compute asks for it and there are executors: the
         project's tracked files and the artifact go as the job's files. Else in GitHub Actions when the checks run
-        there (actions.score). None: score it here, as always. A job the machinery lost raises NoVerdict; one its
-        executor timed out is a result, as a candidate can hang. A `private` command, which reads what only the hub
-        may hold, goes nowhere: None, or NoVerdict when the checks run on GitHub and the owner has not let it run
-        here (`private_on_hub`)."""
+        there (actions.score). None: score it here, as always. A job the machinery lost raises NoVerdict, and so does
+        a folder that cannot be sent whole; one its executor timed out is a result, as a candidate can hang. A
+        `private` command, which reads what only the hub may hold, goes nowhere: None, or NoVerdict when the checks
+        run on GitHub and the owner has not let it run here (`private_on_hub`)."""
         from . import actions, compute
         if private:
             if (self.team() or {}).get("check_on") == "github" and self.ws.cfg["eval"].get("private_on_hub") is not True:
@@ -2956,9 +2956,22 @@ class Hub:
         if where != "cluster":
             return None
         files = [f for f in git(self.root, "ls-files", "-z").split("\0") if f and not f.startswith(WS + "/")]
-        t0 = time.time()
-        got = board.run_remote(self, spec, compute.tar_files(self.root, [*files, artifact]), cmd, "eval")
-        if not got.get("timed_out") and board.infra(got):
+        t0, at = time.time(), self.root / artifact
+        folder = at.is_dir() or at.is_symlink()         # a link is refused below, whatever it leads to
+        try:
+            if folder:
+                whole = actions._artifact_files(self.ws, artifact)
+                whole += [d.relative_to(self.root).as_posix() for d in (at, *at.rglob("*")) if d.is_dir()]
+                tar = compute.tar_files(self.root, [f for f in files if not f.startswith(artifact + "/")], whole)
+            else:
+                tar = compute.tar_files(self.root, [*files, artifact])
+            got = board.run_remote(self, spec, tar, cmd, "eval")
+        except OSError as e:
+            if not folder:
+                raise
+            raise gate.NoVerdict(f"the artifact {artifact} could not be sent whole to the cluster: {e}") from e
+        # no exit code and no time-out: the job ended before the evaluator did (its files did not fit there, say)
+        if not got.get("timed_out") and (board.infra(got) or folder and got.get("exit") is None):
             raise gate.NoVerdict(str(got.get("error") or "") or str(got.get("tail") or "").rstrip().rsplit("\n", 1)[-1])
         return {**got, "seconds": round(time.time() - t0, 1)}
 
