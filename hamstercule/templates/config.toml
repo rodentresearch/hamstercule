@@ -273,6 +273,10 @@ verifier_minutes = 20
 #                              # milestones) is scored for its task, and what concerns it waits in `ham feed` (feed.py)
 # feed_ab = false              # true: as `feed`, but hidden from half of the do tasks (T001, T002, T004, T007 ...:
 #                              # arm `feed`), so that `ham metrics` can compare the two
+# airlock = false              # true: when a landed task is reverted on ham/main (`git revert`), the unfinished tasks
+#                              # built on it are neither handed out nor landed until it is there again (its revert
+#                              # reverted, or the task done again after `ham task reopen`), or until a person lets one
+#                              # go on with `ham task answer`. A note on each says why; other tasks go on (airlock.py)
 # [board.checks]
 # tests = "python3 -m pytest -q"
 # train = { cmd = "python3 train.py --smoke", compute = "gpu", vram_gb = 6, timeout = 600 }   # on the cluster

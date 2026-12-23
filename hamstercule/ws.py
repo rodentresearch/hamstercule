@@ -65,7 +65,7 @@ DEFAULTS = {
               "acceptance_after": 5, "acceptance_range": [0.5, 2.0],
               "seed_files": 5, "seed_symbols": 3, "seed_ab": False, "codemap": True, "codemap_ab": False,
               "context_skill": True, "context_skill_ab": False, "context": False, "context_ab": False,
-              "feed": False, "feed_ab": False,
+              "feed": False, "feed_ab": False, "airlock": False,
               "dispatch": {"enabled": False, "soft_reserve_seconds": 60, "bandit": False, "affinity": {}},
               "review_gate": {"enabled": False, "on_hot": True, "on_hard": False, "wait_alternate_seconds": 120},
               "topology": {"enabled": False, "multi_file_threshold": 3, "min_subagents": 2, "max_subagents": 6}},
