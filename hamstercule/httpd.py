@@ -137,6 +137,9 @@ SECURITY_HEADERS = (("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "
 MAX_BODY = 1_000_000
 MAX_PUSH = 2 * 1024 ** 3        # one push of commits to the hub's repository, with team.max_push_mb at 0
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
+# The roles a task can have, as the status page's Models section lists them: the board's, then the rounds'.
+MODEL_ROLES = ("worker", "board_reviewer", "steward", "scout", "intake", "orchestrator", "brainstormer", "architect",
+               "analyst", "planner", "reviewer", "prover", "verifier", "writer", "final_auditor")
 FINISHED_SHOWN = 10         # finished board tasks the status page lists in full; older ones fold away under them
 
 
@@ -162,6 +165,31 @@ def roots(hub) -> list:
     return hub._roots
 
 
+def models_asked(cfg, role) -> dict:
+    """What [models] asks for the role: {"models": {program: its name for the model}, "effort", "default": the entry
+    for every role not named is the one that counts}. Empty names and no effort when it says nothing."""
+    own = cfg.get(role)
+    hint = own or cfg.get("default")
+    hint = hint if isinstance(hint, dict) else {}
+    names = {"claude" if k == "model" else k[:-len("_model")]: str(v) for k, v in hint.items()
+             if v and (k == "model" or k.endswith("_model"))}
+    return {"models": names, "effort": str(hint["effort"]) if hint.get("effort") else None,
+            "default": bool(hint) and not own}
+
+
+def models_now(hub, team, now) -> tuple:
+    """The exact models that ran each role, as the agents' own programs reported them (Hub.node_models): by member,
+    {node: {role: {model, program, effort, minutes}}}, and one row per role, with what [models] asks for."""
+    cfg, said = hub.ws.cfg.get("models"), hub.node_models()
+    cfg = cfg if isinstance(cfg, dict) else {}
+    by = {n: {role: {**{k: r[k] for k in ("model", "program", "effort")}, "minutes": max(0, (now - r["t"]) // 60)}
+              for role, r in sorted(said.get(n, {}).items())} for n in team["members"]}
+    roles = dict.fromkeys([*MODEL_ROLES, *(r for r in cfg if r != "default"), *(r for m in by.values() for r in m)])
+    return by, [{"role": role, "asked": models_asked(cfg, role),
+                 "ran": sorted(({"node": n, **m[role]} for n, m in by.items() if role in m),
+                               key=lambda r: (r["minutes"], r["node"]))} for role in roles]
+
+
 def status_json(hub) -> dict:
     ws = hub.ws
     st, team, seen = ws.state(), hub.team(), hub.seen()
@@ -169,6 +197,7 @@ def status_json(hub) -> dict:
     # The roster keeps history; the dashboard shows agents whose keys still work, as the hub index does.
     active = {r.get("member") for r in hub.tokens().values() if not r.get("expires") or r["expires"] >= now}
     team = {**team, "members": {n: m for n, m in team["members"].items() if n in active}}
+    models, model_rows = models_now(hub, team, now)
     credit = {}
     for e in ws.record():
         if e.get("node"):
@@ -189,7 +218,7 @@ def status_json(hub) -> dict:
             "members": {n: {"roles": m["roles"], "owner": m.get("owner") or n, "qualified": m.get("qualified", False),
                             "agent": m.get("agent"), "family": m.get("family"),
                             "last_seen_minutes": (now - seen[n]) // 60 if seen.get(n) else None,
-                            "code": hub.code_view(n, seen, now), **credit.get(n, {})}
+                            "code": hub.code_view(n, seen, now), "models": models[n], **credit.get(n, {})}
                         for n, m in team["members"].items()},
             "roots": roots(hub),
             "board": board.rows(ws, board.load(ws)),
@@ -201,7 +230,7 @@ def status_json(hub) -> dict:
             "loop": loop_line(ws),
             "cluster": hub.compute.panel() if compute.inventory_path(ws) else [],
             "code": {**selfupdate.status(hub), "floor": hub.code_floor_view()},
-            **agents_now(hub, team, seen, now)}
+            "models": model_rows, **agents_now(hub, team, seen, now, models)}
 
 
 def recent_events(ws, n=300, size=1 << 19) -> list:
@@ -230,7 +259,7 @@ def said_of(e) -> str | None:
     return re.sub(r"^\d\d:\d\d:\d\d ", "", line) if line else None
 
 
-def agents_now(hub, team, seen, now) -> dict:
+def agents_now(hub, team, seen, now, models) -> dict:
     """What each agent is doing: the tasks it holds, with the latest note, tool calls and files its node reported,
     or, when it holds none, the last thing it did. And the run's recent events, as the hub's log says them."""
     ws, events = hub.ws, recent_events(hub.ws)
@@ -255,6 +284,7 @@ def agents_now(hub, team, seen, now) -> dict:
                 continue
             beat, act, prog = live.get(tid) or {}, acts.get((name, tid)) or {}, said.get((name, tid)) or {}
             doing.append({"task": tid, "role": r.get("role"), "attempt": r.get("attempt"),
+                          "model": beat.get("model") if beat.get("lease") == r.get("lease") else None,   # exact, or None
                           "title": (board.descriptor(ws, r["item"]) or {}).get("title", "") if r.get("item") else "",
                           "held_minutes": ago(taken.get((name, tid))),
                           "minutes_left": max(0, (r["until"] - now) // 60) if r.get("until") else None,
@@ -268,6 +298,7 @@ def agents_now(hub, team, seen, now) -> dict:
         done = last.get(name)
         agents.append({"name": name, "agent": m.get("agent"), "owner": m.get("owner") or name,
                        "last_seen_minutes": ago(seen.get(name)), "doing": doing, "code": hub.code_view(name, seen, now),
+                       "models": models[name],
                        "last": said_of(done) if done else None, "last_minutes": ago((done or {}).get("t"))})
     feed = [{"minutes": ago(e.get("t")), "time": time.strftime("%H:%M:%S", time.localtime(e["t"])),
              "text": line}
@@ -458,6 +489,9 @@ def status_html(hub) -> str:
         ("code", lambda m: member_code(m.get("code"))),
         ("drafts", "drafts", True), ("accepted", "accepted", True), ("champions", "champions", True)]),
         f"{sum(map(online, members))} online of {len(members)}"))
+    cards.append(section("models", "Models", grid(s["models"], [
+        ("role", lambda r: f"<b>{esc(r['role'])}</b>"), ("asked for in [models]", lambda r: asked_cell(r["asked"])),
+        ("exact model that last ran it", lambda r: ran_cell(r["ran"]))])))
     cards.append(section("library", "Library", grid(reversed(s["library"]), [
         ("id", lambda e: f"<span class=id>{esc(e.get('id'))}</span>"), ("from", "from"),
         ("trust", lambda e: pill(e.get("trust"))), ("kind", lambda e: f"<span class=pill>{esc(e.get('kind'))}</span>"),
@@ -526,6 +560,23 @@ def member_code(c) -> str:
     return out
 
 
+def asked_cell(a) -> str:
+    """The Models table: what [models] asks for a role, each program's name for it, or that it is their default."""
+    names = "; ".join(f"{program}: {name}" for program, name in a["models"].items()) or "the program's default"
+    return esc(names + (f"; effort {a['effort']}" if a["effort"] else "")) + (
+        " <span class=dim>(from default)</span>" if a["default"] else "")
+
+
+def ran_cell(ran) -> str:
+    """The Models table: each exact model that last ran a role, with the agents it ran it for, the latest first."""
+    by = {}
+    for r in ran:
+        about = ", ".join(x for x in (r["program"], r["effort"] and f"effort {r['effort']}", ago(r["minutes"])) if x)
+        by.setdefault(r["model"], []).append(f"{esc(r['node'])} <span class=dim>({esc(about)})</span>")
+    return "".join(f"<div><span class=id>{esc(model)}</span> {', '.join(who)}</div>" for model, who in by.items()) \
+        or "<span class=dim>not reported</span>"
+
+
 def agent_card(a) -> str:
     """One agent on the status page: what it holds and what its node last said about it, or that it is idle."""
     said = ", ".join(x for x in (a.get("agent"), ago(a["last_seen_minutes"], "seen ") or "never seen") if x)
@@ -539,6 +590,8 @@ def agent_card(a) -> str:
         out.append(f"<div><span class='pill p-info'>working</span> <span class=id>{esc(d['task'])}</span> "
                    f"<span class=dim>{esc(d['role'])}"
                    + (f", try {esc(d['attempt'])}" if (d.get("attempt") or 1) > 1 else "") + "</span></div>")
+        if d["model"]:
+            out.append(f"<div class=dim>model: <span class=id>{esc(d['model'])}</span></div>")
         if d["title"]:
             out.append(f"<div class=ttl>{esc(d['title'])}</div>")
         out.append("<div class=dim>" + ", ".join(x for x in (
@@ -560,6 +613,10 @@ def agent_card(a) -> str:
         out.append("<div><span class='pill p-warn'>idle</span> <span class=dim>waiting for a task it can take</span></div>")
         if a["last"]:
             out.append(f"<div class=dim>last: {esc(a['last'])} ({esc(ago(a['last_minutes']))})</div>")
+    if not a["doing"] or not all(d["model"] for d in a["doing"]):       # else its tasks' own models say it
+        out.append("<div class=dim>" + ("latest models: " + ", ".join(
+            f"{esc(role)} <span class=id>{esc(r['model'])}</span>" for role, r in a["models"].items())
+            if a["models"] else "model: not reported") + "</div>")
     return "".join(out) + "</div>"
 
 

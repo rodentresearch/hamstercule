@@ -1297,7 +1297,10 @@ anew, which turns them off again. If your own `~/.claude/settings.json` turns th
   checked by a different model more often.
 - **Models per program.** `[models]` names Claude models (`model`, `effort`); `codex_model`, `agy_model` and so on
   name one for another program. A model meant for another program is not passed on, and the program's own
-  default is used. Codex gets `effort` as its reasoning effort; Antigravity as `--effort`.
+  default is used. Codex gets `effort` as its reasoning effort; Antigravity as `--effort`. The status page's
+  "Models" section shows, for each role, what `[models]` asks for beside the exact model that last ran it and on
+  which agents, and each agent's card shows its own. The exact names are the ones the agent programs report
+  themselves; where none did, the page says "not reported".
 - **Notes while it works.** Claude Code, Codex and Gemini CLI agents get notes left on their task within a tool
   call or two, through a hook (the plugin's; `ham hooks install` for the other two). Other agents read them when
   their board prompt says to (`ham notes <task>`) and when they run

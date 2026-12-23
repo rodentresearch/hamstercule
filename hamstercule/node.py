@@ -1057,11 +1057,12 @@ class Node:
         self.activity = {}          # task -> what its agent did since the last heartbeat (stream.Activity)
         self.refocusing = {}        # task -> its running agent's drive.Refocus (T212), while it runs
         self.watching = {}          # task -> its agent run's drive.CheckWatch (T214), until its result is sent
+        self.ran_with = {}          # task -> the exact model, program and effort of its agent's run (heard_model)
         self.load()
         self.harness = drive.harness(self.cfg.get("harness"), self.cfg.get("agent_cmd"))
 
     _MADE = {"mu": threading.RLock, "sending": threading.Lock, "orphans": set, "stops": dict, "refocusing": dict,
-             "watching": dict}
+             "watching": dict, "ran_with": dict}
 
     def __getattr__(self, name):
         """What __init__ makes, for a node put together without it (as tests do): made when first wanted."""
@@ -1117,6 +1118,13 @@ class Node:
     def called(self, t=None) -> str:
         """The name of that program, as Pool and Fleet have it."""
         return drive.harness_name(getattr(self.program(t), "name", None) or "")
+
+    def heard_model(self, t, model, program, effort=None):
+        """Keep what the hub is told of the run of the task `t` (`ran`, on its heartbeats and hand-in), for the
+        status page: its role, program and effort, and the exact model its program itself reported. `model` None: it
+        named none. Never the name [models] asked for."""
+        self.ran_with[t["id"]] = {"role": t.get("role"), "model": model, "program": drive.harness_name(program),
+                                  "effort": effort}
 
     def difficulty(self, tid) -> str | None:
         """How hard the board says the task `tid` is, in the hub's state as last brought here; None: it does not say."""
@@ -1850,7 +1858,8 @@ class Node:
                                      "attempt": lease["attempt"], **(used or {}),
                                      **({"model": named, "model_source": "reported" if model else "label"}
                                         if named else {}),
-                                     **({"scored": scored} if scored else {})})
+                                     **({"scored": scored} if scored else {}),
+                                     **({"ran": self.ran_with[tid]} if self.ran_with.get(tid) else {})})
         kept = ""
         if reply.get("ok") or "not leased" in reply.get("error", ""):
             if not reply.get("ok"):             # its lease ended first: the work is done all the same
@@ -2148,6 +2157,8 @@ class Node:
                 while attempt < 2:
                     attempt, began = attempt + 1, time.time()
                     ran = (agent or self.headless)(t)
+                    if agent is not None and getattr(ran, "program", None):     # headless has kept it already
+                        self.heard_model(t, ran.ran_model, ran.program.name, ran.effort)
                     now_used = self.context_used(t["id"], ran)     # what its agent used, told with the hand-in
                     used = {k: list(dict.fromkeys((used.get(k) or []) + now_used.get(k, []))) for k in now_used} \
                         if now_used else used
@@ -2305,6 +2316,7 @@ class Node:
                     pool.using.pop((pkey, t["id"]), None)
                 pool.give()
                 getattr(self, "activity", {}).pop(t["id"], None)
+                self.ran_with.pop(t["id"], None)
                 self.stops.pop(t["id"], None)       # a later lease of the task starts with an event of its own
                 with guard:
                     running.pop(t["id"], None)
@@ -2803,9 +2815,13 @@ class Node:
         resume = self.resumable(t, ws)
         if resume:
             print(f"  {t['id']}: carrying on session {resume}, cut off when this node stopped", flush=True)
-        def remember(**kw):                 # a record that cannot be written costs a resume, never the run
+        def remember(model=None, effort=None, **kw):    # a record that cannot be written costs a resume, never the run
+            if model:                       # its program named it as it started: told with the next heartbeat
+                self.heard_model(t, model, h.name, effort)
+                return
             with contextlib.suppress(OSError, HamError):
                 self.sessions(t["id"], lease=t.get("lease"), harness=h.name, state="running", **kw)
+        self.ran_with.pop(t["id"], None)    # an earlier attempt's
         try:
             ran = drive.run_task(ws, t, logs=self.dir / "logs", stop=stop, h=h, activity=act,
                                  steer=steer, resume=resume, started=remember,
@@ -2814,6 +2830,7 @@ class Node:
                                     {"copy_limit": self.copies} if self.copies is not None else {}),
                                  **({"refocus": refocus} if refocus is not None else {}),
                                  **({"watch": watch} if watch is not None else {}))
+            self.heard_model(t, getattr(ran, "ran_model", None), h.name, getattr(ran, "effort", None))
             # The process has exited: its run's final measure (ended) goes to the hub now, before the work is handed
             # in, with the refocus notes it was given and when its check first passed after its last edit (T214). A
             # beat that cannot be sent is kept in the outbox and sent ahead of the next envelope.
@@ -3191,6 +3208,9 @@ class Node:
                                         if isinstance(lease, dict) else 0,
                                         "commit": str(body["code"].get("commit") or "")[:40]
                                         if isinstance(body.get("code"), dict) else ""}
+            rw = self.ran_with.get(t)
+            if rw and rw["model"]:                  # the exact model its program has named
+                body["ran"] = rw
             out[t] = self.send("beat", body)
         return out
 
