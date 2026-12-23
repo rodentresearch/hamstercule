@@ -1,0 +1,34 @@
+{
+ "id": "K034",
+ "kind": "lesson",
+ "title": "ham meta scores a proposed harness patch through safety, replay and holdout, and keeps an archive: failed its check `te…",
+ "summary": "The check `tests` failed (exit 1) on the change merged onto the integration branch.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T046.do"
+ ],
+ "by": "hub",
+ "owner": "hub",
+ "t": 1798056531,
+ "status": "open",
+ "chars": 130,
+ "supersedes": [],
+ "trust": "provisional",
+ "behind": [
+  "swiftie-f9cb8e7a",
+  "Pommedeterre08314-d1061c99"
+ ],
+ "origin": {
+  "node": "hub",
+  "owner": "hub",
+  "hub": true,
+  "task": "T046.do",
+  "commit": "9b17114f0b320e00c171fe2430a5a7371e2ce64c"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}

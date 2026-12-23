@@ -3852,3 +3852,10 @@
 {"t": 1798056845, "event": "check_ran", "name": "tests", "commit": "5531e7a24e90d272562e58bc62efa13c4bfc8f09", "ok": false, "seconds": 304, "reused": false}
 {"t": 1798056845, "event": "compute_job", "job": "J6b6d932ce448", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798057148, "event": "compute_done", "job": "J6b6d932ce448", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798057149, "event": "check_ran", "name": "tests", "commit": "9b17114f0b320e00c171fe2430a5a7371e2ce64c", "ok": true, "seconds": 293, "reused": false}
+{"t": 1798057149, "event": "checked", "task": "T046", "name": "tests", "ok": false, "seconds": 304, "queued": 9}
+{"t": 1798057149, "event": "task_sent_back", "task": "T046", "why": ["the check `tests` failed on your change merged onto the integration branch (exit 1): === ERROR: test_cap_and_task_end_stop_running_copies (test_agents.WorkerCopies.test_cap_and_task_end_stop_running_copies) ---------------------------------------------------------------------- Traceback (most recent call last): File \"/home/ham/.cache/hamstercule/executor/ham-job-J635b589629be-ai4wg265/files/tests/test_agents.py\", line 115, in test_cap_and_task_end_stop_running_copies pid = int((root / \"pid\").read_text()) ValueError: invalid literal for int() with base 10: '' ---------------------------------------------------------------------- Ran 1 test in 0.114s FAILED (errors=1) FAILED (1)"]}
+{"t": 1798057149, "event": "lesson", "id": "K034", "what": "lesson", "title": "ham meta scores a proposed harness patch through safety, replay and holdout, and keeps an archive: failed its check `te…", "summary": "The check `tests` failed (exit 1) on the change merged onto the integration branch.", "node": "hub"}
+{"t": 1798057150, "event": "leased", "task": "T054.do", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1798057150, "event": "compute_job", "job": "Jb910f79983ed", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798057150, "event": "task_open", "task": "T046.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": false, "context": false, "refocus": true}}
