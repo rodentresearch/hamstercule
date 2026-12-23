@@ -61,7 +61,10 @@ DEFAULTS = {
               "acceptance_after": 5, "acceptance_range": [0.5, 2.0],
               "seed_files": 5, "seed_symbols": 3, "seed_ab": False, "codemap": True, "codemap_ab": False,
               "context_skill": True, "context_skill_ab": False, "context": False, "context_ab": False,
-              "feed": False, "feed_ab": False},
+              "feed": False, "feed_ab": False,
+              "dispatch": {"enabled": False, "soft_reserve_seconds": 60, "bandit": False, "affinity": {}},
+              "review_gate": {"enabled": False, "on_hot": True, "on_hard": False, "wait_alternate_seconds": 120},
+              "topology": {"enabled": False, "multi_file_threshold": 3, "min_subagents": 2, "max_subagents": 6}},
     "runner": {"wrap": "", "require_wrap": False},
     "compute": {"dockerfile": "", "image": "", "host_wait_minutes": 5, "node_seconds_per_day": 0, "node_jobs": 0},
     "autonomy": {"mode": "full", "review_online_window_seconds": 180, "plan_tries": 3},
@@ -79,6 +82,9 @@ class HamError(Exception):
     pass
 
 
+# The tables whose settings are known by name (`[board.dispatch]`), unlike `[board.checks]`, where the owner names them.
+_TABLES = (("board", "dispatch"), ("board", "review_gate"), ("board", "topology"))
+
 # section.key -> (a whole number?, least, greatest or None): the numbers a config.toml may give. 0 is "off" or
 # "unlimited" wherever the key says so; booleans are never numbers.
 _BOUNDS = {
@@ -91,6 +97,11 @@ _BOUNDS = {
     ("round", "min_comparisons"): (True, 2, None),
     ("compute", "node_seconds_per_day"): (True, 0, None),
     ("compute", "node_jobs"): (True, 0, None),
+    ("board", "dispatch", "soft_reserve_seconds"): (False, 0, 86400),
+    ("board", "review_gate", "wait_alternate_seconds"): (False, 0, 86400),
+    ("board", "topology", "multi_file_threshold"): (True, 2, None),
+    ("board", "topology", "min_subagents"): (True, 1, None),
+    ("board", "topology", "max_subagents"): (True, 1, None),
 }
 
 
@@ -174,6 +185,18 @@ def _kind(value) -> str:
     return type(value).__name__
 
 
+def _settings(path, section, table, given) -> dict:
+    """One of _TABLES as config.toml gives it, over its defaults. A name it does not have is refused: a misspelt one
+    would leave what it was meant to switch on quietly off."""
+    default = DEFAULTS[section][table]
+    for key, value in given.items():
+        if key not in default:
+            raise HamError(f"{path}: {section}.{table} has no setting {key!r}; it has {', '.join(default)}")
+        if _kind(value) != _kind(default[key]):
+            raise HamError(f"{path}: {section}.{table}.{key} must be {_kind(default[key])}, not {_kind(value)}")
+    return {**copy.deepcopy(default), **given}
+
+
 def load_config(path: Path) -> dict:
     try:
         user = tomllib.loads(path.read_text())
@@ -187,19 +210,29 @@ def load_config(path: Path) -> dict:
             if key in DEFAULTS[section] and _kind(value) != _kind(DEFAULTS[section][key]):
                 raise HamError(f"{path}: {section}.{key} must be {_kind(DEFAULTS[section][key])}, "
                                f"not {_kind(value)}")
+            if (section, key) in _TABLES:
+                values[key] = _settings(path, section, key, value)
         cfg[section].update(values)
     if cfg["problem"]["mode"] not in ("max", "min", "satisfy", "none"):
         raise HamError(f"{path}: problem.mode must be max, min, satisfy or none")
     if cfg["round"]["control"] not in ("", "independent", "random"):
         raise HamError(f'{path}: round.control must be "", "independent" or "random"')
-    for (section, key), (whole, least, most) in _BOUNDS.items():
-        v = cfg[section][key]
+    for name, (whole, least, most) in _BOUNDS.items():
+        v = cfg
+        for part in name:
+            v = v[part]
         ok = (_kind(v) == "a number" and (isinstance(v, int) or (not whole and math.isfinite(v)))
               and v >= least and (most is None or v <= most))
         if not ok:
             rng = f"from {least} to {most}" if most is not None else f"of at least {least}"
-            raise HamError(f"{path}: {section}.{key} must be a {'whole number' if whole else 'finite number'} {rng}, "
+            raise HamError(f"{path}: {'.'.join(name)} must be a {'whole number' if whole else 'finite number'} {rng}, "
                            f"not {v!r}")
+    if cfg["board"]["topology"]["max_subagents"] < cfg["board"]["topology"]["min_subagents"]:
+        raise HamError(f"{path}: board.topology.max_subagents must be at least board.topology.min_subagents")
+    for kind, families in cfg["board"]["dispatch"]["affinity"].items():
+        if not all(isinstance(f, str) for f in (families if isinstance(families, list) else [families])):
+            raise HamError(f"{path}: board.dispatch.affinity.{kind} must be a model family or a list of them, "
+                           f"not {families!r}")
     return cfg
 
 

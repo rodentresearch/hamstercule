@@ -38,7 +38,7 @@ import types
 import traceback
 import uuid
 
-from . import board, engine, feed, gate, githubapp, library, messages, render, selfupdate, standing
+from . import board, dispatch, engine, feed, gate, githubapp, library, messages, render, selfupdate, standing
 from .gitio import (CHAMPION, IDENT, NET, STATE, blob_sizes, git, git_rc, read_blobs, rev,  # noqa: F401
                     scrub_url, strip_workspace)  # (re-exported)
 from .ws import WS, HamError, Workspace, fingerprint
@@ -70,7 +70,7 @@ ABOUT_A_TASK = {"task_approved", "task_asked", "task_answered", "task_canceled",
                 "task_completed", "task_sent_back", "task_failed", "submitted", "task_nearby",
                 "task_clash", "task_overlap", "task_outside_scope", "task_flagged", "task_superseded",
                 "task_duplicate", "task_deferred", "task_woke", "lease_released",
-                "agent_activity"}
+                "review_asked", "task_reviewed", "review_skipped", "agent_activity"}
 
 
 RUN_ID = re.compile(r"[0-9a-f]{8,32}")
@@ -242,6 +242,7 @@ CODE_SHA = HEX40                        # a node's reported commit (`code.commit
 CODE_FLUSH = 60                         # seconds: local/node_code.json is rewritten for a record's time no oftener
 CODE_ONLINE = 600                       # a node heard from this recently is online (httpd.ONLINE_MINUTES)
 SEEN_FLUSH = 10                         # seconds between writes of seen.json: a request only notes the time
+ASKED = 120                             # seconds a node that asked for work is taken to wait for it
 RENEW_GRACE = 86400                     # seconds an old key still works after an agent got a new one
 
 
@@ -277,6 +278,9 @@ def log_line(e) -> str | None:
         "task_deferred": f"{task} deferred" + (f" until {time.strftime('%Y-%m-%d %H:%M', time.localtime(e['until']))}"
                                                if e.get("until") else ": woken"),
         "checked": f"{task} check `{e.get('name')}` " + ("passed" if e.get("ok") else "FAILED") + f" in {e.get('seconds', 0)}s",
+        "review_asked": f"{task} passed, and waits for a review by another model family than {e.get('family')}",
+        "task_reviewed": f"{task} reviewed by {who}: {e.get('verdict')}",
+        "review_skipped": f"{task} goes on without a review: {str(e.get('why', ''))[:200]}",
         "scored": (f"{e.get('source')} scored {e.get('score')}" if e.get("ok") else
                    f"{e.get('source')} did not pass the gate: {e.get('error', '')}"[:300])
                   + (" in the run's last evaluation" if e.get("final") else ""),
@@ -417,6 +421,7 @@ class Hub:
         self._snap = None
         self._snap_guard = threading.Lock()
         self._seen, self._seen_at, self._seen_guard = {}, 0.0, threading.Lock()
+        self.asking = {}                        # node -> (when it last asked for work or waited for it, how much)
         self.heard, self.heard_guard = {}, threading.Lock()     # MCP members' places in the log (see mcp.news)
         self.prechecked, self._pre_guard = {}, threading.Lock()     # submissions inspected before the lock
         self._code, self._code_flushed, self._code_guard = None, {}, threading.Lock()   # what each node runs
@@ -894,7 +899,7 @@ class Hub:
     def text_only(rec) -> bool:
         """A task whose whole output is text the hub can take in a call: no clone, evaluator or data needed."""
         return not rec.get("code") and "item" in rec and rec.get("role") not in (
-            "steward", "scout", "intake", "orchestrator", "brainstormer", "architect", "analyst")
+            "steward", "scout", "intake", "orchestrator", "brainstormer", "architect", "analyst", "board_reviewer")
 
     def barred(self, st, team, node, rec, people=None) -> bool:
         """Is this task not for this node because its person is a newcomer (standing.py)? They are given changes and
@@ -918,6 +923,7 @@ class Hub:
         snap = self._snap                       # a waiting node's poll passes the shared snapshot's rounds: the board
         if snap and snap[1].rounds is st:       # and the people of that same moment are at hand
             st, people = snap[1].board, snap[1].people
+            self.asking[node] = (now, (self.asking.get(node) or (0, 0))[1])      # it asked once, and waits
         m = team["members"].get(node) or {}
         if m.get("release_until", 0) > now:
             return False
@@ -929,6 +935,12 @@ class Hub:
         if cap not in m.get("roles", []) or inline and not self.text_only(rec) or not (m.get("qualified") or inline):
             return False
         if self.barred(st, team, node, rec, people):
+            return False
+        # A review is by another model family than its author's, or by nobody. The author's own node is not given it,
+        # whatever that runs now, nor is one that had it and handed in no verdict. `before` is board.review's.
+        if rec.get("role") == "board_reviewer" and (
+                node in (rec.get("author"), rec.get("last_node"), *rec.get("had", ()))
+                or board.family_name(m.get("family")) in ("", rec.get("avoid_family"), *rec.get("before", ()))):
             return False
         authors = self.judged(st, team, rec)
         if self.owner(team, node) not in authors:
@@ -963,6 +975,88 @@ class Hub:
             return False
         mine = (board.descriptor(self.ws, rec["item"]) or {}).get("scope")
         return bool(mine) and board.overlaps(mine, [p for s in board.busy_scopes(self.ws, turn.board, rec["item"]) for p in s])
+
+    # ---- which task a node is offered first --------------------------------
+    def offers(self, turn, node, now, inline):
+        """The open tasks in the order this node is offered them, as (task, why, takes): a review first, since a
+        finished change waits for it (board.reviews), then the oldest. With `[board.dispatch] enabled`, the places that
+        board tasks have in that order go to `picks`."""
+        tasks, on = turn.tasks, board.opted(self.ws, "dispatch")
+        review = lambda t: tasks[t].get("role") == "board_reviewer"
+        order = sorted((t for t, r in tasks.items() if r["state"] == "open"),
+                       key=lambda t: (not review(t), tasks[t].get("opened", 0), t))
+        places = dict.fromkeys(t for t in order if on and "item" in tasks[t] and not review(t))
+        picks = self.picks(turn, node, places, now, inline) if places else None
+        for t in order:
+            got = next(picks, None) if t in places else (t, "", None)
+            if got:
+                yield got
+
+    def picks(self, turn, node, tids, now, inline):
+        """These board tasks as dispatch.py gives them to this node, one after the other, as (task, why, takes): what
+        suits its model family first, and nothing that is kept, for `soft_reserve_seconds`, for another family with a
+        node free to take it (nor, if it runs older code than the hub, for its own). When there are such tasks, it ends
+        with (None, "", None). `takes(n)` says whether node n would be given the task by these rules: `on_want` leaves
+        it to no node that would leave it in its turn."""
+        conf = self.ws.cfg["board"]["dispatch"]
+        policy = dispatch.DispatchPolicy(conf["soft_reserve_seconds"], conf["affinity"])
+        hot = self.ws.cfg["board"].get("hot") or [] if any(k.endswith("/hot") for k in policy.affinity) else []
+        bandit, rows = board.bandit(self.ws) if conf["bandit"] else None, {}
+        for t in tids:
+            rec, d = turn.tasks[t], board.descriptor(self.ws, turn.tasks[t]["item"]) or {}
+            rows[t] = {"id": t, "kind": d.get("kind"), "difficulty": d.get("difficulty"),
+                       "opened": rec.get("opened", 0), "avoid_family": rec.get("avoid_family"),
+                       "hot": board.overlaps(d.get("scope") or [], hot)}
+        who = lambda n: {"node": n, "family": (turn.team["members"].get(n) or {}).get("family")}
+        free, me, kept = self.free_nodes(turn, rows, policy, now), who(node), False
+        leaves = lambda row, n: dispatch.held_for(row, who(n), free, now, policy)
+        takes = lambda row, n: not (leaves(row, n) or self.node_stale(n, now=now)[0] and leaves(row, ""))
+        may = [t for t in rows if turn.open(turn.tasks[t])
+               and self.eligible(turn.board, turn.team, node, t, turn.tasks[t], now, inline, turn.people)]
+        # Ranked once, then picked one by one: `on_want` may refuse any of them, and to look for the best of those that
+        # are left each time would take long on a full board.
+        for t in sorted(may, key=lambda t: -dispatch.score(rows[t], me, now, policy, bandit)):
+            tid, why = dispatch.pick_task_for_node([rows[t]], me, free, now, policy, bandit)
+            if tid and takes(rows[t], node):
+                yield tid, why, lambda n, row=rows[t]: takes(row, n)
+            else:
+                kept = True
+        if kept:
+            yield None, "", None
+
+    def free_nodes(self, turn, rows, policy, now) -> list:
+        """The members with places to fill, each with those of the open tasks `rows` that are kept for it: the oldest
+        that suit its model family, no more than it has places for. Nothing is kept for a node that is off, paused or
+        full, since it does not ask for work or is given none, nor for one that would leave the task to another in its
+        turn (`on_want`): one behind the hub's code, or with a machine less fit for it than another free one has. A task
+        that came back from a lease is kept for nobody: each time, it is as new, and it might come back for ever. One
+        found to clash with a change in flight is taken out of `rows`: nobody is given it now."""
+        members, live, free = turn.team["members"], self.reachable(now), []
+        leased = [r["node"] for r in turn.tasks.values() if r["state"] == "leased"]
+        owners = [self.owner(turn.team, n) for n in leased]
+        for n, m in members.items():
+            asked, want = self.asking.get(n) or (0, 0)
+            places = min(want - leased.count(n), self.cfg("max_leases") - owners.count(self.owner(turn.team, n)))
+            if places > 0 and abs(now - asked) < ASKED and n in live and not self.node_stale(n, now=now)[0]:
+                free.append({"node": n, "family": board.family_name(m.get("family")), "places": places, "tasks": set()})
+        has = lambda n: members[n["node"]].get("hardware") or {}
+        power = {"gpu": lambda n: bool(has(n).get("gpus")), "cpu-heavy": lambda n: has(n).get("cpus") or 0}
+        for t, row in list(rows.items()):
+            rec, suits, avoided = turn.tasks[t], policy.preferred(row), policy.avoided(row)
+            if "leased_at" in rec:
+                continue
+            suited = lambda n: n["family"] in suits or avoided and n["family"] not in ("", *avoided)
+            fit = power.get(rec.get("compute"))         # then a better machine counts, of whatever family
+            can = [n for n in free if len(n["tasks"]) < n["places"] and (fit or suited(n))
+                   and self.eligible(turn.board, turn.team, n["node"], t, rec, now, people=turn.people)]
+            if fit:
+                best = max(map(fit, can), default=0)
+                can = [n for n in can if fit(n) == best and suited(n)]
+            if can and self.clashes(turn, rec):
+                del rows[t]
+            elif can:
+                min(can, key=lambda n: [*suits, n["family"]].index(n["family"]))["tasks"].add(t)
+        return free
 
     def ttl(self, rec) -> int:
         return int(max(self.cfg("lease_floor_minutes"), rec.get("minutes", 0) * self.cfg("lease_slack")) * 60)
@@ -1223,9 +1317,15 @@ class Hub:
             gate = f"this node is paused after quick or quit-at-once give-backs until {members[node]['release_until']}"
         stale = lambda n: self.node_stale(n, around, now)[0]
         lagging = not gate and stale(node)
-        for _, tid in sorted((r.get("opened", 0), t) for t, r in turn.tasks.items() if r["state"] == "open"):
-            if len(held) >= want or owned >= self.cfg("max_leases") or gate:
+        self.asking[node] = (now, 0 if gate or inline else want)
+        full = lambda: bool(gate) or len(held) >= want or owned >= self.cfg("max_leases")
+        kept = False                                    # does dispatch leave the open tasks to other nodes for now?
+        for tid, why, takes in () if full() else self.offers(turn, node, now, inline):
+            if full():
                 break
+            if tid is None:
+                kept = True
+                continue
             rec, st = turn.tasks[tid], turn.board       # both states hold the one lease table
             if turn.open(rec) and self.eligible(st, turn.team, node, tid, rec, now, inline, turn.people) and not self.clashes(turn, rec):
                 # Two drafts of a round, two drafts to verify: better done by two owners than
@@ -1286,6 +1386,7 @@ class Hub:
                            and x.get("qualified") and now - (around.get(n) or 0) <= 120
                            and self.owner(turn.team, n) not in self.judged(st, turn.team, rec)
                            and not self.barred(st, turn.team, n, rec, turn.people)
+                           and (takes is None or takes(n))
                            for n, x in members.items()):
                         continue
                 if group:
@@ -1295,7 +1396,7 @@ class Hub:
                            base=self.base(turn, rec),
                            self_check=self.owner(turn.team, node) in self.judged(st, turn.team, rec))
                 rec.pop("ceiling", None)        # an earlier lease's first ceiling never caps this one (expire)
-                self.ws.event("leased", task=tid, node=node)
+                self.ws.event("leased", task=tid, node=node, **({"dispatch": why} if why else {}))
                 held.append(tid)
                 owned += 1
         leases = [{"task": t, **{k: turn.tasks[t][k] for k in ("lease", "until", "base", "role", "attempt")}}
@@ -1307,7 +1408,8 @@ class Hub:
             reason = ("this node is not qualified: run `ham join` again" if not (member.get("qualified") or inline) else
                       f"the run is {status}" if status != "running" else
                       self.waits_for_owner(turn, node) or
-                      "no open task matches this node's roles right now")
+                      ("the open tasks are kept, for a moment, for a node of another model family" if kept else
+                       "no open task matches this node's roles right now"))
         return {"ok": True, "leases": leases, "reason": reason, "status": status,
                 "qualified": bool(member.get("qualified")), **self.code_reply(),
                 "hub_paths": {"root": str(self.ws.root), "ham": str(render.HAM)}}   # what render.portable writes
@@ -1503,8 +1605,13 @@ class Hub:
         if errors:
             return {"ok": False, "error": "the submission was refused", "problems": errors[:20]}
         git(self.root, "update-ref", f"refs/ham/kept/{task_branch(self.ws, rec, tid, attempt)}", sha)
-        if "item" in rec:               # whose files the task's folder holds from now on (standing.private)
-            turn.board["items"][rec["item"]]["brought"] = {"by": node, "sub": sha}
+        if "item" in rec and rec.get("role") != "board_reviewer":   # whose files the task's folder holds from now on
+            item = turn.board["items"][rec["item"]]
+            last, came = item.get("brought") or {}, {"by": node, "sub": sha}                    # (standing.private)
+            if board.opted(self.ws, "dispatch") or board.opted(self.ws, "review_gate"):     # the node may run another
+                came["family"] = board.family_name(turn.team["members"][node].get("family"))    # program tomorrow
+                came["before"] = sorted({*last.get("before", ()), last.get("family", "")} - {""})   # earlier attempts'
+            item["brought"] = came
         self.unbeat(tid, rec.get("lease"))
         turn.team["members"][node].update(quick_releases=[], quit_releases=0, release_backoffs=0)
         rec.update(state="submitted", node=node, sub=sha, until=0, expired_in_a_row=0, given_back={},
@@ -2081,7 +2188,7 @@ class Hub:
         errors, take, content = pre or self.inspect(task, rec, sha)
         if errors:
             return errors
-        if st is not None and "item" in rec:
+        if st is not None and "item" in rec and rec.get("role") != "board_reviewer":    # whose files stay the author's
             self.clear_private(st, rec["item"])
         home = self.ws.dir.resolve()
         for path, blob in take:
@@ -2101,6 +2208,8 @@ class Hub:
             sub = (turn.tasks.get(rec["judges"][0]) or {}).get("sub")
             if sub:
                 return sub
+        if rec["role"] == "board_reviewer":     # from the change as it would land, which the hub's check passed
+            return turn.board["items"][rec["item"]]["cand"]
         mate = turn.tasks.get(rec["pair"]) if rec.get("pair") else None
         if mate and mate.get("base"):       # a blind pair starts from the same code, whatever landed in between
             return mate["base"]
@@ -2587,6 +2696,7 @@ class Hub:
                 st = board.load(self.ws)
                 standing.hold_tasks(self, st, now)
                 board.follow_jobs(self, st)
+                board.reviews(self, st, now)
                 board.step(self.ws, st, now)
                 try:        # before anything a triage made is saved, and so could be handed out
                     standing.trace(self, st)
@@ -2693,7 +2803,7 @@ class Hub:
         if not library.blob_path(self.ws, str(body.get("tar"))).is_file():
             return 400, {"error": "tar: upload the job's files first (POST /v1/blob)"}
         role = rec.get("role")
-        priority = ("verify" if role == "verifier" else
+        priority = ("verify" if role in ("verifier", "board_reviewer") else
                     "train" if role in ("worker", "prover") else "speculative")
         try:
             job = self.compute.submit(node, body, priority, tid or None, lease or None)
@@ -2831,6 +2941,12 @@ class Hub:
             self.serving = None
             raise HamError("this workspace is already being served by another `ham hub serve`")
         board.forget_checks(self.ws)            # the hub before this one may have been killed in the middle of one
+        window = self.ws.cfg["autonomy"]["review_online_window_seconds"]
+        if board.opted(self.ws, "review_gate") and self.clock() - max(self.seen().values(), default=0) > window:
+            with self.ws.lock():                # it was off so long that no node is online
+                st = board.load(self.ws)
+                if board.wait_anew(st):
+                    board.save(self.ws, st)
 
     def served_elsewhere(self) -> bool:
         if self.serving:
