@@ -2834,3 +2834,8 @@
 {"t": 1798016966, "event": "task_posted", "task": "T041", "by": "hub", "approved": true}
 {"t": 1798016966, "event": "task_open", "task": "T041.do", "cap": "plan"}
 {"t": 1798016967, "event": "leased", "task": "T041.do", "node": "CrippledJevil-72fa751a"}
+{"t": 1798016970, "event": "task_flagged", "task": "T036", "node": "swiftie-f9cb8e7a", "check": "tests"}
+{"t": 1798016970, "event": "task_posted", "task": "T042", "by": "hub", "approved": true}
+{"t": 1798016970, "event": "task_steered", "task": "T036", "by": "T042"}
+{"t": 1798016970, "event": "task_open", "task": "T042.do", "cap": "plan"}
+{"t": 1798016970, "event": "leased", "task": "T042.do", "node": "swiftie-f9cb8e7a"}

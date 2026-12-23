@@ -1,0 +1,11 @@
+{
+ "id": "T042",
+ "title": "Decide for T036: Clamp agy max effort to xhigh and retry with highest supported effort on model effort errors",
+ "body": "",
+ "kind": "steer",
+ "check": null,
+ "deps": [],
+ "posted_by": "hub",
+ "posted": 1798016970,
+ "target": "T036"
+}

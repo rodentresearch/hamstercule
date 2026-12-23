@@ -802,12 +802,15 @@
    "done": 1798016035
   },
   "T036": {
-   "state": "open",
+   "state": "input-required",
    "attempt": 1,
    "why": [],
    "reviews": [],
    "approved": "c8645f0fce09639f",
-   "auto": true
+   "auto": true,
+   "asked_by": "swiftie-f9cb8e7a",
+   "flagged": "The check 'tests' cannot pass within the declared scope: tests/test_agents.py:1820 asserts task_model(agy, effort max) == (None, 'max'), which is the behaviour T036 asks to change to 'xhigh'. Please add tests/test_agents.py to the scope (ham task scope T036 --scope hamstercule/drive.py --scope tests",
+   "steered": 1
   },
   "T037": {
    "state": "completed",
@@ -920,441 +923,18 @@
    "reviews": [],
    "approved": "ab8f8ffc74021ae3",
    "auto": true
+  },
+  "T042": {
+   "state": "open",
+   "attempt": 1,
+   "why": [],
+   "reviews": [],
+   "approved": "da46bfd769a2c0a8",
+   "auto": true
   }
  },
  "blocked": "",
  "tasks": {
-  "T036.do": {
-   "state": "leased",
-   "attempt": 1,
-   "try": 1,
-   "for": 1,
-   "item": "T036",
-   "node": "swiftie-f9cb8e7a",
-   "lease": "b84107ff",
-   "until": 1798021739,
-   "expiries": 0,
-   "base": "3e868bd580919bba59667eea0c5637da14d3c138",
-   "sub": null,
-   "opened": 1798010401,
-   "errors": [],
-   "last_node": null,
-   "role": "worker",
-   "cap": "build",
-   "judges": [],
-   "files": [
-    ".hamstercule/board/T036/report.md",
-    ".hamstercule/board/T036/lessons.json"
-   ],
-   "prefixes": [
-    ".hamstercule/board/T036/files/"
-   ],
-   "code": true,
-   "minutes": 45,
-   "lessons": [
-    "K012"
-   ],
-   "seed": {
-    "files": [
-     {
-      "path": "hamstercule/drive.py",
-      "why": "named in the task",
-      "syms": [
-       [
-        "login_needed",
-        2322
-       ],
-       [
-        "run_task",
-        1712
-       ],
-       [
-        "task_model",
-        1167
-       ]
-      ]
-     },
-     {
-      "path": "tests/test_local_copies.py",
-      "why": "a name in the task is defined here",
-      "syms": [
-       [
-        "LocalCopies",
-        21
-       ],
-       [
-        "LocalCopies.run_task",
-        56
-       ],
-       [
-        "LocalCopies.test_the_nodes_own_limit_reaches_its_agents_and_no_other_node",
-        110
-       ]
-      ]
-     },
-     {
-      "path": "hamstercule/node.py",
-      "why": "changed by similar tasks",
-      "syms": [
-       [
-        "Node",
-        495
-       ],
-       [
-        "Node.ready",
-        2342
-       ],
-       [
-        "Node.way_out",
-        2266
-       ]
-      ]
-     },
-     {
-      "path": "hamstercule/routing.py",
-      "why": "changed by similar tasks",
-      "syms": [
-       [
-        "RouteRule",
-        68
-       ],
-       [
-        "RouteRule.__post_init__",
-        79
-       ],
-       [
-        "resolve_route",
-        196
-       ]
-      ]
-     },
-     {
-      "path": "tests/test_routing.py",
-      "why": "changed by similar tasks",
-      "syms": [
-       [
-        "Precedence",
-        59
-       ],
-       [
-        "Fallback",
-        97
-       ],
-       [
-        "Precedence.test_defaults_fill_only_what_the_rule_leaves_out",
-        80
-       ]
-      ]
-     }
-    ],
-    "notes": [
-     {
-      "task": "T020",
-      "title": "Add opt-in (role, kind, difficulty) to (harness, model, effort, copies) routing module",
-      "files": [
-       "hamstercule/routing.py",
-       "tests/test_routing.py"
-      ],
-      "note": "",
-      "anchors": [
-       "DID add a pure routing module: rules by role, kind and difficulty to harness, model, effort and copies; not wired in yet",
-       "WHERE hamstercule/routing.py:68 RouteRule",
-       "WHERE hamstercule/routing.py:142 RoutingPolicy",
-       "WHERE hamstercule/routing.py:196 resolve_route",
-       "VERIFY python3 -m unittest tests/test_routing.py"
-      ]
-     },
-     {
-      "task": "T017",
-      "title": "Allow per-node local override of worker subagent copies (HAM_COPIES / --copies / node.json) without affecting other members",
-      "files": [
-       "hamstercule/drive.py",
-       "hamstercule/node.py",
-       "tests/test_local_copies.py"
-      ],
-      "note": "",
-      "anchors": [
-       "DID added a per-node limit on `ham copy`, from the flag, environment or node.json",
-       "WHERE hamstercule/drive.py:1941 own_copies",
-       "WHERE hamstercule/node.py:2342 Node.ready",
-       "WHERE hamstercule/cli.py:2658 _keep_copies",
-       "VERIFY ham compute run --heavy -- python3 tests/run.py -j 8 test_local_copies"
-      ]
-     }
-    ],
-    "ranked": [
-     "hamstercule/drive.py",
-     "tests/test_local_copies.py",
-     "hamstercule/node.py",
-     "hamstercule/routing.py",
-     "tests/test_routing.py",
-     "INFO.md",
-     "hamstercule/dispatch.py",
-     "tests/test_agents.py",
-     "hamstercule/templates/config.toml",
-     "hamstercule/service.py",
-     "tests/test_team.py",
-     "tests/test_dispatch.py",
-     "tests/test_join_choice.py",
-     "tests/test_stream.py",
-     "tests/test_install_reuse.py",
-     "tests/test_service_health.py",
-     "plan.md",
-     "tests/test_join_summary.py",
-     "tests/test_egress.py",
-     "tests/test_board.py",
-     "hamstercule/topology.py",
-     "hamstercule/engine.py",
-     "hamstercule/mcp.py",
-     "hamstercule/metrics.py",
-     "hamstercule/stream.py",
-     "hamstercule/autoscale.py",
-     "hamstercule/census.py",
-     "hamstercule/compute.py",
-     "hamstercule/hubs.py",
-     "deploy/README.md",
-     "ONBOARDING.md",
-     "hamstercule/ws.py",
-     "hamstercule/library.py",
-     "tests/test_seed.py",
-     "tests/test_security.py",
-     "hamstercule/httpd.py",
-     "tests/test_fix_c.py",
-     "tests/test_metrics.py",
-     "hamstercule/islands.py",
-     "tests/test_fix_f.py",
-     "hamstercule/instructions.py",
-     "tests/test_topology.py",
-     "hamstercule/render.py",
-     "skills/work/SKILL.md",
-     "tests/test_node_update.py",
-     "tests/test_progress.py",
-     "tests/test_macos_sandbox.py",
-     "hamstercule/selfupdate.py",
-     "hamstercule/egress.py",
-     "tests/test_autoscale.py",
-     "hamstercule/novelty.py",
-     "hamstercule/context.py",
-     "hamstercule/meta_safety.py",
-     "hamstercule/web.py",
-     "tests/test_board_more.py",
-     "hamstercule/integrations.py",
-     "tests/test_platform.py",
-     "hamstercule/ablation.py",
-     "tests/test_fences.py",
-     "hamstercule/gates.py",
-     "tests/test_compute_cluster.py",
-     "hamstercule/executor.py",
-     "tests/test_rounds.py",
-     "PLATFORM.md",
-     "tests/test_stopnote.py",
-     "README.md",
-     "hamstercule/actions.py",
-     "tests/test_drive.py",
-     "tests/test_next_ident.py",
-     "hamstercule/seed.py",
-     "hamstercule/codemap.py",
-     "hamstercule/meta_pareto.py",
-     "tests/test_skills.py",
-     "tests/test_node.py",
-     "tests/test_next_replay.py",
-     "tests/test_fix_e.py",
-     "tests/test_refocus.py",
-     "hamstercule/messages.py",
-     "tests/test_fix_a.py",
-     "skills/join/SKILL.md",
-     "tests/test_ablation.py",
-     "hamstercule/gate.py",
-     "hamstercule/prompts/board_triage.md",
-     "hamstercule/prompts/verifier.md",
-     "hamstercule/discord.py",
-     "skills/share/SKILL.md",
-     "hamstercule/invites.py",
-     "tests/test_islands.py",
-     "install.sh",
-     "hamstercule/prompts/board_intake.md",
-     "hamstercule/standing.py",
-     "tests/test_census.py",
-     "tests/test_fix_d.py",
-     "tests/test_provenance.py",
-     "hamstercule/prompts/planner.md",
-     "skills/setup/SKILL.md",
-     "tests/fake_agent.py",
-     "tests/test_handoffs.py",
-     "tests/test_fix_b.py",
-     "hamstercule/sources.py",
-     "skills/library/SKILL.md",
-     "hamstercule/prompts/guide.md",
-     "skills/post/SKILL.md",
-     "tests/test_meta_safety.py",
-     "hamstercule/tailscale.py",
-     "hamstercule/githubapp.py",
-     "tests/test_meet.py",
-     "hamstercule/skills.py",
-     "tests/test_meta_pareto.py",
-     "tests/test_private_state.py",
-     "hamstercule/prompts/prover.md",
-     "tests/test_codemap.py",
-     "hamstercule/adopt.py",
-     "tests/test_mcp.py",
-     "hamstercule/lineage.py",
-     "skills/run/SKILL.md",
-     "tests/test_next_release.py",
-     "hamstercule/loop.py",
-     "deploy/stage-release.sh",
-     "hamstercule/prompts/_frame.md",
-     "tests/test_screen.py",
-     "tests/test_context.py",
-     "tests/test_next_integrated.py",
-     "tests/load.py",
-     "tests/test_gate_review.py",
-     "hamstercule/prompts/loop_blueprint.md",
-     "tests/test_stat_gates.py",
-     "deploy/release.md",
-     "deploy/pve-hub.sh",
-     "hamstercule/feed.py",
-     "tests/test_parallel_queue.py",
-     "tests/test_newcomer_influence.py",
-     "tests/test_invites.py",
-     "tests/test_newcomer_planners.py",
-     "deploy/proxmox-cluster-setup.sh",
-     "tests/test_agy_sandbox.py",
-     "tests/test_prompts.py",
-     "tests/test_next_vm.py",
-     "tests/test_next_monitor.py",
-     "tests/test_next_isolation.py",
-     "tests/test_standing.py",
-     "hamstercule/replay.py",
-     "tests/test_next_budget.py",
-     "tests/test_feed.py",
-     "deploy/pve-hub.md",
-     "tests/test_http.py",
-     "deploy/ham-up@.service",
-     "hamstercule/prompts/_sources.md",
-     "tests/test_next_signals.py",
-     "tests/test_newcomer_stream.py",
-     "tests/run.py",
-     "tests/test_hostile_outputs.py",
-     "hamstercule/signals.py",
-     "tests/test_novelty.py",
-     "skills/inbox/SKILL.md",
-     "hamstercule/gitio.py",
-     "tests/test_next_deploy.py",
-     "tests/test_join_dir.py",
-     "deploy/ham-node@.service",
-     "hamstercule/askpeer.py",
-     "hamstercule/prompts/loop_research.md",
-     "tests/test_next_blind.py",
-     "tests/test_wide_scope.py",
-     "skills/adopt/SKILL.md",
-     "tests/test_next_stage.py",
-     "hamstercule/monitor.py",
-     "hamstercule/prompts/board_scout.md",
-     "hamstercule/prompts/board_do.md",
-     "hamstercule/prompts/loop_brainstorm.md",
-     "tests/test_newcomer_record.py",
-     "tests/test_newcomer_ways.py",
-     "examples/binpack/README.md",
-     "hamstercule/prompts/loop_feedback.md",
-     "tests/test_askpeer.py",
-     "hamstercule/prompts/loop_test.md",
-     "hamstercule/peers.py",
-     "tests/test_next_wrap.py",
-     "tests/test_next_provenance.py",
-     "hamstercule/audits.py",
-     "tests/test_newcomer_tasks.py",
-     "deploy/provision-hub-vm.md",
-     "tests/test_mirror_retry.py",
-     "deploy/provision-hub-vm.sh",
-     "deploy/ham-hub@.service",
-     "deploy/ham-executor.service",
-     "tests/test_research_summary.py",
-     "deploy/ham-agent@.service",
-     "hamstercule/prompts/board_steer.md",
-     "tests/test_lineage.py",
-     "hamstercule/prompts/writer.md",
-     "hamstercule/templates/problem.md",
-     "hamstercule/templates/ham-check.yml",
-     ".github/workflows/ham-check.yml",
-     "tests/test_scope_busy.py",
-     "tests/test_task_scope.py",
-     "tests/test_independent_dead_ends.py",
-     "tests/test_research_flow.py",
-     "tests/test_next_config.py",
-     "tests/test_blind_prompt.py",
-     "tests/test_audit_sampling.py",
-     "deploy/ham-index.service",
-     "tests/test_clone_paths.py",
-     "hamstercule/prompts/reviewer.md",
-     "examples/binpack/problem.md",
-     "hamstercule/prompts/board_frame.md",
-     "hamstercule/prompts/final_auditor.md",
-     "tests/test_recall.py",
-     "examples/noisy-metric/README.md",
-     ".github/workflows/land-tasks.yml",
-     "examples/noisy-metric/cv_score.py",
-     "tests/test_research_config.py",
-     "hamstercule/prompts/board_research.md",
-     "hooks/hooks.json",
-     ".claude-plugin/plugin.json",
-     ".claude-plugin/marketplace.json",
-     "examples/binpack/tools/score.py",
-     "hamstercule/__main__.py",
-     "hamstercule/__init__.py",
-     "examples/binpack/baseline.json",
-     "examples/binpack/data/items.json"
-    ],
-    "named": [
-     "hamstercule/drive.py"
-    ],
-    "head": "b9fcdad2fd9b385d5ccad5f20a759d280ce86d4e"
-   },
-   "context_skill_off": true,
-   "context": {
-    "t": 1798010401,
-    "budget": 5000,
-    "items": [
-     {
-      "source": "anchor",
-      "id": "T017",
-      "score": 1.1793,
-      "rel": 0.34,
-      "line": "- T017 (earlier task: Allow per-node local override of worker subagent copies (HA…; changed `hamstercule/drive.py`, `hamstercule/node.py`, `tests/test_local_copies.py`): <member-notes>DID added a per-node limit on `ham copy`, from the flag, environment or node.json | WHERE hamstercule/drive.py:1941 own_copies | WHERE hamstercule/node.py:2342 Node.ready | WHERE hamstercule/cli.py:2658 _keep_copies | VERIFY ham compute run --heavy -- python3 tests/run.py -j 8 test_local_copies</member-notes>"
-     },
-     {
-      "source": "anchor",
-      "id": "T020",
-      "score": 1.1486,
-      "rel": 0.31,
-      "line": "- T020 (earlier task: Add opt-in (role, kind, difficulty) to (harness, model, eff…; changed `hamstercule/routing.py`, `tests/test_routing.py`): <member-notes>DID add a pure routing module: rules by role, kind and difficulty to harness, model, effort and copies; not wired in yet | WHERE hamstercule/routing.py:68 RouteRule | WHERE hamstercule/routing.py:142 RoutingPolicy | WHERE hamstercule/routing.py:196 resolve_route | VERIFY python3 -m unittest tests/test_routing.py</member-notes>"
-     },
-     {
-      "source": "team",
-      "id": "to-drewshulman63-gmail.com-cfe9f3b3#1",
-      "score": 0.8062,
-      "rel": 0.618,
-      "line": "- to-drewshulman63-gmail.com-cfe9f3b3#1 (node-backoff on the to-drewshulman63-gmail.com-cfe9f3b3 thread from the hub): <member-notes>Node CrippledJevil-72fa751a's agent quit at once (no tool calls) 3 times in a row; paused for 60 seconds. Check its agent program (usage, login, CLI). Last: its agent quit at once (2.6 s, no tool calls); its last output: {\"conversation_id\": \"\", \"status\": \"ERROR\", \"response\": \"\", \"error\": \"invalid model selection (--model \\\"\\\" --effort \\\"max\\\"): gemini-4-neon has no \\\"max\\\" effort (available: low, medium, high, xhigh)\"; its output was not valid: missing file: .hamstercule/board/T010/r; what its…</member-notes>"
-     },
-     {
-      "source": "lesson",
-      "id": "K012",
-      "score": 0.4412,
-      "rel": 0.332,
-      "line": "- K012 (pitfall; helped 0, hurt 0): <shared-entry id=\"K012\" from=\"the hub, from the reason a task was sent back\" trust=\"provisional\">Allow per-node local override of worker subagent copies (HAM_COPIES / --copies / node.json) without affecting other mem…. The check `tests` failed (exit 1) on the change merged onto the integration branch.</shared-entry>"
-     }
-    ]
-   },
-   "arms": {
-    "seed": true,
-    "map": true,
-    "skill": false,
-    "context": true,
-    "refocus": true
-   },
-   "leased_at": 1798016339,
-   "self_check": false,
-   "ceiling": 1798021739
-  },
   "T041.do": {
    "state": "leased",
    "attempt": 1,
@@ -1380,6 +960,33 @@
    "code": false,
    "minutes": 30,
    "leased_at": 1798016967,
+   "self_check": false
+  },
+  "T042.do": {
+   "state": "leased",
+   "attempt": 1,
+   "try": 1,
+   "for": 1,
+   "item": "T042",
+   "node": "swiftie-f9cb8e7a",
+   "lease": "76b92f5a",
+   "until": 1798020570,
+   "expiries": 0,
+   "base": "2d747bad462a2872418e483620440608e336d8c6",
+   "sub": null,
+   "opened": 1798016970,
+   "errors": [],
+   "last_node": null,
+   "role": "orchestrator",
+   "cap": "plan",
+   "judges": [],
+   "files": [
+    ".hamstercule/board/T042/decision.json"
+   ],
+   "prefixes": [],
+   "code": false,
+   "minutes": 30,
+   "leased_at": 1798016970,
    "self_check": false
   }
  },

@@ -1,0 +1,14 @@
+{
+ "id": "T042.do",
+ "role": "orchestrator",
+ "attempt": 1,
+ "outputs": {
+  "decision": ".hamstercule/board/T042/decision.json"
+ },
+ "ctx": {
+  "item": "T042",
+  "part": "do",
+  "kind": "steer",
+  "title": "Decide for T036: Clamp agy max effort to xhigh and retry with highest supported effort on model effort errors"
+ }
+}
