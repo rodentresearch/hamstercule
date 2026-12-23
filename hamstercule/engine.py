@@ -7,22 +7,29 @@ a driver that crashes or loses its context resumes by calling `step()` again.
 """
 from __future__ import annotations
 
+import contextlib
+import copy
 import functools
 import hashlib
 import json
+import pickle
 import random
 import re
+import secrets
+import shutil
 import statistics
+import subprocess
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from . import audits, gate, messages, render
 from .standing import ids_in, named_withheld     # `standing` is a run's standing instructions here
-from .ws import WS, HamError, Workspace
+from .ws import WS, HamError, Workspace, fingerprint
 
-ROUND_PHASES = ["survey", "plan", "literature", "prove", "verify"]
+ROUND_PHASES = ["survey", "plan", "literature", "prove", "verify", "ablate"]     # ablate: only with [ablation] enabled
 FINAL_PHASES = ["rescore", "write", "final_audit"]
 DRAFT_STATUSES = ("complete", "partial", "in_progress", "abandoned")
 SEVERITIES = ("fatal", "major", "minor")
@@ -35,6 +42,7 @@ def rid(n: int) -> str:
 
 
 key = render.key    # how an attempt is named everywhere: R002/P1
+stands = render.stands      # its artifact and score, as reduced when it was
 
 
 @dataclass
@@ -538,7 +546,7 @@ def archive(ws, rec=None) -> list:
     has just read it."""
     out = [e for e in (ws.record() if rec is None else rec) if e.get("gate_ok") and e.get("artifact")
            and not any(o.get("severity") == "fatal" for o in e["objections"])]
-    return sorted(out, key=lambda e: e["gate_score"], reverse=ws.cfg["problem"]["mode"] != "min")
+    return sorted(out, key=lambda e: stands(e)[1], reverse=ws.cfg["problem"]["mode"] != "min")
 
 
 def words(label) -> set:
@@ -601,10 +609,10 @@ def starts(ws, st, asked) -> list:
         mine = kids.get(k, [])
         return len(mine) >= 3 and not any(gate.better(c.get("gate_score"), score, mode) for c in mine)
     held = next((e for e in rec if key(e) == champ), None)
-    lead = [champ] if champ and not stuck(champ, (held or {}).get("gate_score", (st.get("champion") or {}).get("score"))) else []
+    lead = [champ] if champ and not stuck(champ, stands(held)[1] if held else (st.get("champion") or {}).get("score")) else []
     best = {family(held): champ} if held and lead else {}   # the champion stands for its own family
     for e in arch:                              # the best entry of each other method family, best family first
-        if key(e) != champ and not stuck(key(e), e["gate_score"]):
+        if key(e) != champ and not stuck(key(e), stands(e)[1]):
             best.setdefault(family(e), key(e))
     top = (lead + [k for k in best.values() if k != champ])[:3]
     now, more = stage(ws, st, rec), ws.cfg["round"]["explore"]
@@ -706,7 +714,7 @@ def reserve(ws, st, tid, label, now) -> tuple:
     named = messages.label(fam)
     if twin:
         return True, (f"{key(twin)} already tried nearly this: [{messages.label(twin['approach'])}], which ended {twin['status']}"
-                      + (f" at gate score {twin['gate_score']}" if twin.get("gate_score") is not None else "")
+                      + (f" at gate score {stands(twin)[1]}" if stands(twin)[1] is not None else "")
                       + f".\nIts draft: {twin['draft']}\nChoose another approach. Or keep this one, and say in "
                       "claim.json under `differs` what you change and why that result does not apply to your attempt.")
     same = [key(e) for e in earlier if family(e) == fam]
@@ -749,7 +757,8 @@ def finalists(ws, st) -> list:
     for e in acc[:3]:
         g = ws.read_json(ws.p("final", f"rescore.{key(e).replace('/', '-')}.json"))
         if g is None or g.get("ok"):            # a candidate the last evaluation failed is not presented
-            out.append({"id": key(e), "artifact": e["artifact"], "score": g["score"] if g else e["gate_score"],
+            art, score = stands(e)
+            out.append({"id": key(e), "artifact": art, "score": g["score"] if g else score,
                         "fresh": g is not None, "approach": e.get("approach", "")})
     return sorted(out, key=lambda f: f["score"], reverse=mode != "min")
 
@@ -912,12 +921,14 @@ def pending_gates(ws, st, settled_only=False) -> list:
     r, todo = st["round"], []
     if st["phase"] == "rescore":
         champ = st.get("champion") or {}
+        reduced = {key(e): e for e in ws.record() if (e.get("ablation") or {}).get("adopted")}
         for f in finalists(ws, st):
             path = ws.p("final", f"rescore.{f['id'].replace('/', '-')}.json")
             # the champion's own artifact path may have been written over by a later round: its stored copy was not
             art = champ["stored"] if f["id"] == champ.get("source") and champ.get("stored") else f["artifact"]
             if not path.exists():
-                todo.append({"path": path, "artifact": art, "source": f["id"], "final": True})
+                todo.append({"path": path, "artifact": art, "source": f["id"], "final": True,
+                             "of": reduced.get(f["id"])})
         return todo
     for s in slots(ws, r):
         if settled_only and task_field(st, f"{rid(r)}.prove.{s['slot']}", "state") != "done":
@@ -932,10 +943,16 @@ def pending_gates(ws, st, settled_only=False) -> list:
 def evaluate(ws, job, incumbent) -> dict:
     """Score one candidate with the frozen evaluator. A candidate that would replace the champion is scored
     eval.confirm times in all and its score is the mean: one lucky run of a noisy evaluator promotes nothing.
-    The last evaluation of a run uses eval.final_cmd when there is one."""
+    The last evaluation of a run uses eval.final_cmd when there is one. An attempt that ablation reduced (`of`) is then
+    scored as it was handed in too, since that command may see what the evaluator did not; the better result counts."""
     cfg, mode = ws.cfg["eval"], ws.cfg["problem"]["mode"]
     if job.get("final"):
-        return gate.run_eval(ws, job["artifact"], cfg["final_cmd"] or None)
+        res, e = gate.run_eval(ws, job["artifact"], cfg["final_cmd"] or None), job.get("of")
+        if e and cfg["final_cmd"] and sealed(ws, e["artifact"]) == e["ablation"]["sealed"]:
+            x = gate.run_eval(ws, e["artifact"], cfg["final_cmd"])
+            if x["ok"] and (not res["ok"] or mode != "satisfy" and gate.better(x["score"], res["score"], mode)):
+                return {**x, "whole": True}
+        return res
     res = gate.run_eval(ws, job["artifact"])
     if res["ok"] and cfg["confirm"] > 1 and mode != "satisfy" and gate.better(res["score"], incumbent, mode, cfg["min_delta"]):
         runs = [res]
@@ -958,6 +975,15 @@ def score_heldout(ws, source, artifact) -> dict:
     res = gate.run_eval(ws, artifact, ws.cfg["eval"]["heldout_cmd"])
     ws.write_json(heldout_file(ws, source), {"source": source, **res})
     return res
+
+
+def heldout_confirms(ws, st, res) -> bool:
+    """Does this held-out result beat the champion's, less eval.heldout_margin? Any does while the champion has none."""
+    champ = st.get("champion") or {}
+    ref = ws.read_json(heldout_file(ws, champ["source"]), {}) if champ.get("source") else {}
+    bar = ref.get("score") if ref.get("ok") else None
+    return bool(res.get("ok")) and gate.better(res["score"], bar, ws.cfg["problem"]["mode"],
+                                               -ws.cfg["eval"]["heldout_margin"])
 
 
 def surprise(ws, st, score) -> dict | None:
@@ -1029,9 +1055,11 @@ def run_gates(ws, todo):
 
 
 def exit_verify(ws, st):
-    """Decide what each draft is worth, update the champion, the record and the ledger, and close the round."""
+    """Decide what each draft is worth, then close the round. With [ablation] enabled the draft that would become the
+    champion is taken apart first: what was decided is kept in the round's ablation.json, and the phase `ablate`
+    closes the round. It is decided once, since `hold` tells people of what it holds back."""
     r, rd, R = st["round"], rdir(ws, st["round"]), rid(st["round"])
-    mode, min_delta = ws.cfg["problem"]["mode"], ws.cfg["eval"]["min_delta"]
+    mode = ws.cfg["problem"]["mode"]
     checked = set(to_verify(ws, st, r))
     entries, verdicts, before = [], [], {key(e): e for e in ws.record()}
     for s in slots(ws, r):
@@ -1065,11 +1093,11 @@ def exit_verify(ws, st):
             e.update(gate_ok=bool(g.get("ok")), gate_score=g.get("score"))
             if g.get("artifact_sha256"):
                 e.update(artifact_sha256=g["artifact_sha256"], evaluator_sha256=g["evaluator_sha256"])
-            beat = [before[k] for k in (e["parent"], *e["also"]) if k in before] if e["mode"] == "combine" else []
+            beat = combined(e, before)
             if not g.get("ok"):
                 e["objections"].append({"by": "gate", "severity": "fatal", "text": g.get("error", "gate failed")})
-            elif not all(gate.better(g["score"], x["gate_score"], mode) for x in beat):
-                them = ", ".join(f"{key(x)} at {x['gate_score']}" for x in beat)    # a combination earns its place
+            elif not all(gate.better(g["score"], stands(x)[1], mode) for x in beat):
+                them = ", ".join(f"{key(x)} at {stands(x)[1]}" for x in beat)    # a combination earns its place
                 e["objections"].append({"by": "gate", "severity": "major", "text": "a combination is kept only if it "
                                         f"scores better than both results it combines ({them}); this one scored {g['score']}"})
             if e["objections"]:
@@ -1097,24 +1125,63 @@ def exit_verify(ws, st):
         if ok and cand:
             hold(ws, st, e, families - {None})
 
-    champ = st.get("champion")
-    best = None
+    return decide(ws, st, entries, verdicts)
+
+
+def decide(ws, st, entries, verdicts):
+    """Close the round with its best verified draft. With [ablation] enabled one that would become the champion is taken
+    apart first: what was decided so far is kept in the round's ablation.json, and the phase `ablate` closes it."""
+    from . import replay
+    mode, champ, best = ws.cfg["problem"]["mode"], st.get("champion") or {}, None
     for e in entries:
         if e["status"] == "accepted" and e["gate_ok"]:
             if best is None or gate.better(e["gate_score"], best["gate_score"], mode):
                 best = e
+    if (best and ws.cfg["ablation"]["enabled"]
+            and gate.better(best["gate_score"], champ.get("score"), mode, ws.cfg["eval"]["min_delta"])):
+        why = left_whole(ws, st, best)
+        if not why:
+            try:        # its own code runs before it is promoted: what the verifiers saw is known by its digest
+                base, src = sides(ws, champ, best)
+                ws.write_json(rdir(ws, st["round"]) / "ablation.json", {
+                    "source": key(best), "slot": best["slot"], "champion": champ,
+                    "evaluator": replay.evaluator_digest(ws),
+                    "artifacts": [seal(digests(base, src.name)), seal(digests(src))],
+                    "others": {e["slot"]: sealed(ws, e["artifact"]) for e in entries
+                               if e is not best and e["status"] == "accepted" and e["gate_ok"]},
+                    "entries": entries, "verdicts": verdicts})
+                return "ablate"
+            except Exception as x:
+                why = f"it could not be taken apart: {_why(ws, x)}"
+        ablated(ws, best, {"why": why})
+    return close_round(ws, st, entries, verdicts, best)
+
+
+def combined(e, before) -> list:
+    """The attempts a combination has to score better than: both of those it combines. None for any other attempt."""
+    return [before[k] for k in (e["parent"], *e["also"]) if k in before] if e["mode"] == "combine" else []
+
+
+def close_round(ws, st, entries, verdicts, best):
+    """Promote the best verified draft when it beats the champion, update the record and the ledger, close the round."""
+    r, rd, R = st["round"], rdir(ws, st["round"]), rid(st["round"])
+    mode, min_delta = ws.cfg["problem"]["mode"], ws.cfg["eval"]["min_delta"]
+    champ = st.get("champion")
+    artifact, score = stands(best) if best else (None, None)
     st["improved"] = False
-    if best and gate.better(best["gate_score"], (champ or {}).get("score"), mode, min_delta):
+    if best and gate.better(score, (champ or {}).get("score"), mode, min_delta):
         if (champ or {}).get("score") is not None and mode != "satisfy":    # what a later jump is measured against
-            st.setdefault("gains", []).append(abs(best["gate_score"] - champ["score"]))
+            st.setdefault("gains", []).append(abs(score - champ["score"]))
         tag = f"{R}-{best['slot']}"
         stored = None
         if ws.cfg["eval"]["copy_champion"]:
-            stored = gate.store_copy(ws, best["artifact"], tag)
-        st["champion"] = {"score": best["gate_score"], "artifact": best["artifact"], "stored": ws.rel(stored),
+            stored = gate.store_copy(ws, artifact, tag)
+        st["champion"] = {"score": score, "artifact": artifact, "stored": ws.rel(stored),
                           "source": f"{R}/{best['slot']}", "round": r,
                           "commit": best.get("commit"), "node": best.get("node"),
                           "previous": (champ or {}).get("score")}
+        if artifact != best["artifact"]:
+            st["champion"]["reduced_from"] = {"artifact": best["artifact"], "score": best["gate_score"]}
         best["champion"] = True
         st["improved"] = True
         if mode == "satisfy":
@@ -1125,6 +1192,8 @@ def exit_verify(ws, st):
         ws.append_jsonl(ws.p("record.jsonl"), e)
     ws.write_json(rd / "results.json", entries)
     added = enter_ledger(ws, st, verdicts, {e["slot"]: e for e in entries})
+    if best and best.get("ablation"):
+        added += ablation_facts(ws, st, best)
     learned(ws, st, entries)
     ws.write_text(ws.p("ledger.md"), render.ledger_md(ws))
     ws.write_text(ws.p("record.md"), render.record_md(ws))
@@ -1145,6 +1214,572 @@ def exit_verify(ws, st):
     forget(st)
     st["round"] += 1
     return "plan"
+
+
+# --------------------------------------------------------------------------- the winner, taken apart ([ablation])
+
+ABLATE_BYTES = 500 << 20    # an artifact above this is not copied for trials; `gate.store_copy` keeps none either
+CUT_BYTES = 64 << 20        # of changed files that are compared by line: both versions of each are held in memory
+CUT_SECONDS = 30            # and that takes no longer: difflib can take days over two files an agent wrote
+CUT = ("import pickle, sys; sys.path.insert(0, sys.argv[1]); from hamstercule import ablation; "
+       "pickle.dump(ablation.decompose_diff(*pickle.load(sys.stdin.buffer)), sys.stdout.buffer)")
+
+
+def artifact_files(at, name) -> dict:
+    """An artifact's files by their path in it, a single file under `name`; Python's bytecode is no part of it.
+    ValueError for an artifact that cannot be copied file by file."""
+    found = {name: at}
+    if at.is_dir() and not at.is_symlink():
+        found = {p.relative_to(at).as_posix(): p for p in sorted(at.rglob("*"))
+                 if (p.is_symlink() or not p.is_dir()) and "__pycache__" not in p.relative_to(at).parts}
+    if any(p.is_symlink() or not p.is_file() for p in found.values()):
+        raise ValueError(f"{at.name} is gone, or it is or holds a link or a special file")
+    if sum(p.stat().st_size for p in found.values()) > ABLATE_BYTES:
+        raise ValueError(f"{at.name} is larger than {ABLATE_BYTES >> 20} MB")
+    return found
+
+
+def digests(at, name="") -> dict:
+    """The digest of each of an artifact's files, by its path there."""
+    return {n: fingerprint(p)["sha"] for n, p in artifact_files(at, name or at.name).items()}
+
+
+def seal(x) -> str:
+    return hashlib.sha256(json.dumps(x, sort_keys=True).encode()).hexdigest()
+
+
+def sealed(ws, artifact) -> str | None:
+    """What an artifact holds now, as one digest; None for one that is gone or cannot be copied file by file."""
+    try:
+        return seal(digests(ws.abs(artifact)))
+    except (OSError, ValueError):
+        return None
+
+
+def sides(ws, champ, e) -> tuple:
+    """What a winner's artifact is compared with, the old champion's, and that artifact."""
+    return ws.abs(champ.get("stored") or champ["artifact"]), ws.abs(e["artifact"])
+
+
+@dataclass
+class Cut:
+    """What a winner changed in the old champion's artifact, as blocks, and how to write it with only some of them."""
+    base: Path          # the old champion's artifact
+    src: Path           # the winner's
+    was: dict           # `digests` of the first
+    now: dict           # and of the second
+    whole: set          # the files among those that differ of which `old` and `new` hold only the digest
+    old: dict           # {path: bytes} of the files that differ, as the old champion has them
+    new: dict           # and as the winner has them
+    blocks: list
+
+    def write(self, files, dst):
+        """The winner's artifact at `dst`, where nothing is yet, with the files that differ as `files` has them.
+
+        The winner's own code ran since it was verified, and can have left a link to a file outside the run: none is
+        followed, and a copy that is not what was verified is an error before anything is done with it."""
+        if self.src.resolve() != self.src or dst.is_relative_to(self.src):
+            raise ValueError("its path leads through a link, or it holds the place its parts are written to")
+        artifact_files(self.src, self.src.name)         # before one is opened: plain files, not too many bytes
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        single = self.src.is_file()
+        if single:
+            shutil.copy2(self.src, dst, follow_symlinks=False)
+        else:
+            shutil.copytree(self.src, dst, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+        if digests(dst) != self.now:
+            raise ValueError("the winner's artifact changed while its parts were scored")
+        for d in [] if single else [dst, *(p for p in dst.rglob("*") if p.is_dir())]:
+            d.chmod(d.stat().st_mode | 0o700)           # nothing can be changed in a read-only folder, or removed
+        for name in sorted({*self.old, *self.new}, key=lambda n: (n in files, n)):      # what goes makes room first
+            at, was = (dst, self.base) if single else (dst / name, self.base / name)
+            data = files.get(name)
+            if data == self.new.get(name):
+                continue
+            if at.parent.resolve() != at.parent:
+                raise ValueError("a folder of the copy was swapped for a link")
+            mode = None if data is None else (was if data == self.old.get(name) else at).stat().st_mode
+            at.unlink(missing_ok=True)
+            if data is None:
+                for d in at.parents:
+                    if d == dst or any(d.iterdir()):
+                        break
+                    d.rmdir()
+                continue
+            at.parent.mkdir(parents=True, exist_ok=True)
+            if name in self.whole:
+                shutil.copyfile(was, at, follow_symlinks=False)
+                if fingerprint(at)["sha"] != self.was[name]:
+                    raise ValueError("the old champion's artifact changed while the winner's parts were scored")
+            else:
+                at.write_bytes(data)
+            at.chmod(mode)          # but not its old time: a build in the folder would go on using what it made before
+
+    def name(self, b) -> dict:
+        """A block in words. `what`: where it is in the artifact as handed in, as "`solver.py` lines 10-14, `step`", or
+        "the removal of" a file or of lines, by their place in the old champion's: it is without that removal when the
+        file is there. A path and names in code, in plain letters, are all of the prover's that it holds, since the
+        ledger, which every agent trusts, says it too. `text`, where there is no such name: the block's first line, for
+        the record."""
+        path = "`" + re.sub(r"[^\w./+-]+", "_", b.path, flags=re.ASCII)[-80:] + "`"
+        if not b.edits:
+            return {"what": f"the removal of {path}" if b.content is None else
+                    f"{path} ({'a new file' if b.base_sha is None else 'the whole file'})"}
+        new = [e for e in b.edits if e.new_hi > e.new_lo]
+        spans = [(e.new_lo + 1, e.new_hi) for e in new] or [(e.old_lo + 1, e.old_hi) for e in b.edits]
+        (lo, hi), many = spans[0], len(spans) > 1
+        rows = [f"{x}-{y}" if y > x else f"{x}" for x, y in spans]
+        where = (f"{'' if new else 'the removal of '}{path} line{'s' if many or hi > lo else ''} {', '.join(rows[:3])}"
+                 + (f" and {len(rows) - 3} more" if len(rows) > 3 else ""))
+        if re.fullmatch(r"[\w.]+(, [\w.]+)*", b.symbol, re.ASCII):
+            return {"what": f"{where}, `{messages.label(b.symbol, 60)}`"}
+        text = b"".join(e.new for e in new) or b"\n".join(self.old[b.path].splitlines()[lo - 1:hi])
+        first = next((ln for ln in text.decode(errors="replace").splitlines() if ln.strip()), "")
+        return {"what": where, "text": messages.label(first, 60, code=True)}
+
+
+def decompose(*args):
+    """`ablation.decompose_diff`, in a process of its own that can be ended. None when it takes too long, or breaks."""
+    try:
+        p = subprocess.run([sys.executable, "-I", "-c", CUT, str(Path(__file__).resolve().parents[1])],
+                           input=pickle.dumps(args), capture_output=True, timeout=CUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return None
+    return None if p.returncode else pickle.loads(p.stdout)
+
+
+def cut_up(ws, saved, e) -> Cut:
+    """What a winner changed in the old champion's artifact, cut into blocks; ValueError when the two cannot be
+    compared. It is always the champion's, which was verified, and never the attempt the winner was built on: a block
+    left out of that comparison could bring back what a verifier rejected."""
+    from . import ablation
+    cfg, (base, src) = ws.cfg["ablation"], sides(ws, saved["champion"], e)
+    single = src.is_file()
+    if base.is_file() != single:
+        raise ValueError("one of the two artifacts is a folder and the other is not")
+    was, now = digests(base, src.name), digests(src)
+    if [seal(was), seal(now)] != saved["artifacts"]:
+        raise ValueError("one of the two artifacts changed after the winner was verified")
+    differ, both = sorted(n for n in {*was, *now} if was.get(n) != now.get(n)), ((base, was), (src, now))
+    at = lambda top, n: top if single else top / n                                         # noqa: E731
+    size = {n: max(at(top, n).stat().st_size for top, its in both if n in its) for n in differ}
+    large = {n for n in differ if size[n] > ablation.LARGE}
+    part = lambda files, big: {n: v for n, v in files.items() if (n in large) == big}      # noqa: E731
+    every = set(differ)     # `whole`: files not compared by line: each is one block, and only its digest is held
+    for whole in [every] if saved.get("by_file") else [large, every]:
+        if sum(size[n] for n in differ if n not in whole) > CUT_BYTES:
+            continue
+        old, new = ({n: b"\0" + its[n].encode() if n in whole else at(top, n).read_bytes() for n in differ if n in its}
+                    for top, its in both)
+        blocks = decompose(part(old, False), part(new, False), cfg["granularity"], cfg["max_blocks"])
+        if blocks is not None:
+            saved["by_file"] = whole is every       # for a retry: trials of other blocks would say nothing about its own
+            break
+    else:
+        raise ValueError("no way was found to cut its change into blocks")
+    for x in ablation.decompose_diff(part(old, True), part(new, True), "file", 1):          # and those are never tried
+        blocks.append(replace(x, id=f"B{len(blocks) + 1:02d}", status="unablated_kept"))
+    return Cut(base, src, was, now, whole, old, new, blocks)
+
+
+def left_whole(ws, st, e) -> str:
+    """Why this winner is promoted with no look at its change, or ''."""
+    cfg = ws.cfg["ablation"]
+    if ws.cfg["problem"]["mode"] == "satisfy" and not cfg["allow_satisfy"]:
+        return "in mode satisfy a winner is taken apart only with ablation.allow_satisfy"
+    if cfg["surface"] == "repo":
+        return "ablation.surface is repo, and a change in repository commits is not taken apart yet"
+    if not st.get("champion"):
+        return "there was no champion before it to compare it with"
+    if ws.abs(e["draft"]).resolve().is_relative_to(ws.abs(e["artifact"]).resolve()):
+        return "its artifact is a folder that the run itself writes to, so whether it changes cannot be seen"
+    rec, line = {key(x): x for x in ws.record()}, [e["parent"], *e["also"]]
+    while line:         # what it was built on, back to the champion: a former one's repairs need not be in this one
+        x = rec.pop(line.pop(), None)
+        if x and key(x) != st["champion"]["source"]:
+            if x["status"] == "rejected" and any(o.get("by") != "gate" for o in x["objections"]):
+                return (f"it goes back to {key(x)}, which was rejected: the part that puts right what was wrong there "
+                        "need not move the score")
+            line += [x.get("parent"), *(x.get("also") or [])]
+    return ""
+
+
+def stale(ws, st, saved) -> str:
+    """Why trials of a winner would be compared with something else than it was, or ''."""
+    from . import replay
+    if st.get("champion") != saved["champion"]:
+        return "the champion changed after it was compared with it"
+    return "" if replay.evaluator_digest(ws) == saved["evaluator"] else "the evaluator changed after it was scored"
+
+
+def pending_ablation(ws, st) -> list:
+    """The round's winner while its change is being taken apart, as `run_ablation` takes it; [] once ablation.json has
+    the outcome, or when [ablation] was switched off meanwhile."""
+    path = rdir(ws, st["round"]) / "ablation.json"
+    saved = ws.read_json(path) or {}
+    e = next((x for x in saved.get("entries") or [] if x["slot"] == saved.get("slot")), None)
+    return [{"ablate": e, "path": path}] if e and ws.cfg["ablation"]["enabled"] and not saved.get("outcome") else []
+
+
+def run_ablation(ws, todo):
+    """Take the round's winner apart. Called without the workspace lock, as `run_gates` is: it takes up to
+    ablation.max_seconds. Each trial is saved as it ends, so a restart goes on after it. A NoVerdict comes out, for
+    the caller to try again later; whatever else goes wrong ends the ablation, and the winner is promoted whole."""
+    ready = getattr(ws, "ready", None)
+    if ready:
+        ready()
+    e, path = todo[0]["ablate"], todo[0]["path"]
+    try:
+        out = take_apart(ws, e, path)
+    except gate.NoVerdict:
+        raise
+    except Exception as x:
+        out = {"why": f"it could not be taken apart: {_why(ws, x)}"}
+    with ws.lock():
+        saved = ws.read_json(path) or {}
+        if not saved.get("outcome"):        # what another process closed the round with stays
+            ws.write_json(path, {**saved, "outcome": out})
+
+
+def times(at) -> dict:
+    """When each file in a folder was last written; nothing for a single file."""
+    return {p.relative_to(at).as_posix(): p.lstat().st_mtime_ns
+            for p in (at.rglob("*") if at.is_dir() else ()) if not p.is_dir()}
+
+
+def _why(ws, x) -> str:
+    """What an exception says, for the record: without this machine's paths, on one line."""
+    return messages.label(_portable(ws, str(x) if type(x) is ValueError else f"{type(x).__name__}: {x}"), 300)
+
+
+def whole(out, why) -> dict:
+    """What came of an ablation, when the winner is promoted with every block after all."""
+    return {**out, "adopted": False, "why": why, "after": out["before"], "left": out["alone"],
+            "blocks": [{**b, "kept": True} for b in out["blocks"]]}
+
+
+def take_apart(ws, e, path) -> dict:
+    """Score a winner without each block of its change in turn, then without all that made no difference (`ablation`),
+    and say what may be promoted: {adopted, why, blocks, before, after, ...}, or only {why} when nothing was tried.
+
+    First the whole winner is scored once more, as its parts will be: in a copy, with nothing beside it. When it falls
+    short of its score there, what its parts score says nothing. When it does better there, as a speed can, so would the
+    old champion: its parts are compared with that score (`alone`; `left` is what is left of it scores there), and
+    `after` is by as much lower, since later candidates are compared with it as the gate scores them.
+
+    `adopted` only when what is left still beats the champion and gives up at most ablation.drop_tolerance, also as
+    the mean of eval.confirm runs (confirm_pruned) and on the held-out evaluator (heldout_pruned); `artifact` is then
+    a fresh copy of it, beside the winner's own. Every run of an evaluator counts towards ablation.max_evals. A
+    held-out score is written to local/ only (`heldout_file`)."""
+    from . import ablation
+    cfg, ev, mode = ws.cfg["ablation"], ws.cfg["eval"], ws.cfg["problem"]["mode"]
+    saved, src, sat = ws.read_json(path), key(e), mode == "satisfy"
+    champ, why = saved["champion"], stale(ws, ws.state(), saved)
+    if why:
+        return {"why": why}
+    cut = cut_up(ws, saved, e)
+    if not cut.blocks:
+        return {"why": "its artifact holds what the old champion's does: a change that is only in repository commits is "
+                       "not taken apart yet (nor are file modes and compiled Python)"}
+    before = 1.0 if sat else e["gate_score"]        # in mode satisfy a pass scores 1, and there is no score to beat
+    slack = 1e-9 * abs(before)                      # closer is equal: the mean of equal scores is off by a rounding
+    plan = ablation.AblationPlan(
+        cut.blocks, before, None if sat else champ.get("score"), "max" if sat else mode,
+        0.0 if sat else ev["min_delta"], max(cfg["keep_margin"], slack), max(cfg["drop_tolerance"], slack),
+        cfg["prune_harmful"], max_seconds=cfg["max_seconds"], min_blocks=cfg["min_blocks"])
+    if len(plan.ablatable) < cfg["min_blocks"]:
+        return {"why": f"its change has {len(plan.ablatable)} block(s) to try, fewer than ablation.min_blocks "
+                       f"({cfg['min_blocks']})"}
+    repeats = ev["confirm"] - 1 if cfg["confirm_pruned"] and not sat else 0
+    held = bool(cfg["heldout_pruned"] and ev["heldout_cmd"])
+    how = seal([[b.id, b.path, b.kind, b.status, [[x.old_lo, x.old_hi, x.new_lo, x.new_hi] for x in b.edits]]
+                for b in cut.blocks])
+    if saved.get("cut") != how:         # trials of other blocks say nothing about these
+        saved.update(cut=how, trials=[], again={})
+    for t in saved["trials"]:           # those of a pass that was cut short
+        plan.trials[() if t["without"] == "all" else plan.subset(set(plan.ids) - set(t["without"]))] = \
+            ablation.Trial(**{k: v for k, v in t.items() if k != "without"})
+    there = ws
+    if cfg["eval_timeout"]:
+        there = copy.copy(ws)
+        there.cfg = {**ws.cfg, "eval": {**ev, "timeout": cfg["eval_timeout"]}}
+
+    def spot() -> Path:
+        """A place for a copy of the winner's artifact, in a folder of its own that is never published."""
+        return ws.p("wt", f"ablate-{src.replace('/', '-')}-{secrets.token_hex(4)}", cut.src.name)
+
+    @contextlib.contextmanager
+    def laid_out(files):
+        at = spot()
+        try:
+            cut.write(files, at)
+            yield ws.rel(at)
+        finally:
+            shutil.rmtree(at.parent, ignore_errors=True)
+        if ws.tampered():               # the next step halts the run; this part would do it again after every `ham resume`
+            raise ValueError("protected files changed while its parts were scored")
+
+    def without(keep):
+        out = set(plan.ids).difference(keep)
+        return [i for i in plan.ids if i in out] if keep else "all"
+
+    def save(**more):
+        if (ws.read_json(path) or {}).get("outcome"):
+            raise gate.NoVerdict("another process has taken this winner apart meanwhile")
+        saved.update(more, trials=[{"without": without(k), **asdict(t)} for k, t in plan.trials.items()])
+        ws.write_json(path, saved)
+
+    def told() -> bool:
+        """Has the evaluator shown that it scores what it is given, by scoring the winner worse without some block? One
+        that reads a fixed path would find every block useless. In mode satisfy that is not enough: the old champion
+        can pass as well, and only a run of it tells."""
+        return () in plan.trials or not sat and "{artifact}" in ev["cmd"] and any(
+            ablation.classify_block(t, plan.win_score, None, plan.mode, plan.keep_margin, plan.min_delta)
+            not in ("neutral_cargo_cult", "harmful") for t in plan.trials.values() if t.status != "syntax")
+
+    def void() -> bool:                 # the old champion does as well, so something else than the artifact is scored
+        return () in plan.trials and plan.accepts(plan.trials[()])
+
+    def score(files, bare=()):
+        with laid_out(files) as art:
+            for n in bare:
+                (ws.abs(art) / n).unlink(missing_ok=True)
+            was = times(ws.abs(art)) if files is cut.new else {}
+            t = ablation.Trial.of(gate.run_eval(there, art))
+            if was:                     # which of the winner's own files the evaluator writes: an output, a log
+                saved["made"] = [n for n, x in times(ws.abs(art)).items() if was.get(n, x) != x]
+            return t
+
+    def evaluate(files, keep):
+        t = plan.record(keep, score(files))
+        with ws.lock():
+            save()
+            ws.event("ablation_trial", source=src, without=without(keep), ok=t.status == "scored", score=t.score,
+                     seconds=t.seconds)
+        allow()
+        return t
+
+    def allow():                        # until `told`, one run is kept back to find out
+        plan.max_evals = cfg["max_evals"] - repeats - held - (not told())
+
+    allow()
+    if plan.max_evals < 2 and not plan.trials:
+        return {"why": f"ablation.max_evals ({cfg['max_evals']}) leaves no run for a trial, beside those that check "
+                       "the whole winner and what is left"}
+    if plan.ids not in plan.trials:
+        evaluate(cut.new, plan.ids)
+    t = plan.trials[plan.ids]
+    short = ablation.oriented_delta(before, t.score, plan.mode) if t.status == "scored" else float("inf")
+    if short > max(plan.keep_margin, plan.min_delta):
+        return {"why": "scored once more, in a copy as its parts would be, the winner itself "
+                       + (f"gets {t.score}, not {before}" if t.status == "scored" else f"fails: {t.reason}")
+                       + "; so what its parts score would say nothing"}
+    lift = t.score - before if short < -slack else 0.0
+    if lift:
+        plan.win_score = t.score
+        if plan.incumbent_score is not None:
+            plan.incumbent_score += lift
+    made = saved.get("made") or []      # where a program crashes, the evaluator may read what an earlier run left there:
+    repeats = max(repeats, len(made) > 0)       # what is left of the change has to score without these files too
+    allow()
+    chosen = ablation.select_pruned_subset(plan, cut.old, evaluate)
+    again, extra = {"scores": [], "seconds": 0.0}, 0
+
+    def end(why, left=None, sound=True) -> dict:
+        idle = {b.id for b in [b for b in cut.blocks if chosen.classes[b.id] == "unablated_kept"][5:]}
+        rows = []
+        for b in [b for b in cut.blocks if b.id not in idle]:
+            t, cls = plan.trials.get(plan.subset(set(plan.ids) - {b.id})), chosen.classes[b.id]
+            if cls == "coupled_kept" and not plan.accepts(t):       # nor without it alone: no other block has to do with it
+                cls = "neutral_cargo_cult"
+            rows.append({"id": b.id, **cut.name(b), "class": cls, "without": t.score if t else None,
+                         "kept": b.id in chosen.keep})
+        out = {"adopted": True, "why": why, "base": champ.get("source"), "before": before, "alone": plan.win_score,
+               "after": before if left in (None, plan.win_score) else left - lift, "left": left,
+               "evals": plan.evals_used + len(again["scores"]) + extra,
+               "sound": sound and told() and not void(), "blocks": rows,
+               "more": len(idle)}       # blocks never tried and not named: a folder can gain thousands of files
+        return whole(out, why) if left is None else out
+
+    def late() -> bool:
+        spent = sum(t.seconds for t in plan.trials.values()) + again["seconds"]
+        return bool(plan.max_seconds) and spent >= plan.max_seconds
+
+    if not chosen.adopted:
+        return end(chosen.reason)
+    if not told():
+        plan.max_evals += 1
+        if not plan.evals_left:
+            return end("the limits left no run to check that the evaluator tells the old champion from the winner")
+        evaluate(cut.old, ())
+    if void():
+        return end("the old champion passes for the winner when it is scored the same way, so the trials say nothing")
+    files, keep = ablation.reconstruct(cut.old, cut.blocks, chosen.keep), list(chosen.keep)
+    again = saved["again"] if saved["again"].get("of") == keep else {"of": keep, **again}
+    while len(again["scores"]) < repeats:
+        if late():
+            return end("the time ran out before the reduced change was confirmed")
+        t = score(files, made)
+        if t.status != "scored":
+            extra = 1
+            return end("the reduced change failed when it was scored again"
+                       + (", without the files the evaluator writes into it" if made else "") + f": {t.reason}", sound=False)
+        again = {"of": keep, "scores": [*again["scores"], t.score], "seconds": again["seconds"] + t.seconds}
+        with ws.lock():
+            save(again=again)
+    left = statistics.fmean([chosen.score, *again["scores"]])
+    if not plan.accepts(ablation.Trial("scored", left)):
+        return end(f"scored {repeats + 1} times, the reduced change averages {left}, which does not keep the win",
+                   sound=False)
+    if held:
+        if late():
+            return end("the time ran out before the held-out evaluator scored the reduced change")
+        extra = 1
+        with laid_out(files) as art:
+            res = score_heldout(ws, f"{src}/reduced", art)
+        its = ws.read_json(heldout_file(ws, src)) or {}     # nor may it do worse there than the winner it came from
+        if not heldout_confirms(ws, {"champion": champ}, res) or its.get("ok") and not sat and \
+                gate.better(its["score"], res["score"], mode, ev["heldout_margin"]):
+            return end("the held-out evaluator, which no agent sees, does not confirm the reduced change")
+    at, home, n = spot(), ws.abs(e["draft"]).with_name("reduced"), 1
+    cut.write(files, at)                # afresh: an evaluator may have written into the copy it was given
+    while home.exists():                # a prover may have named a folder so
+        home, n = home.with_name(f"reduced{n + 1}"), n + 1
+    shutil.move(at.parent, home)        # in one step: nothing half written is ever published
+    return {**end(chosen.reason, plan.win_score if abs(left - plan.win_score) <= slack else left),
+            "artifact": ws.rel(home / at.name)}
+
+
+def exit_ablate(ws, st):
+    """Promote the round's winner as its ablation left it, and close the round. When the reduced artifact cannot take
+    its place after all, the winner that was verified is promoted whole. A draft whose artifact is not what was verified
+    any more is held back for a person to look at; when that is the winner, the round's next best takes its turn."""
+    path = rdir(ws, st["round"]) / "ablation.json"
+    saved = ws.read_json(path) or {}
+    best = next((e for e in saved.get("entries") or [] if e["slot"] == saved.get("slot")), None)
+    if best is None:
+        return "verify"             # the file was lost: the round is decided again
+    for left in ws.p("wt").glob(f"ablate-{key(best).replace('/', '-')}-*"):     # by a pass that was killed
+        shutil.rmtree(left, ignore_errors=True)
+    entries, verdicts = saved["entries"], saved["verdicts"]
+    seals = {**saved["others"], best["slot"]: saved["artifacts"][1]}
+    for e in entries:
+        if e["slot"] not in seals or sealed(ws, e["artifact"]) == seals[e["slot"]]:
+            continue
+        why = (f"Not promoted: its artifact is not what was verified any more. It changed while {key(best)} was taken "
+               "apart, which runs that attempt's code again. A person should look at it (`ham status`).")
+        e.update(status="rejected", held_back=why)
+        e["objections"].append({"by": "ablation", "severity": "fatal", "text": why})
+        ws.event("held_back", source=key(e), why="changed", score=e["gate_score"],
+                 champion=(st.get("champion") or {}).get("score"))
+        look_into(ws, st, e, key(e), why)
+    if best["status"] == "rejected":
+        return decide(ws, st, entries, verdicts)
+    why = stale(ws, st, saved)
+    out = {"why": why} if why else saved.get("outcome") or {"why": "[ablation] was switched off before it was done"}
+    if out.get("adopted"):
+        why = unfit(ws, st, best, out, entries)
+        if why:
+            out = whole(out, why)
+        else:
+            swap_heldout(ws, key(best), "/reduced", "/unreduced")
+    ablated(ws, best, {**out, "report": ws.rel(path), "sealed": saved["artifacts"][1]})
+    return close_round(ws, st, entries, verdicts, best)
+
+
+def unfit(ws, st, e, out, entries) -> str:
+    """Why a reduced artifact may not take its winner's place, or ''. No verifier saw it, so what `hold` and a
+    combination ask of a candidate is asked of it again; nor may the run be worse off with it than with the winner."""
+    mode, target, score, rec = ws.cfg["problem"]["mode"], ws.cfg["eval"].get("target"), out["after"], ws.record()
+    if not ws.abs(out["artifact"]).exists():
+        return "the reduced artifact is gone"
+    if not gate.better(score, (st.get("champion") or {}).get("score"), mode, ws.cfg["eval"]["min_delta"]):
+        return "the reduced change does not beat the champion it would replace"
+    if surprise(ws, st, score) and not surprise(ws, st, e["gate_score"]):
+        return "the reduced change gains far more than any champion before it, and no verifier has seen it"
+    if not all(gate.better(score, stands(x)[1], mode) for x in combined(e, {key(x): x for x in rec})):
+        return "the reduced change does not beat both results it combines"
+    if gate.reached(e["gate_score"], target, mode) and not gate.reached(score, target, mode):
+        return "the reduced change does not reach eval.target, which the winner does"
+    for x in (x for x in [*rec, *entries] if x is not e and x["status"] == "accepted" and x["gate_ok"]):
+        if gate.better(stands(x)[1], score, mode) and not gate.better(stands(x)[1], e["gate_score"], mode):
+            return f"the reduced change scores worse than {key(x)}, which the winner does not"
+    return ""
+
+
+def swap_heldout(ws, src, its, was):
+    """Let the held-out score kept as `its` be the one an attempt is known by, which later candidates have to beat, and
+    keep the one it had as `was`. With none as `its`, the champion is scored there again before they are."""
+    now, its, was = (heldout_file(ws, src + x) for x in ("", its, was))
+    if now.exists() and (its.exists() or not was.exists()):     # not twice, should this step be cut short
+        now.replace(was)
+    if its.exists():
+        its.replace(now)
+
+
+def put_back(ws, st, e, why):
+    """Make a winner whole again that was promoted reduced. Each part can be done twice, should this be cut short."""
+    src, champ = key(e), st.get("champion") or {}
+    swap_heldout(ws, src, "/unreduced", "/reduced")
+    if (e.get("ablation") or {}).get("adopted"):
+        e = {**e, "ablation": whole(e["ablation"], why)}
+        ws.append_jsonl(ws.p("record.jsonl"), e)
+        ws.event("ablation_undone", source=src, why=why)
+    if champ.get("source") == src and champ["artifact"] != e["artifact"]:
+        champ.pop("reduced_from", None)
+        stored = gate.store_copy(ws, e["artifact"], src.replace("/", "-")) if ws.cfg["eval"]["copy_champion"] else None
+        champ.update(score=e["gate_score"], artifact=e["artifact"], stored=ws.rel(stored))
+    ws.write_text(ws.p("record.md"), render.record_md(ws))
+
+
+def ablated(ws, e, out):
+    """Note what became of a winner's ablation in its record and in the events."""
+    e["ablation"] = out = {"adopted": False, **out}
+    rows = out.get("blocks")
+    if not rows:
+        ws.event("ablation_skipped", source=key(e), why=out["why"])
+        return
+    gone = [b["id"] for b in rows if not b["kept"]]
+    ws.event("ablated", source=key(e), adopted=out["adopted"], kept=len(rows) + out["more"] - len(gone), dropped=gone,
+             before=out["before"], after=out["after"], evals=out["evals"], why=out["why"])
+
+
+def ablation_facts(ws, st, e) -> list:
+    """What the trials of a winner showed, as ledger facts: `checked`, since the evaluator said it and no agent. First
+    what carries the gain, then what works against it, then what could go; at most ablation.max_ledger_entries of them.
+    None from trials that turned out to say nothing, and none against a block that had to stay after all. None says what
+    was promoted: the run's last evaluation can change that, and what was measured stays true."""
+    a, src, facts, cfg = e["ablation"], key(e), [], ws.cfg["ablation"]
+    rows = (a.get("blocks") or []) if a.get("sound") else []
+    for cls, does in (("essential", "carries at least half of the gain"), ("harmful", "makes the score worse"),
+                      ("beneficial", "makes the score better")):
+        for b in sorted((b for b in rows if b["class"] == cls), key=lambda b: -abs(b["without"] - a["alone"])):
+            if cls == "harmful" and b["kept"] and cfg["prune_harmful"]:
+                continue
+            facts.append(f"In {src}, {b['what']} {does}: {b['without']} without it, {a['alone']} with it.")
+    gone = [b["what"] for b in rows if not b["kept"]]
+    if any(not b["kept"] and b["class"] != "harmful" for b in rows):
+        more = f"; and {len(gone) - 4} more" if len(gone) > 4 else ""
+        facts.append(f"The score of {src} does not need {'; '.join(gone[:4])}{more}: {a['left']} without "
+                     f"{'them' if len(gone) > 1 else 'it'}, {a['alone']} with everything.")
+    out, led = [], ws.ledger()
+    for text in facts[:cfg["max_ledger_entries"]]:
+        new = {"id": next_id("E", [x["id"] for x in led]), "kind": "fact", "statement": text,
+               "conditions": f"What {src} changed from {a['base']}, with only what is named here left out, scored by the "
+                             "run's evaluator in a copy of the artifact (a single part only once"
+                             + (f"; with everything {a['alone']} there, {a['before']} at the gate"
+                                if a["alone"] != a["before"] else "")
+                             + f"). Lines are those of `{e['artifact']}`, and removed ones those of {a['base']}",
+               "evidence": [a["report"]], "sources": [src], "excludes": [], "origin": src, "round": st["round"],
+               "verified_by": "hub:ablation", "t": int(time.time()), "claim_type": "checked", "supersedes": []}
+        new["wording"] = wording(new)
+        if any(x.get("wording") == new["wording"] for x in led):
+            continue
+        ws.append_jsonl(ws.p("ledger.jsonl"), new)
+        led.append(new)
+        out.append(new)
+        ws.event("ledger_added", id=new["id"], what="fact", how="checked", statement=text[:300])
+    return out
 
 
 def close_unplanned(ws, st):
@@ -1182,7 +1817,7 @@ def learned(ws, st, entries):
             continue
         # The held-out evaluator and a surprising jump judge the evaluator's blind spots, not how the work was done.
         worst = next((o for o in e["objections"] if o.get("severity") in ("fatal", "major")
-                      and o.get("by") not in ("heldout", "surprise")), None)
+                      and o.get("by") not in ("heldout", "surprise", "ablation")), None)
         if worst:
             what = "its candidate failed the gate" if worst.get("by") == "gate" else "rejected by its verifier"
             subject = (dirs.get(e["direction"]) or {}).get("title") or e["direction"]
@@ -1207,9 +1842,7 @@ def hold(ws, st, e, families):
     src = key(e)
     mine = ws.read_json(heldout_file(ws, src)) if cfg["heldout_cmd"] else None
     if mine is not None:        # none: it was scored before eval.heldout_cmd was set, and has nothing to answer to
-        ref = ws.read_json(heldout_file(ws, champ["source"]), {}) if champ.get("source") else {}
-        bar = ref.get("score") if ref.get("ok") else None
-        if not mine.get("ok") or not gate.better(mine["score"], bar, mode, -cfg["heldout_margin"]):
+        if not heldout_confirms(ws, st, mine):
             why = ("Not promoted: it beats the champion on the evaluator agents can see, but the held-out evaluator, "
                    "which no agent sees, does not confirm the gain. A person should look at it (`ham status`).")
             e.update(status="rejected", held_back=why)
@@ -1359,6 +1992,9 @@ def stop_reason(ws, st):
 
 def exit_rescore(ws, st):
     """The result the report presents is the one the run's last evaluation puts first; on a tie, the champion."""
+    for e in ws.record():
+        if (ws.read_json(ws.p("final", f"rescore.{key(e).replace('/', '-')}.json")) or {}).get("whole"):
+            put_back(ws, st, e, "eval.final_cmd scores it better, or only passes it, as it was handed in")
     top = finalists(ws, st)
     st["selected"] = top[0]["id"] if top else None
     adopt_selected(ws, st)
@@ -1381,8 +2017,9 @@ def adopt_selected(ws, st):
     scores, was = {f["id"]: f["score"] for f in finalists(ws, st)}, champ.get("source")
     why = "" if was not in scores else ", which scores the same" if scores[was] == scores[sel] else \
         ", which the run's last evaluation put behind it"
-    stored = gate.store_copy(ws, e["artifact"], sel.replace("/", "-")) if ws.cfg["eval"]["copy_champion"] else None
-    st["champion"] = {"score": e["gate_score"], "artifact": e["artifact"], "stored": ws.rel(stored),
+    art, score = stands(e)
+    stored = gate.store_copy(ws, art, sel.replace("/", "-")) if ws.cfg["eval"]["copy_champion"] else None
+    st["champion"] = {"score": score, "artifact": art, "stored": ws.rel(stored),
                       "source": sel, "round": e["round"], "commit": e.get("commit"),
                       "node": e.get("node"), "previous": champ.get("score"),
                       "reason": f"selected for the report over {was}{why}"}
@@ -1410,7 +2047,7 @@ def exit_final_audit(ws, st):
 
 
 EXIT = {"survey": exit_reviews, "plan": exit_plan, "literature": exit_reviews, "verify": exit_verify,   # a phase not
-        "rescore": exit_rescore, "final_audit": exit_final_audit}           # here (write) just ends
+        "ablate": exit_ablate, "rescore": exit_rescore, "final_audit": exit_final_audit}    # here (write) just ends
 
 
 # --------------------------------------------------------------------------- the control surface
@@ -1565,7 +2202,8 @@ def step(ws: Workspace, now=None, gates=True) -> dict:
             return out
         if not gates:
             return view(ws, ws.state(), note="candidates are waiting to be scored")
-        run_gates(ws, out)   # outside the lock; the next pass finds gate.json and moves on
+        (run_ablation if "ablate" in out[0] else run_gates)(ws, out)    # outside the lock; the next pass finds
+                                                                        # what was written and moves on
     raise HamError("step() did not settle; state.json is inconsistent")
 
 
@@ -1620,8 +2258,9 @@ def _step_locked(ws, now):
                 st["failed"].append(t.id)
                 st["tasks"].setdefault(t.id, {})["state"] = "failed"
                 ws.event("task_failed", task=t.id, problems=errs[:5])
-        if st["phase"] in ("prove", "rescore"):    # score finished drafts while others are still being written
-            todo = pending_gates(ws, st, settled_only=bool(blocking or issued))
+        if st["phase"] in ("prove", "rescore", "ablate"):   # score finished drafts while others are being written
+            todo = pending_ablation(ws, st) if st["phase"] == "ablate" else \
+                pending_gates(ws, st, settled_only=bool(blocking or issued))
             st["gates_due"] = bool(todo)            # true also when tasks were just issued: whoever scores sees it
             if todo and not issued:
                 ws.save_state(st)

@@ -83,26 +83,42 @@ control = ""                 # a control run, to see what the rounds add on this
 
 [ablation]
 # When a candidate would replace the champion, take its change apart: leave out one block at a time, score what is
-# left, and keep only the blocks the win needs. Each trial is one more run of the evaluator. Off by default.
-# These settings are read and checked, but no round acts on them yet.
+# left, and keep only the blocks the win needs. Each trial is one more run of the evaluator, and a hub lands no board
+# task meanwhile, as while it scores candidates. Off by default.
+# What a winner changed in the champion's artifact (a file or a folder) is reduced before it is promoted; when nothing
+# smaller holds up, it is promoted as it was handed in. record.md says what was kept and dropped. What it changed in
+# repository commits is not reduced yet: a win that is only there is promoted whole, and the event ablation_skipped
+# says so. No verifier sees what is left, so something the evaluator does not test can go with a block: say the source
+# of a program that the evaluator finds already built in the artifact's folder. A winner built on a rejected attempt is
+# promoted whole for that reason, and with eval.final_cmd set the run's last evaluation scores a reduced winner as it
+# was handed in too, and takes that back when it does better.
 # enabled = false              # true: do this for each winning candidate before it becomes the champion
-# surface = "auto"             # what is taken apart: "repo" (the candidate's commits), "artifact" (its file or
-#                              # directory) or "auto" (whichever of the two the candidate changed)
+# surface = "auto"             # what is taken apart: "artifact" (the candidate's file or directory) or "auto", for now
+#                              # the same. "repo" (the candidate's commits): for now nothing, see above
 # granularity = "semantic"     # a block is: "semantic" (a function, class or method in Python, a diff hunk
 #                              # elsewhere), "hunk" (a diff hunk) or "file" (a whole file)
 # max_blocks = 8               # blocks tried per win, 1 to 64; the ones past it are kept untried
-# max_evals = 12               # evaluator runs per win, 1 to 128, those that score the reduced change included
-# max_seconds = 1800           # time for the whole pass, in seconds. 0: no limit
-# eval_timeout = 0             # seconds for one trial. 0: eval.timeout
+# max_evals = 12               # evaluator runs per win, 1 to 128: the whole winner again, as its parts will be, then
+#                              # the blocks, then the reduced change (eval.confirm times, and on eval.heldout_cmd,
+#                              # where those are set). With fewer than 3, or some more with those, no block is tried
+# max_seconds = 1800           # seconds of evaluator runs per win: no run starts after that. 0: no limit
+# eval_timeout = 0             # seconds for one trial. 0: eval.timeout, which also holds for trials that run on the
+#                              # cluster or in GitHub Actions
 # keep_margin = 0.0            # a block is left out only if the score loses at most this much without it (or
-#                              # eval.min_delta, where that is more). Set it to the evaluator's noise
+#                              # eval.min_delta, where that is more). For a noisy evaluator set this and
+#                              # drop_tolerance to its noise, or hardly any block goes; small real gains can go then
 # drop_tolerance = 0.0         # how far the reduced change may score below the winning one; it must still beat the
 #                              # old champion by more than eval.min_delta
 # prune_harmful = true         # also leave out blocks the score is better without
 # confirm_pruned = true        # with eval.confirm above 1, score the reduced change that many times before it is used
-# heldout_pruned = true        # with eval.heldout_cmd set, score the reduced change on it too before it is used
+#                              # (an evaluator that writes into the artifact's folder: at least once more, without the
+#                              # files it writes there)
+# heldout_pruned = true        # with eval.heldout_cmd set, score the reduced change on it too before it is used: it
+#                              # must pass as any candidate must, and be at most
+#                              # eval.heldout_margin worse than the winner
 # min_blocks = 2               # a change with fewer blocks than this is left as it is; 2 to 64
 # allow_satisfy = false        # true: also in mode "satisfy", where a block goes if the evaluator passes without it
+#                              # (none goes when the old champion passes as well)
 # max_ledger_entries = 4       # what the trials showed that enters the ledger, per champion; 0 to 16
 
 [budget]

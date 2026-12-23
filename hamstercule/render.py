@@ -22,6 +22,13 @@ def key(e) -> str:
     return f"{rid(e['round'])}/{e['slot']}"
 
 
+def stands(e) -> tuple:
+    """(artifact, score) of an attempt as the run builds on it: the reduced artifact, when ablation promoted a smaller
+    change than was handed in, else its own. The record's `artifact` and `gate_score` stay what was handed in."""
+    a = e.get("ablation") or {}
+    return (a["artifact"], a["after"]) if a.get("adopted") else (e.get("artifact"), e.get("gate_score"))
+
+
 def free_direction(dirs) -> str:
     n = 1
     while f"D{n}" in dirs:
@@ -506,10 +513,15 @@ def shown(ws, st, source, said=False) -> str:
     e = next((x for x in ws.record() if key(x) == source), None)
     champ = st.get("champion") or {}
     mark = " (the champion)" if source == champ.get("source") else ""
+    a = (e or {}).get("ablation") or {}
+    gone = [b["what"] for b in a["blocks"] if not b["kept"]] if a.get("adopted") else []
     if e:
-        line = (f"- {source}{mark}: " + (f"gate score {e['gate_score']}; " if e.get("gate_score") is not None else "")
+        artifact, score = stands(e)
+        line = (f"- {source}{mark}: " + (f"gate score {score}; " if score is not None else "")
                 + f"approach \"{label(e.get('approach')) or clip(e['method'], 120)}\"; {e['status']}; "
-                + (f"artifact `{e['artifact']}`, " if e.get("artifact") else "") + f"draft `{e['draft']}`")
+                + (f"artifact `{artifact}`, " if artifact else "") + f"draft `{e['draft']}`"
+                + (f", which also tells of changes the artifact no longer has: {'; '.join(gone[:4])}"
+                   + (f"; and {len(gone) - 4} more" if len(gone) > 4 else "") if gone else ""))
         gate_file = ws.abs(e["draft"]).with_name("gate.json")
     elif mark:                                  # the baseline: the champion before any draft was accepted
         line = f"- {source}{mark}: gate score {champ['score']}; artifact `{champ.get('stored') or champ['artifact']}`"
@@ -520,8 +532,8 @@ def shown(ws, st, source, said=False) -> str:
     if out:
         out = out[-1200:]       # a fence longer than any run of backticks in the output: it cannot close it early
         ticks = "`" * max(3, 1 + max((len(r) for r in re.findall(r"`+", out)), default=0))
-        line += "\n\n" + fenced("file", f"The evaluator's output on {source}, exactly as the harness captured it:\n\n"
-                                f"{ticks}\n{out}\n{ticks}")
+        line += "\n\n" + fenced("file", f"The evaluator's output on {source}{' before it was reduced' if gone else ''}"
+                                f", exactly as the harness captured it:\n\n{ticks}\n{out}\n{ticks}")
     return line
 
 
@@ -581,7 +593,7 @@ def tried(ws, slot, cap=10) -> str:
     for e in rec[:cap]:
         worst = next((o for o in e["objections"] if o.get("severity") in ("fatal", "major")), None)
         lines.append(f"- {key(e)} [{label(e['approach'])}] {e['status']}"
-                     + (f", gate {e['gate_score']}" if e.get("gate_score") is not None else "")
+                     + (f", gate {stands(e)[1]}" if stands(e)[1] is not None else "")
                      + (f". Objection ({worst.get('by')}): {clip(worst.get('text'), 180)}" if worst else ""))
     if len(rec) > cap:
         lines.append(f"- … and {len(rec) - cap} more, in `{ws.p('record.md')}`")
@@ -684,13 +696,22 @@ def _writer(ws, st, t, v):
         prev = (f"\n\nThis is rewrite {n}. The audit of the previous version (`{ws.p('final', f'report.v{n - 1}.md')}`) "
                 f"found errors, listed in `{ws.p('final', f'audit.v{n - 1}.json')}`. Fix every one of them.")
     rows = [f"- {f['id']}: {f['score']}" + ("" if f["fresh"] else " (not evaluated again)")
-            + (f"; approach \"{label(f['approach'])}\"" if f.get("approach") else "") for f in finalists(ws, st)]
+            + (f"; approach \"{label(f['approach'])}\"" if f.get("approach") else "") + _reduced(ws, f["id"])
+            for f in finalists(ws, st)]
     return {"selected": st.get("selected") or "none", "previous": prev, "stop_reason": st.get("stop_reason", ""),
             "finalists": "\n".join(rows) or "- (no verified result)"}
 
 
 def _final_auditor(ws, st, t, v):
-    return {"report": t.ctx["report"], "selected": st.get("selected") or "none"}
+    return {"report": t.ctx["report"], "selected": (st.get("selected") or "none") + _reduced(ws, st.get("selected"))}
+
+
+def _reduced(ws, source) -> str:
+    """What whoever writes or checks the report has to know of a result that ablation reduced: where its numbers are."""
+    a = next((e.get("ablation") or {} for e in ws.record() if key(e) == source), {})
+    return (f"; promoted without parts of its change: its artifact is `{a['artifact']}` and its score {a['after']} "
+            f"(`{a['report']}`), while its draft and `gate.json` are of the one handed in, which scored {a['before']}"
+            if a.get("adopted") else "")
 
 
 EXTRA = {"prover": _prover, "verifier": _verifier, "planner": _planner, "reviewer": _reviewer, "writer": _writer,
@@ -712,7 +733,39 @@ def _attempt_line(e):
     if e.get("gate_score") is not None:
         score = f", gate {e['gate_score']}" + (f" (claimed {e['claimed_score']})" if e.get("claimed_score") != e.get("gate_score") else "")
     star = " ★champion" if e.get("champion") else ""
+    a = e.get("ablation") or {}
+    if a.get("adopted"):
+        n, gone = len(a["blocks"]) + a["more"], sum(not b["kept"] for b in a["blocks"])
+        star += f", reduced to {n - gone} of {n} blocks at {a['after']}"
     return f"{rid(e['round'])}/{e['slot']} **{e['status']}**{score}{star}"
+
+
+def _ablation_lines(e) -> list:
+    """What became of a winner's change with [ablation] enabled: the blocks kept and dropped, what each did, and the
+    score before and after. Nothing for any other attempt."""
+    a = e.get("ablation")
+    if not a:
+        return []
+    rows = a.get("blocks")
+    if not rows:
+        return [f"- Ablation: its change was kept as handed in, not taken apart: {clip(a['why'], 400)}"]
+    kept, gone, more = [b for b in rows if b["kept"]], [b for b in rows if not b["kept"]], a["more"]
+    n = len(rows) + more
+    out = [f"- Ablation: score {a['before']} before, {a['after']} after"
+           + (f" ({a['alone']} and {a['left']} when scored alone, as its parts were)" if a["alone"] != a["before"] else "")
+           + ". "
+           + (f"Kept {n - len(gone)} of the {n} blocks of its change" if gone else
+              f"Kept all {n} blocks of its change: {clip(a['why'], 400)}")
+           + f" ({a['evals']} evaluator run{'' if a['evals'] == 1 else 's'}). Lines are those of what was handed in, and "
+           "removed ones those of the champion before it:"]
+    fate = {"required_structural": "the rest fails or does not compile without it",
+            "timeout_kept": "the rest times out without it", "unablated_kept": "not tried"}
+    for name, mine in (("Kept", kept), ("Dropped", gone)):
+        out += [f"  - {name}: {b['id']}, {clip(b['what'], 200)}" + (f": `{b['text']}`" if b.get("text") else "") + " ("
+                + (fate.get(b["class"]) or f"{b['without']} without it"
+                   + (", but not without the dropped ones too" if gone and b["class"] == "coupled_kept" else "")) + ")"
+                for b in mine]
+    return out + ([f"  - Kept: {more} more, not tried"] if more else [])
 
 
 def record_md(ws) -> str:
@@ -735,6 +788,7 @@ def record_md(ws) -> str:
                 out.append(f"- Its approach repeats that of {e['near']}")
             if e.get("surprise") and not e.get("held_back"):
                 out.append(f"- Score jump: {e['surprise']}")
+            out += _ablation_lines(e)
             if e.get("resume"):
                 out.append(f"- Unfinished work to collect: {clip(e['resume'], 600)}")
             for o in e["objections"]:
@@ -910,6 +964,7 @@ def round_summary(ws, st, added=()) -> str:
         worst = [o for o in e["objections"] if o.get("severity") in ("fatal", "major")]
         if worst:
             out.append(f"  - Objection ({worst[0].get('by')}): {clip(worst[0].get('text'), 300)}")
+        out += ["  " + ln for ln in _ablation_lines(e)]
     out += ["", "## Entered in the ledger", ""]
     out += [f"- {e['id']} [{e['kind']}, {e['claim_type']}]: {clip(e['statement'], 240)}" for e in added] or ["Nothing."]
     failed = [t for t in st["failed"] if t.startswith(rid(r) + ".")]
