@@ -1245,3 +1245,7 @@
 {"t": 1798000361, "event": "steered", "task": "T030", "node": "CrippledJevil-f6d1cc9e", "target": "T008", "action": "answer"}
 {"t": 1798000361, "event": "task_open", "task": "T008.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true, "context": false, "refocus": true}}
 {"t": 1798000361, "event": "leased", "task": "T008.do", "node": "swiftie-1ee6e6fb"}
+{"t": 1798000367, "event": "agent_activity", "task": "T008.do", "node": "swiftie-1ee6e6fb", "measure": {"v": 3, "run": "8667764190c9", "seq": 1, "program": "codex", "elapsed_ms": 1519, "ended": true, "status": "failed", "calls": 0, "child": 0, "failed": 0, "kinds": {"read": 0, "search": 0, "edit": 0, "run": 0, "other": 0, "unknown": 0, "mixed": 0}, "contains": {"read": 0, "search": 0, "edit": 0, "run": 0}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}}
+{"t": 1798000367, "event": "agent_measure", "task": "T008.do", "node": "swiftie-1ee6e6fb", "v": 3, "run": "8667764190c9", "seq": 1, "program": "codex", "elapsed_ms": 1519, "ended": true, "status": "failed", "calls": 0, "child": 0, "failed": 0, "kinds": {"read": 0, "search": 0, "edit": 0, "run": 0, "other": 0, "unknown": 0, "mixed": 0}, "contains": {"read": 0, "search": 0, "edit": 0, "run": 0}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}
+{"t": 1798000367, "event": "lease_released", "task": "T008.do", "node": "swiftie-1ee6e6fb", "why": "this node's codex account is out of usage"}
+{"t": 1798000367, "event": "leased", "task": "T008.do", "node": "CrippledJevil-f6d1cc9e"}
