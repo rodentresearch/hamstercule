@@ -195,5 +195,7 @@
   }
  },
  "serves_code": true,
- "url": "https://ham-hub.tailcddb3e.ts.net:9443"
+ "url": "https://ham-hub.tailcddb3e.ts.net:9443",
+ "mirror": "github",
+ "upstream": "main"
 }
