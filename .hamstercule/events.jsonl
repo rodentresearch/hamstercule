@@ -822,3 +822,4 @@
 {"t": 1797998586, "event": "task_open", "task": "T020.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": false, "context": true, "refocus": false}}
 {"t": 1797998586, "event": "task_open", "task": "T021.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": false, "context": true, "refocus": false}}
 {"t": 1797998586, "event": "leased", "task": "T020.do", "node": "CrippledJevil-f6d1cc9e"}
+{"t": 1797998589, "event": "compute_job", "job": "Jce1267d3da2d", "by": "CrippledJevil-72fa751a", "gpu": false, "heavy": false, "task": "T009.do"}
