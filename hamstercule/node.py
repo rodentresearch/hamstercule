@@ -1761,7 +1761,7 @@ class Node:
             return f"its commit {commit[:12]} could not be fetched from the remote"
         rc, out, err = git_rc(wt, "-c", "core.hooksPath=/dev/null", "-c", "merge.conflictStyle=merge",
                               "cherry-pick", "--no-commit", commit, env=IDENT)
-        unmerged = git(wt, "diff", "--name-only", "--diff-filter=U", check=False).split()
+        unmerged = git(wt, "diff", "--name-only", "--diff-filter=U", "--ignore-submodules=dirty", check=False).split()
         if rc and not unmerged:
             return "git cherry-pick: " + ((err or out).splitlines() or ["failed"])[-1][:300]
         git_rc(wt, "cherry-pick", "--quit")     # no operation in progress: an agent's `--abort` cannot undo it
@@ -1853,7 +1853,8 @@ class Node:
                      env={**IDENT, "GIT_AUTHOR_NAME": self.cfg["name"],
                           "GIT_AUTHOR_EMAIL": f"{self.cfg['name']}@agents.hamstercule.invalid"})
         ref = f"refs/heads/ham/sub/{self.cfg['name']}/{tid}.{lease['attempt']}"
-        git(wt, "push", "-q", "--force", self.push_remote(), f"{commit}:{ref}", timeout=NET, env=self.net())
+        git(wt, "push", "-q", "--no-recurse-submodules", "--force", self.push_remote(), f"{commit}:{ref}", timeout=NET,
+            env=self.net())
         named = (model or os.environ.get("HAM_RESEARCH_MODEL")) if task.role == "prover" else None
         reply = self.send("submit", {"task": tid, "lease": lease["lease"], "sha": commit,
                                      "attempt": lease["attempt"], **(used or {}),
@@ -1922,14 +1923,27 @@ class Node:
         git(self.proj, "update-ref", ref, commit)
         return True
 
+    @staticmethod
+    def add(wt, spec, env, *flags):
+        """`git add -A` of the pathspecs `spec` into the index `env` names, without a look inside a submodule. For one
+        the index holds, `git add` runs `git status` in its folder, whatever the settings say, and that starts the
+        programs (a clean filter, core.fsmonitor) of a repository an agent left there: so those are left out of it,
+        and `update-index`, which only reads the commit checked out there, records them as `git add` would."""
+        held = git(wt, "ls-files", "-s", "-z", "--", *spec, env=env, binary=True).split(b"\0")
+        subs = [os.fsdecode(x.partition(b"\t")[2]) for x in held if x.startswith(b"160000 ")]
+        git(wt, "add", *flags, "-A", "--", *spec, *left_out(*subs), env=env)
+        for path in subs:           # one behind a link is gone from here, and git refuses to look there
+            behind = any((Path(wt) / p).is_symlink() for p in list(Path(path).parents)[:-1])
+            git(wt, "update-index", *(["--force-remove"] if behind else ["--add", "--remove"]), "--", path, env=env)
+
     def stage(self, ws, wt, task, rec, lease, idx) -> str:
         """The tree a submission commits, built in its own index file: exactly what the task may write."""
         env = {"GIT_INDEX_FILE": str(idx), **IDENT}
         idx.unlink(missing_ok=True)
         git(wt, "read-tree", lease["base"], env=env)
         if rec.get("code"):         # the change, without what running it left behind
-            git(wt, "add", "-A", "--", ".", *left_out(WS, OUT, *ws.cfg["round"]["link"]),
-                *[f":(exclude,glob)**/{x}" for x in LITTER], env=env)
+            self.add(wt, [".", *left_out(WS, OUT, *ws.cfg["round"]["link"]),
+                          *[f":(exclude,glob)**/{x}" for x in LITTER]], env)
         keep = [p for p in rec.get("files", []) if (wt / p).exists()] \
             + [p.rstrip("/") for p in rec.get("prefixes", []) if (wt / p).exists()]
         scratch, also = [], None                    # a prover's bulky scratch stays here, except the candidate itself
@@ -1941,9 +1955,9 @@ class Node:
             also = art if art.startswith(posixpath.normpath(slot["dir"]) + "/") else None
         if keep:                    # its outputs, without scratch and without the hub's own files beside them
             mine = [f":(exclude,glob){d}{tail}" for d in rec.get("deny", []) for tail in ("*", "*/**")]
-            git(wt, "add", "-f", "-A", "--", *keep, *[f":(exclude){x}" for x in scratch], *mine, env=env)
+            self.add(wt, [*keep, *[f":(exclude){x}" for x in scratch], *mine], env, "-f")
         if also and (wt / also).exists():
-            git(wt, "add", "-f", "-A", "--", also, env=env)
+            self.add(wt, [also], env, "-f")
         # A link an agent left in its own folders (a scratch folder linking the run's data to try something) is
         # working material, not output: the hub takes no link, so it would refuse the whole hand-in for it.
         prefixes = tuple(p for p in rec.get("prefixes", []))
@@ -3241,9 +3255,11 @@ class Node:
         if not lease.get("base") or not self.genuine(wt):
             return [], None
         safe = ("-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false")    # nothing the worktree configures
-        diff = git(wt, *safe, "diff", "--no-ext-diff", "--no-textconv", lease["base"], "--", check=False, binary=True,
-                   timeout=60)          # runs, and no diff or text-conversion program of its own either
-        named = git(wt, *safe, "diff", "-z", "--no-ext-diff", "--name-only", "--no-renames", lease["base"],
+        # Nor what a repository in a submodule's place configures: only which commit it is at is looked at there.
+        subs = ("--ignore-submodules=dirty", "--submodule=short")
+        diff = git(wt, *safe, "diff", "--no-ext-diff", "--no-textconv", *subs, lease["base"], "--", check=False,
+                   binary=True, timeout=60)     # runs, and no diff or text-conversion program of its own either
+        named = git(wt, *safe, "diff", "-z", "--no-ext-diff", *subs, "--name-only", "--no-renames", lease["base"],
                     check=False, timeout=30, raw=True)
         new = [n for n in git(wt, *safe, "ls-files", "-z", "--others", "--exclude-standard", check=False, timeout=30,
                               raw=True).split("\0") if n]
@@ -3409,7 +3425,9 @@ class Node:
         wt = self.dir / "wt" / tid if tid else Path(opts.get("folder") or self.proj).resolve()
         if not tid and not wt.is_relative_to(self.proj.resolve()):
             raise HamError("the job's folder must be inside this joined clone")
-        files = [f for f in git(wt, "ls-files", "-co", "--exclude-standard", "-z").split("\0")
+        # no program that a repository put in the worktree's place names as its file watcher
+        names = git(wt, "-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "-z")
+        files = [f for f in names.split("\0")
                  if f and not f.startswith((WS + "/", DIR + "/"))] + list(opts.get("include") or [])
         own = wt / WS / "board" / tid.split(".")[0] / "files" if tid else None
         files += [x.relative_to(wt).as_posix() for x in sorted(own.rglob("*"))      # they go with every job
