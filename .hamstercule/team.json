@@ -79,6 +79,26 @@
     "cpus": 12,
     "gpus": []
    }
+  },
+  "Pommedeterre08314-d1061c99": {
+   "roles": [
+    "build",
+    "plan",
+    "prove",
+    "research",
+    "review",
+    "verify"
+   ],
+   "maintainer": false,
+   "remote": null,
+   "owner": "wintersnowman140@gmail.com",
+   "qualified": false,
+   "uuid": "d1061c99-c40e-4d82-9a90-d9b4e09823c8",
+   "label": "Pommedeterre08314",
+   "joined": 1797994862,
+   "login": "wintersnowman140@gmail.com",
+   "verified": true,
+   "person": "wintersnowman140"
   }
  },
  "serves_code": true,
