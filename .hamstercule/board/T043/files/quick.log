@@ -1,0 +1,44 @@
+J21e29f1bb7ab: queued, 1 job(s) ahead of it
+J21e29f1bb7ab: placed on pve1-gpu
+<file job="J21e29f1bb7ab">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+.......
+</file>
+J21e29f1bb7ab: running on pve1-gpu
+<file job="J21e29f1bb7ab">
+...
+</file>
+<file job="J21e29f1bb7ab">
+..
+</file>
+<file job="J21e29f1bb7ab">
+.
+</file>
+<file job="J21e29f1bb7ab">
+..
+</file>
+<file job="J21e29f1bb7ab">
+...........................
+</file>
+<file job="J21e29f1bb7ab">
+..............
+</file>
+<file job="J21e29f1bb7ab">
+.........
+</file>
+<file job="J21e29f1bb7ab">
+........
+</file>
+<file job="J21e29f1bb7ab">
+...........
+</file>
+<file job="J21e29f1bb7ab">
+............
+</file>
+<file job="J21e29f1bb7ab">
+.............
+----------------------------------------------------------------------
+Ran 109 tests in 44.423s
+
+OK
+</file>

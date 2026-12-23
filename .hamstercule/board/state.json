@@ -944,12 +944,39 @@
    "made": []
   },
   "T043": {
-   "state": "open",
+   "state": "checking",
    "attempt": 1,
    "why": [],
    "reviews": [],
    "approved": "cc020f0a87d17a64",
-   "asked_by_node": "CrippledJevil-72fa751a"
+   "asked_by_node": "CrippledJevil-72fa751a",
+   "brought": {
+    "by": "swiftie-f9cb8e7a",
+    "sub": "de1c4630085ecf89e6ce2c9ca5ca7ac9b97f11e1"
+   },
+   "briefed": [
+    "K019",
+    "K018",
+    "K005"
+   ],
+   "used": [
+    "K019",
+    "K018",
+    "K005"
+   ],
+   "seeded": {
+    "files": [
+     "hamstercule/drive.py",
+     "tests/test_agents.py",
+     "tests/test_local_copies.py",
+     "INFO.md",
+     "tests/test_multi_harness.py"
+    ],
+    "off": true
+   },
+   "sub": "de1c4630085ecf89e6ce2c9ca5ca7ac9b97f11e1",
+   "base": "2d747bad462a2872418e483620440608e336d8c6",
+   "by": "swiftie-f9cb8e7a"
   }
  },
  "blocked": "",
@@ -982,17 +1009,17 @@
    "self_check": false
   },
   "T043.do": {
-   "state": "leased",
+   "state": "done",
    "attempt": 1,
    "try": 1,
    "for": 1,
    "item": "T043",
    "node": "swiftie-f9cb8e7a",
    "lease": "9c5f71f6",
-   "until": 1798022394,
+   "until": 0,
    "expiries": 0,
    "base": "2d747bad462a2872418e483620440608e336d8c6",
-   "sub": null,
+   "sub": "de1c4630085ecf89e6ce2c9ca5ca7ac9b97f11e1",
    "opened": 1798016994,
    "errors": [],
    "last_node": null,
@@ -1387,7 +1414,16 @@
    },
    "leased_at": 1798016994,
    "self_check": false,
-   "ceiling": 1798022394
+   "ceiling": 1798022394,
+   "expired_in_a_row": 0,
+   "given_back": {},
+   "node_not_before": {},
+   "not_before_node": null,
+   "used": [
+    "K019",
+    "K018",
+    "K005"
+   ]
   }
  },
  "triaged": 1798016966
