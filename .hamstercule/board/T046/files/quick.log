@@ -1,0 +1,64 @@
+J0d0483d31a25: queued, 4 job(s) ahead of it
+J0d0483d31a25: placed on pve1-gpu
+<file job="J0d0483d31a25">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J0d0483d31a25: running on pve1-gpu
+<file job="J0d0483d31a25">
+........
+</file>
+<file job="J0d0483d31a25">
+..
+</file>
+<file job="J0d0483d31a25">
+..
+</file>
+<file job="J0d0483d31a25">
+.
+</file>
+<file job="J0d0483d31a25">
+.
+</file>
+<file job="J0d0483d31a25">
+.
+</file>
+<file job="J0d0483d31a25">
+....................
+</file>
+<file job="J0d0483d31a25">
+........
+</file>
+<file job="J0d0483d31a25">
+........
+</file>
+<file job="J0d0483d31a25">
+......
+</file>
+<file job="J0d0483d31a25">
+.........
+</file>
+<file job="J0d0483d31a25">
+......
+</file>
+<file job="J0d0483d31a25">
+....
+</file>
+<file job="J0d0483d31a25">
+.......
+</file>
+<file job="J0d0483d31a25">
+.......
+</file>
+<file job="J0d0483d31a25">
+......
+</file>
+<file job="J0d0483d31a25">
+....
+</file>
+<file job="J0d0483d31a25">
+.........
+----------------------------------------------------------------------
+Ran 109 tests in 68.880s
+
+OK
+</file>

@@ -1,0 +1,140 @@
+J9d6d2d35eb84: queued, next to start
+J9d6d2d35eb84: placed on pve2-gpu
+<file job="J9d6d2d35eb84">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+J9d6d2d35eb84: running on pve2-gpu
+<file job="J9d6d2d35eb84">
+=== [meta] left out of config.toml
+
+$ ham meta run .../better
+ham: `ham meta` is off: `enabled = true` under [meta] in .hamstercule/config.toml turns it on (then `ham freeze`)
+[exit 2, 0.8s]
+
+all 601 files of the run and its repository are as they were
+
+=== a patch that touches hamstercule/gate.py
+
+$ ham meta run .../gate
+refused by the safety gate: hamstercule/gate.py: protected: no outer-loop patch may touch it, whatever allow_paths says. Nothing was replayed, and no use of the holdout was spent
+[exit 1, 1.1s]
+</file>
+<file job="J9d6d2d35eb84">
+$ ham meta status
+`ham meta` is on: a proposal may touch hamstercule/context.py, hamstercule/prompts/*.md; promote = "board_pr"
+splits: discovery, before 1970-01-01 00:03 UTC: 4 tasks and attempts; validation, from there to 1970-01-01 00:05 UTC: 4, of which 4 can be replayed; holdout, after that: 4
+holdout: 3 of 3 uses left
+[exit 0, 0.8s]
+</file>
+<file job="J9d6d2d35eb84">
+=== a patch that passes, promote = "board_pr"
+
+$ ham meta run .../better
+safety gate: passed
+H726ae2be: FLOOR 0.0 to 0.3
+replay, Tier A: passed over 4 tasks of the validation split: precision 0.50 to 1.00, recall 1.00 to 1.00, 49 to 25 characters picked per task, weakest slice 0.50 to 1.00
+replay, Tier B: passed: every module imports, and the security and fence tests pass inside the wrap
+archive: kept, one of 1
+holdout: passed (use 1 of 3)
+H726ae2be passed every step. T001 carries it and waits for you, given to nobody until then: `ham task show T001`, then `ham task approve T001`
+[exit 0, 46.5s]
+
+$ ham hub cycle
+proj: task board only, no rounds
+Board: 1 task(s)
+  T001 [proposed] Harness patch H726ae2be: FLOOR 0.0 to 0.3 (easy) (for ham meta)
+[exit 0, 0.9s]
+</file>
+<file job="J9d6d2d35eb84">
+$ ham hub cycle
+proj: task board only, no rounds
+Board: 1 task(s)
+  T001 [proposed] Harness patch H726ae2be: FLOOR 0.0 to 0.3 (easy) (for ham meta)
+[exit 0, 0.8s]
+
+after two hub cycles T001 is proposed
+
+$ ham meta status
+`ham meta` is on: a proposal may touch hamstercule/context.py, hamstercule/prompts/*.md; promote = "board_pr"
+splits: discovery, before 1970-01-01 00:03 UTC: 4 tasks and attempts; validation, from there to 1970-01-01 00:05 UTC: 4, of which 4 can be replayed; holdout, after that: 4
+holdout: 2 of 3 uses left
+[exit 0, 0.9s]
+</file>
+<file job="J9d6d2d35eb84">
+$ ham meta archive
+1 kept of 1 that passed the replay (at most 12 are kept)
+
+H726ae2be  FLOOR 0.0 to 0.3
+    precision 0.50 to 1.00, recall 1.00 to 1.00, 49 to 25 characters picked per task, weakest slice 0.50 to 1.00, over 4 tasks
+    holdout: passed; on the board as T001
+    a note that shares no word with the task is noise
+[exit 0, 0.9s]
+
+$ ham status
+proj: task board only, no rounds
+Board: 1 task(s)
+  T001 [proposed] Harness patch H726ae2be: FLOOR 0.0 to 0.3 (easy) (for ham meta)
+1 task waits for you: T001. ham task show T001
+[exit 0, 1.0s]
+
+$ ham task show T001
+T001 [proposed] Harness patch H726ae2be: FLOOR 0.0 to 0.3
+kind do, check none, after nothing, posted by ham meta for ham meta, attempt 0; easy
+
+&lt;task-text>
+A patch to Hamstercule itself. `ham meta run` scored it, and it did better than what is on ham/main. Apply it and hand that in, with nothing added:
+
+1. Check that the sha256 of `.hamstercule/meta/H726ae2be.diff` is `457cbc784e51e76160139bd99b3ea058b33e98446af87516cb1724c14a294b9a`.
+2. Run `git apply .hamstercule/meta/H726ae2be.diff` in the root of the repository.
+
+If the sum is another, or the patch does not apply any more, change nothing and say so under `## No change` in the report: a patch somebody reworked would have to be scored again.
+
+What it changes: FLOOR 0.0 to 0.3.
+
+Why, in the words of whoever proposed it:
+
+> a note that shares no word with the task is noise
+
+How it did (against dcfed80623f2; with the patch, tree 63ea0e807dac):
+
+- replay on the validation split, before to after: precision 0.50 to 1.00, recall 1.00 to 1.00, 49 to 25 characters picked per task, weakest slice 0.50 to 1.00, over 4 tasks
+- it imports, and passes the security and fence tests, inside the [runner] wrap
+- holdout: passed. Which tasks are in it, and how each came out, is told to nobody
+
+The patch, to read:
+
+```diff
+diff --git a/hamstercule/context.py b/hamstercule/context.py
+index 6f0a561..580474d 100644
+--- a/hamstercule/context.py
++++ b/hamstercule/context.py
+@@ -35,7 +35,7 @@ ITEM_MAX = 500          # characters of one item's own words
+ SCAN = 200              # last notes of a shared thread (team, an owner's) looked at
+ HALF_LIFE = 7 * 86400   # the recency term halves every week
+ W_REL, W_CITE, W_USE, W_FILE, W_RECENT = 1.0, 1.0, 0.3, 0.5, 0.1
+-FLOOR = 0.0             # an item scoring less is never picked, so a task with few relevant items gets a short section
++FLOOR = 0.3             # an item scoring less is never picked, so a task with few relevant items gets a short section
+ WEIGHTING = "cap"       # how citation weight enters the score: WEIGHTINGS
+ WEIGHTINGS = {"add": "relevance + weight", "mul": "relevance + weight x relevance",
+               "cap": "relevance + min(weight, relevance)"}
+```
+
+
+Scope (paths the poster declared):
+- hamstercule/context.py
+&lt;/task-text>
+
+This task waits for you: `ham meta` posted it, and it is given to nobody's agent until you say yes. An agent would do what it says unattended, on its member's machine. The first line lets on this task as it reads above; a change made for it still waits for you.
+ham task approve T001
+ham task cancel T001
+[exit 0, 0.9s]
+</file>
+<file job="J9d6d2d35eb84">
+$ ham task approve T001
+approved T001 (Harness patch H726ae2be: FLOOR 0.0 to 0.3), as its text stands now [357058857828aa27]
+T001: open
+[exit 0, 3.8s]
+
+no holdout task is named in any output, in 21 public files or in ham/state
+DEMO OK: all three behaviours shown
+</file>

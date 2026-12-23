@@ -1,0 +1,50 @@
+J1c6dfa893cc0: queued, 2 job(s) ahead of it
+J1c6dfa893cc0: placed on pve1-gpu
+<file job="J1c6dfa893cc0">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J1c6dfa893cc0: running on pve1-gpu
+<file job="J1c6dfa893cc0">
+................................
+</file>
+<file job="J1c6dfa893cc0">
+..
+</file>
+<file job="J1c6dfa893cc0">
+..
+</file>
+<file job="J1c6dfa893cc0">
+..
+</file>
+<file job="J1c6dfa893cc0">
+..
+</file>
+<file job="J1c6dfa893cc0">
+..
+</file>
+<file job="J1c6dfa893cc0">
+....
+</file>
+<file job="J1c6dfa893cc0">
+..
+</file>
+<file job="J1c6dfa893cc0">
+...................
+</file>
+<file job="J1c6dfa893cc0">
+....
+</file>
+<file job="J1c6dfa893cc0">
+....
+</file>
+<file job="J1c6dfa893cc0">
+.......
+</file>
+<file job="J1c6dfa893cc0">
+........
+</file>
+<file job="J1c6dfa893cc0">
+...
+93 tests in 119s on 4 workers; slowest: test_a_hostile_marker_is_marked_as_data_wherever_i 60s, test_one_newcomer_has_two_changes_or_tasks_under_w 20s, test_the_record_counts_what_each_person_made_and_t 16s, test_a_held_change_is_on_no_branch_of_the_mirror_b 13s, test_a_chain_of_answers_is_followed 10s
+OK
+</file>

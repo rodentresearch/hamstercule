@@ -1,0 +1,80 @@
+J7d3b7ed8dd5e: queued, 3 job(s) ahead of it
+J7d3b7ed8dd5e: placed on pve2-gpu
+<file job="J7d3b7ed8dd5e">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+J7d3b7ed8dd5e: running on pve2-gpu
+<file job="J7d3b7ed8dd5e">
+........................
+</file>
+<file job="J7d3b7ed8dd5e">
+........................
+</file>
+<file job="J7d3b7ed8dd5e">
+..
+</file>
+<file job="J7d3b7ed8dd5e">
+.
+</file>
+<file job="J7d3b7ed8dd5e">
+.....
+</file>
+<file job="J7d3b7ed8dd5e">
+.
+</file>
+<file job="J7d3b7ed8dd5e">
+...........................
+</file>
+<file job="J7d3b7ed8dd5e">
+.......
+</file>
+<file job="J7d3b7ed8dd5e">
+..
+</file>
+<file job="J7d3b7ed8dd5e">
+..
+</file>
+<file job="J7d3b7ed8dd5e">
+.....
+</file>
+<file job="J7d3b7ed8dd5e">
+.......
+</file>
+<file job="J7d3b7ed8dd5e">
+.....
+</file>
+<file job="J7d3b7ed8dd5e">
+.....................
+</file>
+<file job="J7d3b7ed8dd5e">
+..........
+</file>
+<file job="J7d3b7ed8dd5e">
+....
+</file>
+<file job="J7d3b7ed8dd5e">
+...........
+</file>
+<file job="J7d3b7ed8dd5e">
+...........
+</file>
+<file job="J7d3b7ed8dd5e">
+.......
+</file>
+<file job="J7d3b7ed8dd5e">
+..........
+</file>
+<file job="J7d3b7ed8dd5e">
+..
+</file>
+<file job="J7d3b7ed8dd5e">
+.............
+</file>
+<file job="J7d3b7ed8dd5e">
+................................
+</file>
+<file job="J7d3b7ed8dd5e">
+............
+245 tests in 123s on 4 workers; slowest: test_standing_agents_work_the_board_with_nobody_dr 28s, test_the_board_from_the_command_line 18s, test_two_tracks_repeat_with_feedback_then_stop 14s, test_a_timed_out_evaluator_whose_child_holds_its_o 12s, test_the_board_says_what_is_being_checked_and_what 10s
+OK
+</file>

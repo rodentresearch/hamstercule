@@ -1,0 +1,65 @@
+J71bc0284d0c7: queued, next to start
+J71bc0284d0c7: placed on pve2-gpu
+<file job="J71bc0284d0c7">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+the old pattern is in
+</file>
+<file job="J71bc0284d0c7">
+FFF
+======================================================================
+FAIL: test_what_cannot_be_shown_to_be_better_is_refused_and_never_run (test_meta_loop.Steps.test_what_cannot_be_shown_to_be_better_is_refused_and_never_run) (why='evidence check: .*the discovery split')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/old/tests/test_meta_loop.py", line 197, in test_what_cannot_be_shown_to_be_better_is_refused_and_never_run
+    self.assertRegex(self.ham("meta", "run", self.propose(changes, **more), code=1), why)
+                     ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/old/tests/test_meta_loop.py", line 99, in ham
+    self.assertEqual(got, code, out.getvalue())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1 : safety gate: passed
+H726ae2be: FLOOR 0.0 to 0.3
+replay, Tier A: passed over 4 tasks of the validation split: precision 0.50 to 1.00, recall 1.00 to 1.00, 49 to 25 characters picked per task, weakest slice 0.50 to 1.00
+replay, Tier B: passed: every module imports, and the security and fence tests pass inside the wrap
+archive: kept, one of 1
+holdout: passed (use 1 of 3)
+H726ae2be passed every step. It is in the archive; meta.promote = "archive_only" posts nothing
+
+
+======================================================================
+FAIL: test_what_cannot_be_shown_to_be_better_is_refused_and_never_run (test_meta_loop.Steps.test_what_cannot_be_shown_to_be_better_is_refused_and_never_run) (why='evidence check: .*the discovery split')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/old/tests/test_meta_loop.py", line 197, in test_what_cannot_be_shown_to_be_better_is_refused_and_never_run
+    self.assertRegex(self.ham("meta", "run", self.propose(changes, **more), code=1), why)
+                     ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/old/tests/test_meta_loop.py", line 99, in ham
+    self.assertEqual(got, code, out.getvalue())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1 : safety gate: passed
+H726ae2be: FLOOR 0.0 to 0.3
+replay, Tier A: passed over 4 tasks of the validation split: precision 0.50 to 1.00, recall 1.00 to 1.00, 49 to 25 characters picked per task, weakest slice 0.50 to 1.00
+replay, Tier B: passed: every module imports, and the security and fence tests pass inside the wrap
+archive: kept, one of 1
+holdout: passed before, so no use of it was spent now
+H726ae2be passed every step. It is in the archive; meta.promote = "archive_only" posts nothing
+
+
+======================================================================
+FAIL: test_what_cannot_be_shown_to_be_better_is_refused_and_never_run (test_meta_loop.Steps.test_what_cannot_be_shown_to_be_better_is_refused_and_never_run)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/unittest/mock.py", line 1432, in patched
+    return func(*newargs, **newkeywargs)
+  File "/tmp/old/tests/test_meta_loop.py", line 199, in test_what_cannot_be_shown_to_be_better_is_refused_and_never_run
+    self.left(3)
+    ~~~~~~~~~^^^
+  File "/tmp/old/tests/test_meta_loop.py", line 135, in left
+    self.assertIn(f"holdout: {n} of {of} uses left", self.ham("meta", "status"))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'holdout: 3 of 3 uses left' not found in '`ham meta` is on: a proposal may touch hamstercule/context.py, hamstercule/prompts/*.md, hamstercule/seed.py; promote = "archive_only"\nsplits: discovery, before 1970-01-01 00:03 UTC: 4 tasks and attempts; validation, from there to 1970-01-01 00:05 UTC: 4, of which 4 can be replayed; holdout, after that: 4\nholdout: 2 of 3 uses left\n'
+
+----------------------------------------------------------------------
+Ran 1 test in 2.255s
+
+FAILED (failures=3)
+</file>

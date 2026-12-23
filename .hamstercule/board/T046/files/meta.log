@@ -1,0 +1,32 @@
+J566fa178f884: queued, 1 job(s) ahead of it
+J566fa178f884: placed on pve2-gpu
+<file job="J566fa178f884">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+J566fa178f884: running on pve2-gpu
+<file job="J566fa178f884">
+....
+</file>
+<file job="J566fa178f884">
+............
+</file>
+<file job="J566fa178f884">
+................
+</file>
+<file job="J566fa178f884">
+.......
+</file>
+<file job="J566fa178f884">
+.....
+</file>
+<file job="J566fa178f884">
+........
+</file>
+<file job="J566fa178f884">
+...
+</file>
+<file job="J566fa178f884">
+..................
+73 tests in 28s on 4 workers; slowest: test_failures 9s, test_a_better_patch_is_a_task_that_waits_for_a_per 8s, test_a_better_patch_is_kept_and_uses_the_holdout_o 5s, test_one_step_cannot_change_the_next_one_s_files 4s, test_a_step_that_hangs_is_ended 4s
+OK
+</file>
