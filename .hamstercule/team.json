@@ -167,8 +167,9 @@
     "gpus": []
    },
    "quick_releases": [],
-   "quit_releases": 2,
-   "release_backoffs": 0
+   "quit_releases": 0,
+   "release_backoffs": 1,
+   "release_until": 1797999353
   },
   "CrippledJevil-f6d1cc9e": {
    "roles": [
