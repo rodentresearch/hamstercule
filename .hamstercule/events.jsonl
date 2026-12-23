@@ -2246,3 +2246,4 @@
 {"t": 1798007868, "event": "compute_done", "job": "J59d3c2e28394", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798007870, "event": "compute_done", "job": "J905f947a09b5", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798007873, "event": "compute_done", "job": "J47d9b3da30aa", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798007885, "event": "compute_done", "job": "J9401f561832b", "executor": "pve2-gpu", "exit": 0}
