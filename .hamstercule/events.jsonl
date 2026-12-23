@@ -1675,3 +1675,4 @@
 {"t": 1798002040, "event": "checked", "task": "T034", "name": "tests", "ok": true, "seconds": 116, "queued": 6, "batch": ["T032", "T034"]}
 {"t": 1798002040, "event": "task_completed", "task": "T034", "by": "swiftie-f9cb8e7a", "commit": "3c9a5f39f6a49fe8e94687e6018b8f025046e9af"}
 {"t": 1798002040, "event": "seed_scored", "task": "T034", "files": ["hamstercule/gates.py", "tests/test_stat_gates.py", "tests/test_team.py", "tests/test_install_reuse.py", "tests/test_join_choice.py"], "changed": [], "recall5": null, "hit": false, "off": false}
+{"t": 1798002044, "event": "compute_done", "job": "J5efe4fcc272c", "executor": "pve1-gpu", "exit": 0}
