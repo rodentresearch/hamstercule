@@ -1633,3 +1633,4 @@
 {"t": 1798001840, "event": "compute_done", "job": "J111814ac0025", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798001840, "event": "compute_done", "job": "Jaba4cd4201cb", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798001840, "event": "compute_job", "job": "J7c4c8bc3f016", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T034.do"}
+{"t": 1798001846, "event": "compute_done", "job": "J7c4c8bc3f016", "executor": "pve1-gpu", "exit": 0}
