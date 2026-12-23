@@ -2279,3 +2279,4 @@
 {"t": 1798008298, "event": "seed_scored", "task": "T017", "files": ["hamstercule/drive.py", "INFO.md", "hamstercule/node.py", "hamstercule/ws.py", "tests/test_fix_b.py"], "changed": ["hamstercule/cli.py", "hamstercule/drive.py", "hamstercule/node.py"], "recall5": 0.667, "hit": true, "off": true}
 {"t": 1798008299, "event": "task_open", "task": "T022.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": false, "context": true, "refocus": false}}
 {"t": 1798008299, "event": "leased", "task": "T026.do", "node": "swiftie-f9cb8e7a"}
+{"t": 1798008322, "event": "compute_job", "job": "J3758f6d5f75d", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T029.do"}
