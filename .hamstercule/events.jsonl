@@ -2506,3 +2506,4 @@
 {"t": 1798011092, "event": "context_scored", "task": "T038.do", "attempt": 1, "arms": {"seed": true, "map": false, "skill": false, "context": true, "refocus": true}, "handed": 11, "used": 4, "chars": 2241, "used_chars": 1556, "off_task": 0.0789, "longest_off": 1}
 {"t": 1798011092, "event": "submitted", "task": "T038.do", "node": "CrippledJevil-72fa751a", "sha": "b5db8e33f045a5628a91777b22a33deaf69c5dfe"}
 {"t": 1798011092, "event": "task_outside_scope", "task": "T038", "files": ["tests/test_fences.py"]}
+{"t": 1798011107, "event": "compute_done", "job": "Jf0516f28c131", "executor": "pve2-gpu", "exit": 0}
