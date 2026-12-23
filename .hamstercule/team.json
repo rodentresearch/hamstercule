@@ -55,7 +55,10 @@
    "hardware": {
     "cpus": 12,
     "gpus": []
-   }
+   },
+   "quick_releases": [],
+   "quit_releases": 0,
+   "release_backoffs": 0
   },
   "swiftie-946af1ce": {
    "roles": [

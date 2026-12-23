@@ -2,11 +2,29 @@
  "version": 1,
  "items": {
   "T001": {
-   "state": "open",
+   "state": "checking",
    "attempt": 1,
    "why": [],
    "reviews": [],
-   "approved": "c4fac9efde2138e4"
+   "approved": "c4fac9efde2138e4",
+   "brought": {
+    "by": "swiftie-1ee6e6fb",
+    "sub": "8127c70923c143dcc03a7a6b038f399835893449"
+   },
+   "briefed": [],
+   "seeded": {
+    "files": [
+     "hamstercule/drive.py",
+     "plan.md",
+     "INFO.md",
+     "ONBOARDING.md",
+     "tests/test_agents.py"
+    ],
+    "off": true
+   },
+   "sub": "8127c70923c143dcc03a7a6b038f399835893449",
+   "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
+   "by": "swiftie-1ee6e6fb"
   },
   "T002": {
    "state": "completed",
@@ -67,17 +85,17 @@
  "blocked": "",
  "tasks": {
   "T001.do": {
-   "state": "leased",
+   "state": "done",
    "attempt": 1,
    "try": 1,
    "for": 1,
    "item": "T001",
    "node": "swiftie-1ee6e6fb",
    "lease": "a7733090",
-   "until": 1798005955,
+   "until": 0,
    "expiries": 0,
    "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
-   "sub": null,
+   "sub": "8127c70923c143dcc03a7a6b038f399835893449",
    "opened": 1797995153,
    "errors": [],
    "last_node": null,
@@ -398,7 +416,11 @@
     "refocus": true
    },
    "leased_at": 1797995155,
-   "self_check": false
+   "self_check": false,
+   "expired_in_a_row": 0,
+   "given_back": {},
+   "node_not_before": {},
+   "not_before_node": null
   },
   "T003.do": {
    "state": "leased",
