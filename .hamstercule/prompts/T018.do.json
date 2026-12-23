@@ -1,0 +1,14 @@
+{
+ "id": "T018.do",
+ "role": "orchestrator",
+ "attempt": 1,
+ "outputs": {
+  "decision": ".hamstercule/board/T018/decision.json"
+ },
+ "ctx": {
+  "item": "T018",
+  "part": "do",
+  "kind": "steer",
+  "title": "Decide for T006: Tests for ham join match its new clone location and no-sandbox behaviour"
+ }
+}

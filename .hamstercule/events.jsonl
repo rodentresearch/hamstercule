@@ -732,3 +732,8 @@
 {"t": 1797998113, "event": "compute_job", "job": "Jf0a7ce35855a", "by": "CrippledJevil-72fa751a", "gpu": false, "heavy": false, "task": "T006.do"}
 {"t": 1797998124, "event": "compute_done", "job": "Jf0a7ce35855a", "executor": "pve1-gpu", "exit": 0}
 {"t": 1797998128, "event": "agent_activity", "task": "T006.do", "node": "CrippledJevil-72fa751a", "calls": 14, "recent": ["read_file", "run_command: /home/crippledjevil/hamstercule/bin/ham recall curl && echo \"---\" && /home/crippledjev…", "read_file", "read_file", "run_command: /home/crippledjevil/hamstercule/bin/ham task show T006", "run_command: /home/crippledjevil/hamstercule/bin/ham compute run -- sh -c 'echo \"curl: $(command -v…"], "measure": {"v": 3, "run": "0bb023a3c9cf", "seq": 1, "program": "agy", "elapsed_ms": 60397, "ended": false, "status": "", "calls": 14, "child": 0, "failed": 0, "kinds": {"read": 11, "search": 1, "edit": 0, "run": 1, "other": 1, "unknown": 0, "mixed": 0}, "contains": {"read": 11, "search": 1, "edit": 0, "run": 1}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}}
+{"t": 1797998161, "event": "task_flagged", "task": "T006", "node": "CrippledJevil-72fa751a", "check": "tests"}
+{"t": 1797998161, "event": "task_posted", "task": "T018", "by": "hub", "approved": true}
+{"t": 1797998161, "event": "task_steered", "task": "T006", "by": "T018"}
+{"t": 1797998161, "event": "task_open", "task": "T018.do", "cap": "plan"}
+{"t": 1797998161, "event": "leased", "task": "T018.do", "node": "swiftie-f9cb8e7a"}

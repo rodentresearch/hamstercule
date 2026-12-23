@@ -1,0 +1,11 @@
+{
+ "id": "T018",
+ "title": "Decide for T006: Tests for ham join match its new clone location and no-sandbox behaviour",
+ "body": "",
+ "kind": "steer",
+ "check": null,
+ "deps": [],
+ "posted_by": "hub",
+ "posted": 1797998161,
+ "target": "T006"
+}
