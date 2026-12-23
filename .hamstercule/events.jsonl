@@ -56,3 +56,9 @@
 {"t": 1797996042, "event": "task_posted", "task": "T005", "by": "Pommedeterre08314-d1061c99", "approved": true}
 {"t": 1797996057, "event": "task_posted", "task": "T006", "by": "Pommedeterre08314-d1061c99", "approved": true}
 {"t": 1797996057, "event": "task_superseded", "task": "T005", "by": "Pommedeterre08314-d1061c99", "replacement": "T006"}
+{"t": 1797996316, "event": "check_ran", "name": "tests", "commit": "bb356b35b5867a6b3e7edc8aa0d0f1e259706fdd", "ok": false, "seconds": 900.0, "reused": false}
+{"t": 1797996316, "event": "checked", "task": "T001", "name": "tests", "ok": false, "seconds": 900.0}
+{"t": 1797996316, "event": "task_sent_back", "task": "T001", "why": ["the check `tests` failed on your change merged onto the integration branch (timed out after 900s): ................................................................................................................................................................................FF.F"]}
+{"t": 1797996316, "event": "lesson", "id": "K001", "what": "lesson", "title": "Add native macOS sandbox-exec sandboxing and OS-aware sandbox errors: failed its check `tests`", "summary": "The check `tests` failed (timed out after 900s) on the change merged onto the integration branch.", "node": "hub"}
+{"t": 1797996316, "event": "task_open", "task": "T001.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": true, "context": true, "refocus": true}}
+{"t": 1797996316, "event": "leased", "task": "T001.do", "node": "swiftie-1ee6e6fb"}

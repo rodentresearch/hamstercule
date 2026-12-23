@@ -1,0 +1,33 @@
+{
+ "id": "K001",
+ "kind": "lesson",
+ "title": "Add native macOS sandbox-exec sandboxing and OS-aware sandbox errors: failed its check `tests`",
+ "summary": "The check `tests` failed (timed out after 900s) on the change merged onto the integration branch.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T001.do"
+ ],
+ "by": "hub",
+ "owner": "hub",
+ "t": 1797995416,
+ "status": "open",
+ "chars": 144,
+ "supersedes": [],
+ "trust": "provisional",
+ "behind": [
+  "swiftie-1ee6e6fb"
+ ],
+ "origin": {
+  "node": "hub",
+  "owner": "hub",
+  "hub": true,
+  "task": "T001.do",
+  "commit": "089cd0f281c057905885acd47fa096fcb9f362b0"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}

@@ -2,16 +2,17 @@
  "version": 1,
  "items": {
   "T001": {
-   "state": "checking",
-   "attempt": 1,
-   "why": [],
+   "state": "open",
+   "attempt": 2,
+   "why": [
+    "the check `tests` failed on your change merged onto the integration branch (timed out after 900s): ................................................................................................................................................................................FF.F"
+   ],
    "reviews": [],
    "approved": "c4fac9efde2138e4",
    "brought": {
     "by": "swiftie-1ee6e6fb",
     "sub": "8127c70923c143dcc03a7a6b038f399835893449"
    },
-   "briefed": [],
    "seeded": {
     "files": [
      "hamstercule/drive.py",
@@ -24,7 +25,14 @@
    },
    "sub": "8127c70923c143dcc03a7a6b038f399835893449",
    "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
-   "by": "swiftie-1ee6e6fb"
+   "by": "swiftie-1ee6e6fb",
+   "check": {
+    "ok": false,
+    "name": "tests",
+    "unchecked": null,
+    "exit": null
+   },
+   "bounces": 1
   },
   "T002": {
    "state": "completed",
@@ -120,20 +128,22 @@
  "blocked": "",
  "tasks": {
   "T001.do": {
-   "state": "done",
-   "attempt": 1,
+   "state": "leased",
+   "attempt": 2,
    "try": 1,
-   "for": 1,
+   "for": 2,
    "item": "T001",
    "node": "swiftie-1ee6e6fb",
-   "lease": "a7733090",
-   "until": 0,
+   "lease": "c2604bc0",
+   "until": 1798007116,
    "expiries": 0,
-   "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
-   "sub": "8127c70923c143dcc03a7a6b038f399835893449",
-   "opened": 1797995153,
-   "errors": [],
-   "last_node": null,
+   "base": "089cd0f281c057905885acd47fa096fcb9f362b0",
+   "sub": null,
+   "opened": 1797996316,
+   "errors": [
+    "the check `tests` failed on your change merged onto the integration branch (timed out after 900s): ................................................................................................................................................................................FF.F"
+   ],
+   "last_node": "swiftie-1ee6e6fb",
    "role": "worker",
    "cap": "build",
    "judges": [],
@@ -146,7 +156,9 @@
    ],
    "code": true,
    "minutes": 90,
-   "lessons": [],
+   "lessons": [
+    "K001"
+   ],
    "seed": {
     "files": [
      {
@@ -168,93 +180,115 @@
       ]
      },
      {
-      "path": "plan.md",
-      "why": "word match",
+      "path": "hamstercule/service.py",
+      "why": "changed by similar tasks",
       "syms": [
        [
-        "M1: Hardening and agents that never ask for permission",
-        110
+        "agent_args",
+        63
        ],
        [
-        "Hamstercule: autonomous runs, a plan.md-first loop, hardenin",
-        1
+        "start",
+        229
        ],
        [
-        "M2: No person in the loop",
-        171
+        "_started",
+        291
        ]
       ]
      },
      {
-      "path": "INFO.md",
-      "why": "word match",
+      "path": "install.sh",
+      "why": "changed by similar tasks",
+      "syms": []
+     },
+     {
+      "path": "tests/test_service_health.py",
+      "why": "changed by similar tasks",
       "syms": [
        [
-        "The agents' sandbox",
-        1183
+        "Health",
+        35
        ],
        [
-        "Account connectors",
-        1264
+        "Health.test_launchd_agent_that_exits_at_once_is_an_error_and_is_taken_away",
+        77
        ],
        [
-        "Any coding agent",
-        1147
+        "Health.test_launchd_status_tells_a_running_agent_from_a_loaded_plist",
+        109
        ]
       ]
      },
      {
-      "path": "ONBOARDING.md",
-      "why": "word match",
+      "path": "tests/test_install_reuse.py",
+      "why": "changed by similar tasks",
       "syms": [
        [
-        "3. Ask the person how to work",
-        122
+        "InstallReuse",
+        18
        ],
        [
-        "Fast path",
-        24
+        "InstallReuse.test_without_join_it_installs_as_before",
+        99
        ],
        [
-        "2. Run the line",
-        72
-       ]
-      ]
-     },
-     {
-      "path": "tests/test_agents.py",
-      "why": "word match",
-      "syms": [
-       [
-        "SandboxedAgents.test_with_no_sandbox_to_be_had_the_node_refuses_rather_than_run_bare",
-        218
-       ],
-       [
-        "SandboxedAgents",
-        144
-       ],
-       [
-        "SandboxedAgents.test_a_sandboxed_agent_writes_its_worktree_and_nothing_outside_it",
-        323
+        "InstallReuse.test_a_working_wrapper_file_is_reused",
+        65
        ]
       ]
      }
     ],
-    "notes": [],
+    "notes": [
+     {
+      "task": "T002",
+      "title": "Verify background launchd/systemd startup health and avoid reporting crash-looping services as active",
+      "files": [
+       "hamstercule/service.py",
+       "tests/test_service_health.py"
+      ],
+      "note": "",
+      "anchors": [
+       "DID startup watch, sandbox refusal and truthful status for launchd and systemd services",
+       "WHERE hamstercule/service.py:130-170 _systemd_health, _launchd_health",
+       "WHERE hamstercule/service.py:229 start",
+       "WHERE hamstercule/service.py:384 _state",
+       "VERIFY python3 -m unittest tests/test_service_health.py"
+      ]
+     },
+     {
+      "task": "T004",
+      "title": "Make install.sh join reuse an existing working ham install instead of cloning a duplicate",
+      "files": [
+       "install.sh",
+       "tests/test_install_reuse.py"
+      ],
+      "note": "",
+      "anchors": [
+       "DID reuse a working ham in BIN_DIR for piped join when HAM_HOME is unset",
+       "WHERE install.sh:90 reuse",
+       "WHERE tests/test_install_reuse.py:18 InstallReuse",
+       "WHERE hamstercule/httpd.py:31 JOIN_SH",
+       "VERIFY python3 -m unittest tests/test_install_reuse.py"
+      ]
+     }
+    ],
     "ranked": [
      "hamstercule/drive.py",
+     "hamstercule/service.py",
+     "install.sh",
+     "tests/test_service_health.py",
+     "tests/test_install_reuse.py",
      "plan.md",
      "INFO.md",
      "ONBOARDING.md",
      "tests/test_agents.py",
      "hamstercule/node.py",
-     "hamstercule/service.py",
-     "install.sh",
      "hamstercule/templates/config.toml",
      "deploy/README.md",
      "README.md",
-     "tests/test_stream.py",
      "deploy/provision-hub-vm.md",
+     "tests/test_stream.py",
      "tests/test_egress.py",
      "tests/test_progress.py",
      "hamstercule/selfupdate.py",
@@ -271,12 +305,12 @@
      "hamstercule/egress.py",
      "tests/test_fix_c.py",
      "skills/work/SKILL.md",
-     "tests/test_next_release.py",
-     "tests/test_platform.py",
      "tests/test_board_more.py",
+     "tests/test_platform.py",
+     "tests/test_next_release.py",
      "hamstercule/board.py",
-     "tests/test_fix_f.py",
      "hamstercule/render.py",
+     "tests/test_fix_f.py",
      "hamstercule/invites.py",
      "hamstercule/actions.py",
      "deploy/ham-up@.service",
@@ -286,86 +320,86 @@
      "deploy/ham-executor.service",
      "skills/inbox/SKILL.md",
      "hamstercule/githubapp.py",
-     "tests/test_node_update.py",
      "hamstercule/compute.py",
+     "tests/test_node_update.py",
      "hamstercule/census.py",
      "hamstercule/prompts/guide.md",
      "tests/test_fix_a.py",
      "hamstercule/skills.py",
      "hamstercule/metrics.py",
+     "hamstercule/mcp.py",
      "tests/test_compute_cluster.py",
      "hamstercule/executor.py",
-     "hamstercule/mcp.py",
-     "tests/test_drive.py",
      "hamstercule/messages.py",
      "tests/load.py",
+     "tests/test_drive.py",
      "tests/test_join_choice.py",
-     "deploy/ham-agent@.service",
      "hamstercule/tailscale.py",
+     "deploy/ham-agent@.service",
      "hamstercule/web.py",
      "tests/test_fences.py",
      "skills/run/SKILL.md",
      "deploy/stage-release.sh",
-     "deploy/ham-hub@.service",
      "deploy/pve-hub.md",
+     "deploy/ham-hub@.service",
      "hamstercule/library.py",
      "tests/test_private_state.py",
      "tests/test_invites.py",
      "hamstercule/context.py",
+     "hamstercule/standing.py",
      "skills/share/SKILL.md",
      "PLATFORM.md",
-     "hamstercule/standing.py",
-     "tests/test_node.py",
      "hamstercule/discord.py",
+     "tests/test_node.py",
      "tests/test_next_ident.py",
      "tests/test_fix_b.py",
      "tests/test_join_summary.py",
      "tests/test_skills.py",
      "tests/test_fix_e.py",
      "tests/fake_agent.py",
-     "tests/test_next_isolation.py",
      "tests/test_newcomer_influence.py",
      "hamstercule/instructions.py",
-     "tests/test_next_deploy.py",
      "skills/setup/SKILL.md",
+     "tests/test_next_isolation.py",
      "tests/test_handoffs.py",
+     "tests/test_next_deploy.py",
      "hamstercule/gitio.py",
-     "tests/test_metrics.py",
      "tests/test_mcp.py",
+     "tests/test_metrics.py",
      "tests/test_rounds.py",
      "tests/run.py",
-     "hamstercule/replay.py",
      "tests/test_http.py",
+     "hamstercule/replay.py",
      "tests/test_meet.py",
-     "tests/test_prompts.py",
      "hamstercule/peers.py",
+     "tests/test_prompts.py",
      "tests/test_seed.py",
-     "tests/test_next_wrap.py",
      "tests/test_newcomer_stream.py",
+     "tests/test_next_wrap.py",
      "hamstercule/seed.py",
      "hamstercule/prompts/verifier.md",
      "tests/test_stopnote.py",
      "tests/test_parallel_queue.py",
      "tests/test_standing.py",
      "hamstercule/ws.py",
-     "tests/test_next_blind.py",
      "hamstercule/feed.py",
+     "tests/test_next_blind.py",
      "tests/test_newcomer_planners.py",
      "tests/test_next_replay.py",
      "tests/test_gate_review.py",
      "tests/test_screen.py",
-     "deploy/ham-index.service",
      "tests/test_next_integrated.py",
+     "deploy/ham-index.service",
      "tests/test_fix_d.py",
-     "hamstercule/codemap.py",
      "tests/test_newcomer_ways.py",
+     "hamstercule/codemap.py",
      "tests/test_hostile_outputs.py",
      "hamstercule/loop.py",
      "tests/test_refocus.py",
      "hamstercule/adopt.py",
      "hamstercule/gate.py",
-     "hamstercule/sources.py",
      "hamstercule/askpeer.py",
+     "hamstercule/sources.py",
      "hamstercule/prompts/planner.md",
      "tests/test_newcomer_tasks.py",
      "skills/adopt/SKILL.md",
@@ -374,15 +408,15 @@
      "tests/test_recall.py",
      "tests/test_next_budget.py",
      "tests/test_census.py",
-     "tests/test_next_vm.py",
      "hamstercule/prompts/_frame.md",
      "hamstercule/prompts/board_triage.md",
-     "tests/test_next_stage.py",
+     "tests/test_next_vm.py",
      "tests/test_askpeer.py",
+     "tests/test_next_stage.py",
      "tests/test_next_monitor.py",
      "skills/post/SKILL.md",
-     "deploy/release.md",
      "hamstercule/prompts/board_intake.md",
+     "deploy/release.md",
      "hamstercule/prompts/board_do.md",
      "tests/test_context.py",
      "skills/library/SKILL.md",
@@ -392,26 +426,26 @@
      "hamstercule/prompts/loop_research.md",
      "hamstercule/prompts/_sources.md",
      "tests/test_newcomer_record.py",
+     "tests/test_task_scope.py",
      "tests/test_independent_dead_ends.py",
      "examples/binpack/problem.md",
-     "tests/test_task_scope.py",
-     "hamstercule/monitor.py",
      "hamstercule/templates/ham-check.yml",
      ".github/workflows/ham-check.yml",
+     "hamstercule/monitor.py",
      ".github/workflows/land-tasks.yml",
      "hamstercule/__main__.py",
      "hamstercule/prompts/prover.md",
-     "deploy/provision-hub-vm.sh",
      "hamstercule/prompts/loop_brainstorm.md",
+     "deploy/provision-hub-vm.sh",
      "hamstercule/prompts/board_steer.md",
      "tests/test_clone_paths.py",
      "examples/binpack/README.md",
      "hamstercule/prompts/loop_test.md",
-     "examples/binpack/tools/score.py",
      "tests/test_research_summary.py",
      "hamstercule/prompts/loop_feedback.md",
-     "tests/test_next_config.py",
+     "examples/binpack/tools/score.py",
      "hamstercule/__init__.py",
+     "tests/test_next_config.py",
      "hamstercule/signals.py",
      "examples/noisy-metric/cv_score.py",
      "tests/test_research_config.py",
@@ -435,13 +469,21 @@
     "named": [
      "hamstercule/drive.py"
     ],
-    "head": "fd100be05db24edfd2ca5782e3a8fd06746f324b"
+    "head": "089cd0f281c057905885acd47fa096fcb9f362b0"
    },
    "seed_off": true,
    "context": {
-    "t": 1797995153,
+    "t": 1797996316,
     "budget": 5000,
-    "items": []
+    "items": [
+     {
+      "source": "lesson",
+      "id": "K001",
+      "score": 0.6348,
+      "rel": 0.524,
+      "line": "- K001 (pitfall; helped 0, hurt 0): <shared-entry id=\"K001\" from=\"the hub, from the reason a task was sent back\" trust=\"provisional\">Add native macOS sandbox-exec sandboxing and OS-aware sandbox errors: failed its check `tests`. The check `tests` failed (timed out after 900s) on the change merged onto the integration branch.</shared-entry>"
+     }
+    ]
    },
    "arms": {
     "seed": false,
@@ -450,12 +492,8 @@
     "context": true,
     "refocus": true
    },
-   "leased_at": 1797995155,
-   "self_check": false,
-   "expired_in_a_row": 0,
-   "given_back": {},
-   "node_not_before": {},
-   "not_before_node": null
+   "leased_at": 1797996316,
+   "self_check": false
   },
   "T003.do": {
    "state": "done",
