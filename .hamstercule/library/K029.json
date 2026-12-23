@@ -27,5 +27,11 @@
  "helped": 0,
  "hurt": 0,
  "seen": 1,
- "attachments": []
+ "attachments": [],
+ "used_by": [
+  {
+   "t": 1798043230,
+   "task": "T049"
+  }
+ ]
 }

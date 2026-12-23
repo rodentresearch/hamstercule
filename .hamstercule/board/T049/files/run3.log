@@ -1,0 +1,52 @@
+J705051dc1277: queued, next to start
+J705051dc1277: placed on pve2-gpu
+<file job="J705051dc1277">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+J705051dc1277: running on pve2-gpu
+<file job="J705051dc1277">
+== near
+193 tests in 74s on 12 workers; slowest: test_from_the_password_to_a_finished_run 74s, test_joining_with_an_address_and_a_password_and_wo 58s, test_one_command_serves_a_run_and_works_it_with_lo 39s, test_an_existing_project_is_adopted_and_its_first_ 38s, test_any_agent_program_that_takes_a_prompt_can_wor 36s
+OK
+exit 0
+== quick
+
+OK
+exit 0
+== new
+6 tests in 7s on 3 workers; slowest: test_an_upload_whose_job_is_not_sent_yet_outlives_ 4s, test_jobs_one_after_another_never_fill_the_quota 3s, test_files_another_job_uses_stay_until_that_one_en 3s, test_a_refused_upload_leaves_what_a_job_not_sent_y 3s, test_attachments_stay_and_an_unused_upload_has_its 3s
+OK
+exit 0
+== old (must fail)
+6 tests in 5s on 3 workers; slowest: test_files_another_job_uses_stay_until_that_one_en 3s, test_jobs_one_after_another_never_fill_the_quota 3s, test_outputs_are_fetched_after_the_input_is_gone 3s, test_an_upload_whose_job_is_not_sent_yet_outlives_ 2s, test_a_refused_upload_leaves_what_a_job_not_sent_y 2s
+FAIL: test_a_refused_upload_leaves_what_a_job_not_sent_yet_waits_for (test_job_uploads.JobUploads.test_a_refused_upload_leaves_what_a_job_not_sent_yet_waits_for)
+AssertionError: False is not true
+Ran 1 test in 1.403s
+FAILED (failures=1)
+ERROR: test_an_upload_whose_job_is_not_sent_yet_outlives_a_finished_job_with_the_same_files (test_job_uploads.JobUploads.test_an_upload_whose_job_is_not_sent_yet_outlives_a_finished_job_with_the_same_files) (again_first=True)
+AttributeError: module 'hamstercule.library' has no attribute 'SPENT_GRACE'
+ERROR: test_an_upload_whose_job_is_not_sent_yet_outlives_a_finished_job_with_the_same_files (test_job_uploads.JobUploads.test_an_upload_whose_job_is_not_sent_yet_outlives_a_finished_job_with_the_same_files) (again_first=False)
+AttributeError: module 'hamstercule.library' has no attribute 'SPENT_GRACE'
+ERROR: test_an_upload_whose_job_is_not_sent_yet_outlives_a_finished_job_with_the_same_files (test_job_uploads.JobUploads.test_an_upload_whose_job_is_not_sent_yet_outlives_a_finished_job_with_the_same_files) (again_first=True)
+AttributeError: module 'hamstercule.library' has no attribute 'SPENT_GRACE'
+ERROR: test_an_upload_whose_job_is_not_sent_yet_outlives_a_finished_job_with_the_same_files (test_job_uploads.JobUploads.test_an_upload_whose_job_is_not_sent_yet_outlives_a_finished_job_with_the_same_files) (again_first=False)
+AttributeError: module 'hamstercule.library' has no attribute 'SPENT_GRACE'
+Ran 1 test in 1.486s
+FAILED (errors=4)
+FAIL: test_files_another_job_uses_stay_until_that_one_ends (test_job_uploads.JobUploads.test_files_another_job_uses_stay_until_that_one_ends)
+AssertionError: 6 != 0
+Ran 1 test in 1.379s
+FAILED (failures=1)
+FAIL: test_jobs_one_after_another_never_fill_the_quota (test_job_uploads.JobUploads.test_jobs_one_after_another_never_fill_the_quota)
+urllib.error.HTTPError: HTTP Error 413: Content Too Large
+hamstercule.ws.HamError: the hub did not take the upload: {"error": "alice's attachments would take more than team.blob_quota_mb (1 MB) on the hub; attachments no entry uses are removed after a day"}
+AssertionError: "stop counting when the job ends" does not match "the hub did not take the upload: {"error": "alice's attachments would take more than team.blob_quota_mb (1 MB) on the hub; attachments no entry uses are removed after a day"}"
+Ran 1 test in 1.463s
+FAILED (failures=1)
+FAIL: test_outputs_are_fetched_after_the_input_is_gone (test_job_uploads.JobUploads.test_outputs_are_fetched_after_the_input_is_gone)
+AssertionError: True is not false
+Ran 1 test in 1.308s
+FAILED (failures=1)
+FAILED (5)
+exit 1
+</file>

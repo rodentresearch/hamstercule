@@ -1,0 +1,40 @@
+J8d828f0921a1: queued, next to start
+J8d828f0921a1: placed on pve2-gpu
+<file job="J8d828f0921a1">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+F
+1 tests in 0s on 4 workers; slowest: test_job_uploads 0s
+
+==== FAILED unittest.loader._FailedTest.test_job_uploads
+---- its errors
+E
+======================================================================
+ERROR: test_job_uploads (unittest.loader._FailedTest.test_job_uploads)
+----------------------------------------------------------------------
+AttributeError: type object '_FailedTest' has no attribute 'test_job_uploads'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
+
+FAILED (1)
+</file>
+J8d828f0921a1: running on pve2-gpu
+<file job="J8d828f0921a1">
+.................................................................................................................................................................................................
+193 tests in 63s on 12 workers; slowest: test_from_the_password_to_a_finished_run 63s, test_joining_with_an_address_and_a_password_and_wo 48s, test_one_command_serves_a_run_and_works_it_with_lo 36s, test_an_existing_project_is_adopted_and_its_first_ 35s, test_any_agent_program_that_takes_a_prompt_can_wor 32s
+OK
+</file>
+<file job="J8d828f0921a1">
+.............................................................................................................
+----------------------------------------------------------------------
+Ran 109 tests in 16.366s
+
+OK
+1 tests in 0s on 4 workers; slowest: test_job_uploads 0s
+ERROR: test_job_uploads (unittest.loader._FailedTest.test_job_uploads)
+Ran 1 test in 0.000s
+FAILED (errors=1)
+FAILED (1)
+</file>
