@@ -1,0 +1,15 @@
+{
+ "id": "T032.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T032/report.md"
+ },
+ "ctx": {
+  "item": "T032",
+  "part": "do",
+  "kind": "do",
+  "title": "Add pure stdlib block-level diff decomposition and LOBO ablation engine (MLE-STAR)",
+  "difficulty": "medium"
+ }
+}

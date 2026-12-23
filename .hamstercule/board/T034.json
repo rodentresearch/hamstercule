@@ -1,0 +1,21 @@
+{
+ "id": "T034",
+ "title": "Add outer-loop harness safety, denylist, fence and anti-memorization gate (meta_safety.py)",
+ "body": "Implement Task M2 from the completed design report K003 (.hamstercule/board/T013/report.md): the hard anti-reward-hacking, fence-integrity, and anti-memorization safety gate for outer-loop GEPA/Meta-Harness proposals. Read K003 (`ham read K003`) for full spec, keep strictly self-contained in hamstercule/meta_safety.py, and add adversarial unit tests in tests/test_meta_safety.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1798000857,
+ "scope": [
+  "hamstercule/meta_safety.py",
+  "tests/test_meta_safety.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "Defines hard-coded HARD_DENYLIST protecting the truth and security plane (gate.py, replay.py, audits.py, gates.py, signals.py, ws.py, messages.py, standing.py, egress.py, executor.py, selfupdate.py, hub.py, board.py, .hamstercule/config.toml, .hamstercule/frozen.json, CI workflows, security/fence te",
+  "check_patch_safety(...) enforces allow_paths minus HARD_DENYLIST, zero test weakening, prompt {{placeholder}} preservation and messages.TAGS fence integrity for hamstercule/prompts/*.md, anti-memorization lint rejecting task/round/entry IDs (T###, R###/P#, K###) or holdout paths, and prompt-bloat ce",
+  "Returns a structured JSON-serializable SafetyVerdict(ok, violations, checks)",
+  "tests/test_meta_safety.py tests hostile patches attempting denylist bypass, path traversal/symlink tricks, test weakening, fence removal, placeholder deletion, and task-ID memorization"
+ ]
+}

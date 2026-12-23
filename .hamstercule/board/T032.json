@@ -1,0 +1,21 @@
+{
+ "id": "T032",
+ "title": "Add pure stdlib block-level diff decomposition and LOBO ablation engine (MLE-STAR)",
+ "body": "Implement Task A1 from the completed design report K003 (.hamstercule/board/T013/report.md): the pure stdlib block-level diff decomposition, exact subset reconstruction, and leave-one-block-out (LOBO) ablation planner for MLE-STAR post-win cargo-cult pruning. Read K003 (`ham read K003`) for exact data structures and edge cases, keep strictly self-contained in hamstercule/ablation.py, and add comprehensive tests in tests/test_ablation.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1798000856,
+ "scope": [
+  "hamstercule/ablation.py",
+  "tests/test_ablation.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "hamstercule/ablation.py is stdlib-only (ast, difflib, json, hashlib, dataclasses) with zero edits to engine.py or ws.py",
+  "decompose_diff(base_files, cand_files, granularity=\"semantic\", max_blocks=8) extracts deterministic Block objects using Python AST top-level/method grouping for .py files, unified hunk grouping for non-Python files, and opaque blocks for binary/large files",
+  "reconstruct(base_files, blocks, keep_ids) reconstructs any exact block subset order-independently and check_python_syntax(files) flags syntax errors before evaluation",
+  "AblationPlan + classify_block + select_pruned_subset implement LOBO classification (essential, beneficial, neutral_cargo_cult, harmful, required_structural, timeout_kept, coupled_kept), combined-prune check, greedy sequential fallback for coupled hunks, max/min modes, and JSON to_dict()/from_dict()"
+ ]
+}

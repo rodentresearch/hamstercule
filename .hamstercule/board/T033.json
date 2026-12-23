@@ -1,0 +1,21 @@
+{
+ "id": "T033",
+ "title": "Add pure stdlib GEPA multi-objective Pareto archive module (meta_pareto.py)",
+ "body": "Implement Task M1 from the completed design report K003 (.hamstercule/board/T013/report.md): a pure stdlib GEPA multi-objective Pareto archive module for outer-loop harness/prompt evolution. Read K003 (`ham read K003`) for exact details, keep strictly self-contained in hamstercule/meta_pareto.py, and add thorough unit tests in tests/test_meta_pareto.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1798000856,
+ "scope": [
+  "hamstercule/meta_pareto.py",
+  "tests/test_meta_pareto.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "hamstercule/meta_pareto.py is stdlib-only and implements HarnessVariant and ParetoArchive(max_size=12) maintaining non-dominated variants across (quality, efficiency, robustness) with deterministic crowding-distance and tie-break pruning",
+  "Supports add(variant), is_dominated(metrics), frontier(), and seeded select_parents(mode=\"mutate\"|\"crossover\", rng=...) returning 1 or 2 complementary frontier variants with lineage tracking",
+  "Full lossless JSON to_dict()/from_dict() persistence rejecting NaN/inf/bool metric values cleanly",
+  "tests/test_meta_pareto.py thoroughly verifies Pareto dominance, crowding-distance pruning, seeded mutate/crossover parent selection, invalid metric rejection, and JSON round-trip"
+ ]
+}
