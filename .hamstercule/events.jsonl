@@ -991,3 +991,4 @@
 {"t": 1797999163, "event": "task_open", "task": "T024.do", "cap": "plan"}
 {"t": 1797999163, "event": "compute_job", "job": "J02418ebc1c3e", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1797999163, "event": "leased", "task": "T024.do", "node": "CrippledJevil-72fa751a"}
+{"t": 1797999165, "event": "compute_done", "job": "J2659bb9c414d", "executor": "pve2-gpu", "exit": 0}
