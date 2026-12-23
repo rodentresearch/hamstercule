@@ -2250,3 +2250,4 @@
 {"t": 1798007901, "event": "compute_job", "job": "J7829da3132c3", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T029.do"}
 {"t": 1798007905, "event": "compute_done", "job": "J98a85ce72397", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798007919, "event": "compute_done", "job": "J3ad250111d51", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798007926, "event": "upstream_landed", "branch": "main", "commit": "56f5075a362519ef6801fefdce5daed519f144f6"}
