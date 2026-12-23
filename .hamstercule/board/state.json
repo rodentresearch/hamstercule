@@ -9,11 +9,30 @@
    "approved": "c4fac9efde2138e4"
   },
   "T002": {
-   "state": "open",
+   "state": "checking",
    "attempt": 1,
    "why": [],
    "reviews": [],
-   "approved": "3be9a4ef51e166f9"
+   "approved": "3be9a4ef51e166f9",
+   "brought": {
+    "by": "swiftie-f9cb8e7a",
+    "sub": "c96902448efaab5937a2108a49e727d90abb5832"
+   },
+   "briefed": [],
+   "used": [],
+   "seeded": {
+    "files": [
+     "hamstercule/service.py",
+     "plan.md",
+     "ONBOARDING.md",
+     "INFO.md",
+     "tests/test_fix_f.py"
+    ],
+    "off": false
+   },
+   "sub": "c96902448efaab5937a2108a49e727d90abb5832",
+   "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
+   "by": "swiftie-f9cb8e7a"
   },
   "T003": {
    "state": "open",
@@ -367,17 +386,17 @@
    "self_check": false
   },
   "T002.do": {
-   "state": "leased",
+   "state": "done",
    "attempt": 1,
    "try": 1,
    "for": 1,
    "item": "T002",
    "node": "swiftie-f9cb8e7a",
    "lease": "d19d42a3",
-   "until": 1798000555,
+   "until": 0,
    "expiries": 0,
    "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
-   "sub": null,
+   "sub": "c96902448efaab5937a2108a49e727d90abb5832",
    "opened": 1797995153,
    "errors": [],
    "last_node": null,
@@ -698,7 +717,12 @@
     "refocus": true
    },
    "leased_at": 1797995155,
-   "self_check": false
+   "self_check": false,
+   "expired_in_a_row": 0,
+   "given_back": {},
+   "node_not_before": {},
+   "not_before_node": null,
+   "used": []
   },
   "T003.do": {
    "state": "leased",
@@ -1021,16 +1045,16 @@
    "self_check": false
   },
   "T004.do": {
-   "state": "open",
+   "state": "leased",
    "attempt": 1,
    "try": 1,
    "for": 1,
    "item": "T004",
-   "node": null,
-   "lease": null,
-   "until": 0,
+   "node": "swiftie-f9cb8e7a",
+   "lease": "ab5104c7",
+   "until": 1798000732,
    "expiries": 0,
-   "base": null,
+   "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
    "sub": null,
    "opened": 1797995165,
    "errors": [],
@@ -1332,7 +1356,9 @@
     "skill": false,
     "context": true,
     "refocus": true
-   }
+   },
+   "leased_at": 1797995332,
+   "self_check": false
   }
  }
 }
