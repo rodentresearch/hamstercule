@@ -1215,3 +1215,4 @@
 {"t": 1798000252, "event": "leased", "task": "T027.do", "node": "swiftie-f9cb8e7a"}
 {"t": 1798000252, "event": "leased", "task": "T028.do", "node": "CrippledJevil-72fa751a"}
 {"t": 1798000252, "event": "task_posted", "task": "T029", "by": "human", "approved": true}
+{"t": 1798000258, "event": "compute_done", "job": "J52b13d81ceed", "executor": "pve1-gpu", "exit": 0}
