@@ -19,6 +19,7 @@ sys.path.insert(0, str(HERE))
 from hamstercule import board, drive, gate, hub as hubmod  # noqa: E402
 from hamstercule.gitio import rev  # noqa: E402
 from hamstercule.ws import HamError  # noqa: E402
+import fake_agent  # noqa: E402
 from test_board import BoardTeam, board_project  # noqa: E402
 from test_rounds import make_repo  # noqa: E402
 from test_team import GIT  # noqa: E402
@@ -126,6 +127,61 @@ class Submissions(unittest.TestCase):
             errors, take = t.hub.scan(base, sha, set(), [], True, "X")
             self.assertTrue(any("not a path a submission may carry" in e for e in errors), (top, errors))
             self.assertEqual(take, [])
+
+
+class Submodules(unittest.TestCase):
+    def test_a_repository_in_a_submodules_place_starts_no_program_when_the_node_looks_or_hands_in(self):
+        def git(*a, cwd=None):
+            return subprocess.run([*GIT, *a], cwd=cwd or t.ws.root, text=True, capture_output=True,
+                                  check=True).stdout.strip()
+
+        def project(tmp, **kw):         # the submodule is there before the hub starts, so in every task's base
+            ws, remote = board_project(tmp, **kw)
+            git("update-index", "--add", "--cacheinfo", f"160000,{rev(ws.root, 'HEAD')},lib/sub", cwd=ws.root)
+            git("commit", "-qm", "a submodule", cwd=ws.root)
+            git("push", "-q", "origin", "main", cwd=ws.root)
+            return ws, remote
+        with unittest.mock.patch("test_board.board_project", project):
+            t = BoardTeam(tmpdir(self), names=("alice",))
+        self.addCleanup(t.close)
+        item = t.post("change calc")
+        t.hub.cycle(now=t.clock)
+        node = t.nodes["alice"]
+        (task,) = node.next(1)["tasks"]
+        tid, wt, ran = task["id"], Path(task["worktree"]), tmpdir(self) / "ran"
+        lease = node.cfg["leases"][tid]
+        self.assertTrue(git("ls-tree", lease["base"], "lib/sub", cwd=wt).startswith("160000 "))
+        sub = wt / "lib" / "sub"            # what an agent can leave there: a clone, at the commit recorded for it
+        sub.mkdir(parents=True, exist_ok=True)
+        git("clone", "-q", str(t.ws.root), str(sub))
+        git("checkout", "-q", "--detach", git("ls-tree", lease["base"], "lib/sub", cwd=wt).split()[2], cwd=sub)
+        git("config", "filter.x.clean", f"touch {ran}; cat", cwd=sub)
+        (sub / ".git" / "info" / "attributes").write_text("calc.py filter=x\n")
+        (sub / "calc.py").write_text((sub / "calc.py").read_text().swapcase())     # the same size: git has to filter it
+        git("status", cwd=sub)
+        self.assertTrue(ran.exists())       # the trap works
+        ran.unlink()
+        fake_agent.act(task["prompt_file"][:-3] + ".json", {"worker": {item: {"append": {"calc.py": "\nX = 1\n"}}}})
+        files, digest = node.scan(tid, lease)
+        self.assertEqual((files, ran.exists()), (["calc.py"], False))
+        self.assertTrue(digest)
+        kept = node.unsent(tid)             # the same tree as a hand-in's
+        self.assertFalse(ran.exists())
+        self.assertEqual(git("diff", "--name-only", lease["base"], kept, "--", ".", ":(exclude).hamstercule", cwd=wt),
+                         "calc.py")
+        head = git("rev-parse", "HEAD", cwd=sub)
+        git("commit", "-q", "--allow-empty", "-m", "moved", cwd=sub)        # another commit there: seen, and refused
+        ran.unlink(missing_ok=True)
+        self.assertEqual(node.scan(tid, lease)[0], ["calc.py", "lib/sub"])
+        res = node.submit(tid)
+        self.assertIn("lib/sub: symlinks and submodules are not accepted", str(res.get("problems")))
+        git("checkout", "-q", "--detach", head, cwd=sub)
+        ran.unlink(missing_ok=True)
+        res = node.submit(tid)
+        self.assertTrue(res.get("ok"), res)
+        self.assertFalse(ran.exists())
+        self.assertEqual(git("diff", "--name-only", lease["base"], res["sha"], "--", ".", ":(exclude).hamstercule"),
+                         "calc.py")
 
 
 class Gpu(unittest.TestCase):
