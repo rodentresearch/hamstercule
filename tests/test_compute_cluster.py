@@ -468,6 +468,32 @@ class Cluster(unittest.TestCase):
         with patch.object(board, "run_remote", return_value={**lost, "timed_out": 9}):      # but it can hang
             self.assertIn("timed out after 9s", gate.run_eval(ws, art)["error"])
 
+    def test_an_evaluator_that_reads_ham_artifact_gives_the_same_score_on_the_cluster(self):
+        from hamstercule import gate
+        t, _ = self.cluster()
+        ws, slot = t.hub.ws, ".hamstercule/rounds/R001/P1"
+        odd = f"{slot}/it's $(echo 9) & \"b\"; x"             # refused by run_eval, but quoted all the same
+        for d in ("sol", odd.rsplit("/", 1)[1]):
+            (ws.root / slot / d).mkdir(parents=True)
+            (ws.root / slot / d / "n.txt").write_text("42")
+        (ws.root / slot / "n.txt").write_text("7")
+        (ws.root / f"{odd}.txt").write_text("8")
+        (ws.root / "env.py").write_text(                      # the length: the value itself is the same, too
+            "import os, pathlib\np = pathlib.Path(os.environ['HAM_ARTIFACT'])\n"
+            "print('score', int((p / 'n.txt' if p.is_dir() else p).read_text()) + 1000 * len(str(p)))\n")
+        sh(ws.root, "add", "env.py")
+        cmd = ws.cfg["eval"]["cmd"] = 'test -e "$HAM_ARTIFACT" && python3 env.py'
+        arts = {f"{slot}/n.txt": 7, f"{slot}/sol": 42}
+        here = {a: gate.run_eval(ws, a) for a in arts}
+        ws.cfg["eval"]["compute"] = "cpu-heavy"
+        for a, n in arts.items():
+            away = gate.run_eval(ws, a)
+            self.assertEqual((here[a]["score"], here[a].get("executor")), (n + 1000.0 * len(a), None), here[a])
+            self.assertEqual((away["score"], away.get("executor")), (here[a]["score"], "pve1-gpu"), away)
+        for a, n in ((f"{odd}.txt", 8), (odd, 42)):
+            got = t.hub.offload_eval(cmd, a)
+            self.assertEqual((got["exit"], gate.parse_score(got["log"], ws.cfg["eval"])), (0, n + 1000.0 * len(a)), got)
+
     def test_a_folder_candidate_with_a_link_is_not_scored_and_the_hub_says_why(self):
         import fake_agent
         from hamstercule import board, hub as hubmod

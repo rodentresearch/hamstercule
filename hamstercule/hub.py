@@ -2987,7 +2987,8 @@ class Hub:
                 tar = compute.tar_files(self.root, [f for f in files if not f.startswith(artifact + "/")], whole)
             else:
                 tar = compute.tar_files(self.root, [*files, artifact])
-            got = board.run_remote(self, spec, tar, cmd, "eval")
+            # the variable is set in the command, as in GitHub Actions: a job carries no environment of its own
+            got = board.run_remote(self, spec, tar, f"export HAM_ARTIFACT={shlex.quote(artifact)}; {cmd}", "eval")
         except OSError as e:
             if not folder:
                 raise
