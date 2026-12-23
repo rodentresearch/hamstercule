@@ -1315,3 +1315,5 @@
 {"t": 1798000653, "event": "compute_done", "job": "J0591c641f5f1", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798000660, "event": "compute_done", "job": "Jd1c818a2c141", "executor": "pve1-gpu", "exit": 1}
 {"t": 1798000662, "event": "compute_done", "job": "Jd55add3de885", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798000665, "event": "compute_done", "job": "J6582685be919", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798000666, "event": "compute_done", "job": "Ja88919ce06ac", "executor": "pve2-gpu", "exit": 0}
