@@ -30,7 +30,7 @@ DEFAULTS = {
     "problem": {"name": "", "mode": "max"},
     "eval": {"cmd": "", "score_regex": "", "score_json": "", "timeout": 900, "min_delta": 0.0, "compute": "", "vram_gb": 0,
              "protected": [], "copy_champion": True, "confirm": 1, "noise_gate": False, "noise_confidence": 0.95,
-             "noise_samples": 5, "final_cmd": "", "heldout_cmd": "",
+             "noise_samples": 5, "final_cmd": "", "final_budget": 0, "heldout_cmd": "",
              "heldout_margin": 0.0, "surprise": 3.0, "private_on_hub": False},
     "round": {"provers": 3, "solo_verifiers": 1,
               "lenses": ["reproduction and validity", "methodology, leakage and scope"],
@@ -96,6 +96,7 @@ _TABLES = (("board", "dispatch"), ("board", "review_gate"), ("board", "topology"
 _BOUNDS = {
     ("eval", "noise_confidence"): (False, 0.5, 0.999),
     ("eval", "noise_samples"): (True, 2, None),
+    ("eval", "final_budget"): (True, 0, None),
     ("round", "audit_percent"): (True, 0, 100),
     ("round", "audit_runs_per_day"): (True, 0, None),
     ("round", "audit_tolerance"): (False, 0, None),
@@ -254,6 +255,8 @@ def load_config(path: Path) -> dict:
     if ev["noise_gate"] and cfg["problem"]["mode"] in ("max", "min") and ev["confirm"] < ev["noise_samples"]:
         raise HamError(f"{path}: with eval.noise_gate no candidate could ever be promoted: each is scored eval.confirm = "
                        f"{ev['confirm']} times, and eval.noise_samples asks for {ev['noise_samples']} scores a side")
+    if ev["final_budget"] and not ev["final_cmd"].strip():
+        raise HamError(f"{path}: eval.final_budget limits how often eval.final_cmd may be used, and no final_cmd is set")
     if cfg["board"]["topology"]["max_subagents"] < cfg["board"]["topology"]["min_subagents"]:
         raise HamError(f"{path}: board.topology.max_subagents must be at least board.topology.min_subagents")
     for kind, families in cfg["board"]["dispatch"]["affinity"].items():

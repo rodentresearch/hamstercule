@@ -806,9 +806,10 @@ def cmd_extend(args):
 
 def cmd_stop(args):
     ws = _ws(args)
-    st = ws.state()
-    st["stop"] = True
-    ws.save_state(st)
+    with ws.lock():             # a hub may be changing the state: what it saved meanwhile must not be lost
+        st = ws.state()
+        st["stop"] = True
+        ws.save_state(st)
     print("the run will finish the current round, then compare, write and audit the final report")
 
 

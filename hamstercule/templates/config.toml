@@ -44,6 +44,14 @@ final_cmd = ""               # optional: a second evaluator, used only for the l
                              # decides the result the report presents (a held-out split, extra validity checks).
                              # No draft is scored with it during the run. Agents can read this file: keep what
                              # the command reads where they cannot.
+# final_budget = 0             # how many times final_cmd may score a candidate in the whole run, `ham extend` included.
+#                              # 0: no limit. Each candidate it scores is one use, the champion first, and a champion that
+#                              # [ablation] reduced can take two. One that no use is left for is not scored by it and
+#                              # not chosen over one that was; a champion without such a score stays the result, with its
+#                              # score from cmd. With 1 only the champion is scored, and nothing is chosen on the
+#                              # holdout. A candidate scored before keeps its score for no use. A run cut short has had
+#                              # its use, one that could not start has not. Set it before the run first finishes:
+#                              # earlier uses are not counted. `ham status` and the final report say what is left
 heldout_cmd = ""             # optional: a second evaluator run on every candidate next to cmd, whose score no agent
                              # is shown. Keep what it reads under .hamstercule/local/ (never published) or at an
                              # absolute path outside the repository. A candidate that beats the champion on cmd but
