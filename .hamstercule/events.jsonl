@@ -3311,3 +3311,4 @@
 {"t": 1798028963, "event": "submitted", "task": "T045.do", "node": "swiftie-f9cb8e7a", "sha": "5bd28daac1b93f1279086557092a9971c47e28bb"}
 {"t": 1798028963, "event": "compute_job", "job": "J22a3ef96d297", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798029300, "event": "compute_done", "job": "J22a3ef96d297", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798029301, "event": "check_ran", "name": "tests", "commit": "e929f31227550c2df01a9a06e2c29697a11b1828", "ok": true, "seconds": 329, "reused": false}
