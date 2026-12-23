@@ -1,0 +1,37 @@
+J1dccdb72bbef: queued, 4 job(s) ahead of it; it waits for pve1-gpu
+J1dccdb72bbef: queued, 3 job(s) ahead of it; it waits for pve1-gpu
+J1dccdb72bbef: running on pve1-gpu
+<file job="J1dccdb72bbef">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+..........
+</file>
+<file job="J1dccdb72bbef">
+..
+</file>
+<file job="J1dccdb72bbef">
+.
+</file>
+<file job="J1dccdb72bbef">
+..
+</file>
+<file job="J1dccdb72bbef">
+......................
+</file>
+<file job="J1dccdb72bbef">
+....................................
+</file>
+<file job="J1dccdb72bbef">
+.......................
+</file>
+<file job="J1dccdb72bbef">
+.............
+----------------------------------------------------------------------
+Ran 109 tests in 20.795s
+
+OK
+</file>
+<file job="J1dccdb72bbef">
+..................
+18 tests in 2s on 4 workers; slowest: test_a_huge_file_stays_out_of_memory 0s, test_long_chain 0s, test_paths_outside_are_refused 0s, test_a_match_far_into_an_overlong_line_is_shown 0s, test_paths_inside 0s
+OK
+</file>

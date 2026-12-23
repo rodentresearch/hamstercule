@@ -1,0 +1,43 @@
+J9af4d1e7d2cc: queued, 1 job(s) ahead of it; it waits for pve2-gpu
+J9af4d1e7d2cc: placed on pve2-gpu
+<file job="J9af4d1e7d2cc">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+suite 1394 tests, part 1 of 2: 697
+</file>
+J9af4d1e7d2cc: running on pve2-gpu
+<file job="J9af4d1e7d2cc">
+.
+</file>
+<file job="J9af4d1e7d2cc">
+.................................................................................................................................................................................................................................................................................................................................................................................................................................
+</file>
+<file job="J9af4d1e7d2cc">
+......................................
+</file>
+<file job="J9af4d1e7d2cc">
+...........
+</file>
+<file job="J9af4d1e7d2cc">
+.............
+</file>
+<file job="J9af4d1e7d2cc">
+......................................................
+</file>
+<file job="J9af4d1e7d2cc">
+........................
+</file>
+<file job="J9af4d1e7d2cc">
+........................................................................
+</file>
+<file job="J9af4d1e7d2cc">
+.............................
+</file>
+<file job="J9af4d1e7d2cc">
+....................
+</file>
+<file job="J9af4d1e7d2cc">
+..................
+697 tests in 60s on 12 workers; slowest: test_one_command_serves_a_run_and_works_it_with_lo 33s, test_an_existing_project_is_adopted_and_its_first_ 31s, test_a_hub_of_another_run_restarts_onto_the_clone_ 7s, test_a_heavy_cpu_job_of_one_run_and_a_gpu_job_of_a 6s, test_two_tracks_repeat_with_feedback_then_stop 6s
+OK
+PART 1 exit=0
+</file>

@@ -1,0 +1,70 @@
+Jd336037425be: queued, 3 job(s) ahead of it; it waits for pve1-gpu
+Jd336037425be: placed on pve1-gpu
+<file job="Jd336037425be">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+suite 1258 tests, part 0 of 4: 315
+</file>
+Jd336037425be: running on pve1-gpu
+<file job="Jd336037425be">
+..................................................................................................................................
+</file>
+<file job="Jd336037425be">
+.........
+</file>
+<file job="Jd336037425be">
+......
+</file>
+<file job="Jd336037425be">
+..
+</file>
+<file job="Jd336037425be">
+...
+</file>
+<file job="Jd336037425be">
+........
+</file>
+<file job="Jd336037425be">
+...
+</file>
+<file job="Jd336037425be">
+.
+</file>
+<file job="Jd336037425be">
+.............................
+</file>
+<file job="Jd336037425be">
+................
+</file>
+<file job="Jd336037425be">
+.............
+</file>
+<file job="Jd336037425be">
+...........
+</file>
+<file job="Jd336037425be">
+...............
+</file>
+<file job="Jd336037425be">
+.
+</file>
+<file job="Jd336037425be">
+......
+</file>
+<file job="Jd336037425be">
+...
+</file>
+<file job="Jd336037425be">
+...................
+</file>
+<file job="Jd336037425be">
+.........................
+</file>
+<file job="Jd336037425be">
+.....
+</file>
+<file job="Jd336037425be">
+..........
+315 tests in 90s on 6 workers; slowest: test_one_command_serves_a_run_and_works_it_with_lo 35s, test_a_draft_a_later_prover_builds_on_keeps_its_re 8s, test_the_good_land_and_the_bad_go_back_with_any_nu 7s, test_a_champion_that_conflicts_with_the_branch_bec 7s, test_no_command_prints_a_raw_control_character_or_ 6s
+OK
+PART 0 exit=0
+</file>

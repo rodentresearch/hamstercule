@@ -1,0 +1,106 @@
+Jf6f5bceadaaa: queued, 2 job(s) ahead of it
+Jf6f5bceadaaa: placed on pve1-gpu
+<file job="Jf6f5bceadaaa">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+part 4 of 4: test_board test_codemap test_egress test_fix_b test_fix_f test_http test_join_choice test_mcp test_newcomer_planners test_newcomer_ways test_next_deploy test_next_monitor test_next_signals test_node test_private_state test_recall test_research_summary test_security test_standing test_team
+</file>
+Jf6f5bceadaaa: running on pve1-gpu
+<file job="Jf6f5bceadaaa">
+.
+</file>
+<file job="Jf6f5bceadaaa">
+..............
+</file>
+<file job="Jf6f5bceadaaa">
+........
+</file>
+<file job="Jf6f5bceadaaa">
+.....
+</file>
+<file job="Jf6f5bceadaaa">
+....
+</file>
+<file job="Jf6f5bceadaaa">
+..........................
+</file>
+<file job="Jf6f5bceadaaa">
+.................
+</file>
+<file job="Jf6f5bceadaaa">
+...................................
+</file>
+<file job="Jf6f5bceadaaa">
+.................
+</file>
+<file job="Jf6f5bceadaaa">
+......
+</file>
+<file job="Jf6f5bceadaaa">
+..........................
+</file>
+<file job="Jf6f5bceadaaa">
+...........
+</file>
+<file job="Jf6f5bceadaaa">
+.......
+</file>
+<file job="Jf6f5bceadaaa">
+.....
+</file>
+<file job="Jf6f5bceadaaa">
+.....
+</file>
+<file job="Jf6f5bceadaaa">
+..
+</file>
+<file job="Jf6f5bceadaaa">
+.......
+</file>
+<file job="Jf6f5bceadaaa">
+......
+</file>
+<file job="Jf6f5bceadaaa">
+........................................
+</file>
+<file job="Jf6f5bceadaaa">
+...........................
+</file>
+<file job="Jf6f5bceadaaa">
+.
+</file>
+<file job="Jf6f5bceadaaa">
+....
+</file>
+<file job="Jf6f5bceadaaa">
+..........................
+</file>
+<file job="Jf6f5bceadaaa">
+..............
+</file>
+<file job="Jf6f5bceadaaa">
+...
+</file>
+<file job="Jf6f5bceadaaa">
+...
+</file>
+<file job="Jf6f5bceadaaa">
+....
+</file>
+<file job="Jf6f5bceadaaa">
+.....
+</file>
+<file job="Jf6f5bceadaaa">
+..
+</file>
+<file job="Jf6f5bceadaaa">
+...........
+</file>
+<file job="Jf6f5bceadaaa">
+.......
+</file>
+<file job="Jf6f5bceadaaa">
+.......
+356 tests in 137s on 6 workers; slowest: test_from_the_password_to_a_finished_run 35s, test_one_command_serves_a_run_and_works_it_with_lo 34s, test_an_existing_project_is_adopted_and_its_first_ 33s, test_any_agent_program_that_takes_a_prompt_can_wor 31s, test_joining_with_an_address_and_a_password_and_wo 27s
+OK
+PART 4 exit=0
+</file>

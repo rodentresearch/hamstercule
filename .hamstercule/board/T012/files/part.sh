@@ -1,10 +1,14 @@
-# part.sh N OF: with T019's test fixes applied to a copy (a job's own files are read-only), run every OF-th test module from the N-th.
-set -e
-P=$PWD/.hamstercule/board/T010/files/t019.patch
-W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
-cp -r . "$W/repo"; chmod -R u+w "$W/repo"; cd "$W/repo"
-git apply "$P"
-mods=$(cd tests; ls test_*.py | sed 's/\.py$//' | awk -v n="$1" -v of="$2" 'NR % of == n % of')
-echo "part $1 of $2:" $mods
-set +e
-python3 tests/run.py -j 6 $mods; echo "PART $1 exit=$?"
+# part.sh N OF: every OF-th test id of the whole suite from the N-th (tests/run.py runs each id in its own process anyway).
+ids=$(python3 - "$1" "$2" <<'P'
+import sys, unittest
+n, of = int(sys.argv[1]), int(sys.argv[2])
+def ids(s):
+    for t in s:
+        if isinstance(t, unittest.TestSuite): yield from ids(t)
+        else: yield t.id()
+a = sorted(ids(unittest.defaultTestLoader.discover("tests")))
+print(f"suite {len(a)} tests, part {n} of {of}: {len(a[n::of])}", file=sys.stderr)
+print("\n".join(a[n::of]))
+P
+) || exit 1
+python3 tests/run.py -j ${3:-6} $ids; rc=$?; echo "PART $1 exit=$rc"; exit $rc

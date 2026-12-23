@@ -1,0 +1,22 @@
+Jca28ebe7f991: queued, 2 job(s) ahead of it
+Jca28ebe7f991: queued, 1 job(s) ahead of it
+Jca28ebe7f991: placed on pve2-gpu
+Jca28ebe7f991: running on pve2-gpu
+<file job="Jca28ebe7f991">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+test_landing_commits_are_stamped (test_metrics.Arms.test_landing_commits_are_stamped) ... skipped 'no .git: cannot compare the stamps with git'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.033s
+
+OK (skipped=1)
+.....
+</file>
+<file job="Jca28ebe7f991">
+.................
+</file>
+<file job="Jca28ebe7f991">
+....................................
+58 tests in 6s on 4 workers; slowest: test_amend2_freezes_the_count_rule_and_masks_until 2s, test_an_ended_run_is_logged_once_past_the_activity 1s, test_agents_json_is_deterministic_across_hash_seed 1s, test_frozen_fixture_estimator_and_final_blocks_unm 1s, test_sensitivity_split_by_period_beside_each_block 1s
+OK
+</file>

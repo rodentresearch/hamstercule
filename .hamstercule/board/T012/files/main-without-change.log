@@ -1,0 +1,138 @@
+Jcea2f7fb9489: queued, next to start
+Jcea2f7fb9489: placed on pve1-gpu
+<file job="Jcea2f7fb9489">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+python3: can't open file '/home/ham/.cache/hamstercule/executor/ham-job-Jcea2f7fb9489-c74fytk5/files/tests/test_lineage.py': [Errno 2] No such file or directory
+</file>
+Jcea2f7fb9489: running on pve1-gpu
+<file job="Jcea2f7fb9489">
+.
+</file>
+<file job="Jcea2f7fb9489">
+..............................................................................................................................................................................................................................................................................
+</file>
+<file job="Jcea2f7fb9489">
+.......................................................................................................................................................
+</file>
+<file job="Jcea2f7fb9489">
+....................................................
+</file>
+<file job="Jcea2f7fb9489">
+...
+</file>
+<file job="Jcea2f7fb9489">
+........................................................
+</file>
+<file job="Jcea2f7fb9489">
+........
+</file>
+<file job="Jcea2f7fb9489">
+..
+</file>
+<file job="Jcea2f7fb9489">
+................
+</file>
+<file job="Jcea2f7fb9489">
+.............
+</file>
+<file job="Jcea2f7fb9489">
+...
+</file>
+<file job="Jcea2f7fb9489">
+.
+</file>
+<file job="Jcea2f7fb9489">
+.............
+</file>
+<file job="Jcea2f7fb9489">
+...
+</file>
+<file job="Jcea2f7fb9489">
+.......
+</file>
+<file job="Jcea2f7fb9489">
+...............................
+</file>
+<file job="Jcea2f7fb9489">
+....
+</file>
+<file job="Jcea2f7fb9489">
+...........
+</file>
+<file job="Jcea2f7fb9489">
+......................
+</file>
+<file job="Jcea2f7fb9489">
+................................................................................
+</file>
+<file job="Jcea2f7fb9489">
+.................................
+</file>
+<file job="Jcea2f7fb9489">
+..............................
+</file>
+<file job="Jcea2f7fb9489">
+......
+</file>
+<file job="Jcea2f7fb9489">
+.
+</file>
+<file job="Jcea2f7fb9489">
+..........................
+</file>
+<file job="Jcea2f7fb9489">
+.................................................
+</file>
+<file job="Jcea2f7fb9489">
+..................
+</file>
+<file job="Jcea2f7fb9489">
+.........................................
+</file>
+<file job="Jcea2f7fb9489">
+.......
+</file>
+<file job="Jcea2f7fb9489">
+............
+</file>
+<file job="Jcea2f7fb9489">
+..
+</file>
+<file job="Jcea2f7fb9489">
+.....
+</file>
+<file job="Jcea2f7fb9489">
+.................................
+</file>
+<file job="Jcea2f7fb9489">
+.......................................
+</file>
+<file job="Jcea2f7fb9489">
+.....................................
+</file>
+<file job="Jcea2f7fb9489">
+.............................................................
+</file>
+<file job="Jcea2f7fb9489">
+.....
+</file>
+<file job="Jcea2f7fb9489">
+.........
+</file>
+<file job="Jcea2f7fb9489">
+.........................
+</file>
+<file job="Jcea2f7fb9489">
+.
+</file>
+<file job="Jcea2f7fb9489">
+................
+</file>
+<file job="Jcea2f7fb9489">
+...........
+</file>
+<file job="Jcea2f7fb9489">
+..........................
+1240 tests in 188s on 16 workers; slowest: test_from_the_password_to_a_finished_run 67s, test_joining_with_an_address_and_a_password_and_wo 49s, test_one_command_serves_a_run_and_works_it_with_lo 36s, test_an_existing_project_is_adopted_and_its_first_ 35s, test_any_agent_program_that_takes_a_prompt_can_wor 33s
+OK
+</file>

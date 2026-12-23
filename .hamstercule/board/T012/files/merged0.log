@@ -1,0 +1,91 @@
+J6551a99a1b7c: queued, next to start; it waits for pve1-gpu
+J6551a99a1b7c: placed on pve1-gpu
+<file job="J6551a99a1b7c">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+suite 1394 tests, part 0 of 2: 697
+</file>
+J6551a99a1b7c: running on pve1-gpu
+<file job="J6551a99a1b7c">
+.
+</file>
+<file job="J6551a99a1b7c">
+...................................................................................................................................................................................................................................................................................................F............................
+</file>
+<file job="J6551a99a1b7c">
+.
+</file>
+<file job="J6551a99a1b7c">
+........
+</file>
+<file job="J6551a99a1b7c">
+...........................
+</file>
+<file job="J6551a99a1b7c">
+...................................................................................
+</file>
+<file job="J6551a99a1b7c">
+...
+</file>
+<file job="J6551a99a1b7c">
+.............
+</file>
+<file job="J6551a99a1b7c">
+............................................................
+</file>
+<file job="J6551a99a1b7c">
+..................
+</file>
+<file job="J6551a99a1b7c">
+.
+</file>
+<file job="J6551a99a1b7c">
+..
+</file>
+<file job="J6551a99a1b7c">
+....................................
+</file>
+<file job="J6551a99a1b7c">
+...........................
+</file>
+<file job="J6551a99a1b7c">
+...............................
+</file>
+<file job="J6551a99a1b7c">
+................
+</file>
+<file job="J6551a99a1b7c">
+.............
+</file>
+<file job="J6551a99a1b7c">
+..........
+</file>
+<file job="J6551a99a1b7c">
+...
+</file>
+<file job="J6551a99a1b7c">
+........................
+697 tests in 100s on 12 workers; slowest: test_from_the_password_to_a_finished_run 44s, test_joining_with_an_address_and_a_password_and_wo 33s, test_any_agent_program_that_takes_a_prompt_can_wor 31s, test_standing_agents_work_the_board_with_nobody_dr 27s, test_a_hostile_marker_is_marked_as_data_wherever_i 14s
+
+==== FAILED test_metrics.Arms.test_landing_commits_are_stamped
+---- its errors
+F
+======================================================================
+FAIL: test_landing_commits_are_stamped (test_metrics.Arms.test_landing_commits_are_stamped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp.63jL4zh5K7/r/tests/test_metrics.py", line 405, in test_landing_commits_are_stamped
+    self.assertEqual(metrics.prereg_commit(), metrics.PREREG_COMMIT)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'a3bac83' != '1f07d9d'
+- a3bac83
++ 1f07d9d
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.069s
+
+FAILED (failures=1)
+
+FAILED (1)
+PART 0 exit=1
+</file>

@@ -1,40 +1,56 @@
-J86d8bcb89d29: queued, 3 job(s) ahead of it
-J86d8bcb89d29: placed on pve2-gpu
-<file job="J86d8bcb89d29">
+J3a788fe89c40: queued, 1 job(s) ahead of it; it waits for pve2-gpu
+J3a788fe89c40: queued, next to start; it waits for pve2-gpu
+J3a788fe89c40: placed on pve2-gpu
+<file job="J3a788fe89c40">
 [ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
-part 2 of 4: test_askpeer test_census test_context test_fences test_fix_d test_handoffs test_install_reuse test_join_summary test_metrics test_newcomer_stream test_next_budget test_next_integrated test_next_release test_next_vm test_parallel_queue test_prompts test_research_config test_scope_busy test_service_health test_stream
+suite 1258 tests, part 2 of 4: 314
 </file>
-<file job="J86d8bcb89d29">
-..............................
+J3a788fe89c40: running on pve2-gpu
+<file job="J3a788fe89c40">
+.....................................................................................................................................................
 </file>
-J86d8bcb89d29: running on pve2-gpu
-<file job="J86d8bcb89d29">
-.......................................................................................
+<file job="J3a788fe89c40">
+....
 </file>
-<file job="J86d8bcb89d29">
-.........
+<file job="J3a788fe89c40">
+......................................
 </file>
-<file job="J86d8bcb89d29">
-.............................
+<file job="J3a788fe89c40">
+..................
 </file>
-<file job="J86d8bcb89d29">
-............................
+<file job="J3a788fe89c40">
+.............
 </file>
-<file job="J86d8bcb89d29">
+<file job="J3a788fe89c40">
 ......
 </file>
-<file job="J86d8bcb89d29">
-............................................
+<file job="J3a788fe89c40">
+....................
 </file>
-<file job="J86d8bcb89d29">
-.....
-</file>
-<file job="J86d8bcb89d29">
+<file job="J3a788fe89c40">
 .
 </file>
-<file job="J86d8bcb89d29">
-...............
-254 tests in 33s on 6 workers; slowest: test_a_timed_out_evaluator_whose_child_holds_its_o 11s, test_a_hostile_marker_is_marked_as_data_wherever_i 10s, test_a_session_kept_up_by_what_it_left_running_is_ 6s, test_four_slots_are_much_faster_than_one 5s, test_the_good_land_and_the_bad_go_back_with_any_nu 5s
+<file job="J3a788fe89c40">
+...........
+</file>
+<file job="J3a788fe89c40">
+........
+</file>
+<file job="J3a788fe89c40">
+.........................
+</file>
+<file job="J3a788fe89c40">
+..............
+</file>
+<file job="J3a788fe89c40">
+..
+</file>
+<file job="J3a788fe89c40">
+..
+</file>
+<file job="J3a788fe89c40">
+...
+314 tests in 68s on 6 workers; slowest: test_an_existing_project_is_adopted_and_its_first_ 32s, test_a_hub_of_another_run_restarts_onto_the_clone_ 8s, test_one_executor_runs_the_jobs_of_both_runs_and_a 7s, test_idle_nodes_do_not_wake_each_other 6s, test_a_running_agent_is_given_the_note_through_its 6s
 OK
 PART 2 exit=0
 </file>

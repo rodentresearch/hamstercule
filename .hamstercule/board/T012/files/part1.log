@@ -1,83 +1,54 @@
-J6fbb8f7f3160: queued, 1 job(s) ahead of it
-J6fbb8f7f3160: placed on pve2-gpu
-<file job="J6fbb8f7f3160">
+J26d416f60bfa: queued, 2 job(s) ahead of it; it waits for pve2-gpu
+J26d416f60bfa: queued, 1 job(s) ahead of it; it waits for pve2-gpu
+J26d416f60bfa: queued, next to start; it waits for pve2-gpu
+J26d416f60bfa: placed on pve2-gpu
+<file job="J26d416f60bfa">
 [ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
-part 1 of 4: test_agents test_board_more test_compute_cluster test_feed test_fix_c test_gate_review test_independent_dead_ends test_join_dir test_meet test_newcomer_record test_next_blind test_next_ident test_next_provenance test_next_stage test_node_update test_progress test_refocus test_rounds test_seed test_stopnote test_wide_scope
-........
+suite 1258 tests, part 1 of 4: 315
 </file>
-<file job="J6fbb8f7f3160">
-............
+J26d416f60bfa: running on pve2-gpu
+<file job="J26d416f60bfa">
+..........................................................................................................................................................
 </file>
-J6fbb8f7f3160: running on pve2-gpu
-<file job="J6fbb8f7f3160">
-...........
-</file>
-<file job="J6fbb8f7f3160">
-...........
-</file>
-<file job="J6fbb8f7f3160">
-...............
-</file>
-<file job="J6fbb8f7f3160">
-.............
-</file>
-<file job="J6fbb8f7f3160">
-.................
-</file>
-<file job="J6fbb8f7f3160">
+<file job="J26d416f60bfa">
 .........
 </file>
-<file job="J6fbb8f7f3160">
-..............
+<file job="J26d416f60bfa">
+........
 </file>
-<file job="J6fbb8f7f3160">
-..........................
+<file job="J26d416f60bfa">
+............................................
 </file>
-<file job="J6fbb8f7f3160">
-......
+<file job="J26d416f60bfa">
+................
 </file>
-<file job="J6fbb8f7f3160">
-...........................
+<file job="J26d416f60bfa">
+.............
 </file>
-<file job="J6fbb8f7f3160">
-.....
+<file job="J26d416f60bfa">
+...
 </file>
-<file job="J6fbb8f7f3160">
-.......
+<file job="J26d416f60bfa">
+.........
 </file>
-<file job="J6fbb8f7f3160">
-..............................
-</file>
-<file job="J6fbb8f7f3160">
-.
-</file>
-<file job="J6fbb8f7f3160">
-...........
-</file>
-<file job="J6fbb8f7f3160">
-...............
-</file>
-<file job="J6fbb8f7f3160">
-........................
-</file>
-<file job="J6fbb8f7f3160">
-..
-</file>
-<file job="J6fbb8f7f3160">
-.
-</file>
-<file job="J6fbb8f7f3160">
-......................................................
-</file>
-<file job="J6fbb8f7f3160">
+<file job="J26d416f60bfa">
 ...................
 </file>
-<file job="J6fbb8f7f3160">
-.......
+<file job="J26d416f60bfa">
+........
 </file>
-<file job="J6fbb8f7f3160">
-.......
-352 tests in 66s on 6 workers; slowest: test_a_hub_of_another_run_restarts_onto_the_clone_ 7s, test_one_executor_runs_the_jobs_of_both_runs_and_a 7s, test_two_tracks_repeat_with_feedback_then_stop 6s, test_a_heavy_cpu_job_of_one_run_and_a_gpu_job_of_a 6s, test_a_running_agent_is_given_the_note_through_its 5s
+<file job="J26d416f60bfa">
+..........
+</file>
+<file job="J26d416f60bfa">
+........
+</file>
+<file job="J26d416f60bfa">
+..........
+</file>
+<file job="J26d416f60bfa">
+....
+315 tests in 73s on 6 workers; slowest: test_from_the_password_to_a_finished_run 37s, test_a_timed_out_evaluator_whose_child_holds_its_o 12s, test_the_board_from_the_command_line 9s, test_a_session_kept_up_by_what_it_left_running_is_ 6s, test_a_heavy_cpu_job_of_one_run_and_a_gpu_job_of_a 6s
 OK
 PART 1 exit=0
 </file>

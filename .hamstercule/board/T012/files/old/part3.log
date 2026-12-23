@@ -1,0 +1,74 @@
+J34eb32b79685: queued, next to start
+J34eb32b79685: placed on pve2-gpu
+<file job="J34eb32b79685">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+part 3 of 4: test_audit_sampling test_clone_paths test_drive test_fix_a test_fix_e test_hostile_outputs test_invites test_lineage test_newcomer_influence test_newcomer_tasks test_next_config test_next_isolation test_next_replay test_next_wrap test_platform test_provenance test_research_flow test_screen test_skills test_task_scope
+.....
+</file>
+<file job="J34eb32b79685">
+....................
+</file>
+J34eb32b79685: running on pve2-gpu
+<file job="J34eb32b79685">
+...........
+</file>
+<file job="J34eb32b79685">
+............................
+</file>
+<file job="J34eb32b79685">
+...........
+</file>
+<file job="J34eb32b79685">
+............
+</file>
+<file job="J34eb32b79685">
+..............................
+</file>
+<file job="J34eb32b79685">
+.......
+</file>
+<file job="J34eb32b79685">
+.........
+</file>
+<file job="J34eb32b79685">
+.........
+</file>
+<file job="J34eb32b79685">
+.........
+</file>
+<file job="J34eb32b79685">
+..............
+</file>
+<file job="J34eb32b79685">
+.......................................
+</file>
+<file job="J34eb32b79685">
+.......................
+</file>
+<file job="J34eb32b79685">
+.........
+</file>
+<file job="J34eb32b79685">
+...........
+</file>
+<file job="J34eb32b79685">
+........
+</file>
+<file job="J34eb32b79685">
+.......
+</file>
+<file job="J34eb32b79685">
+.........
+</file>
+<file job="J34eb32b79685">
+.....
+</file>
+<file job="J34eb32b79685">
+.......
+</file>
+<file job="J34eb32b79685">
+.............
+296 tests in 47s on 6 workers; slowest: test_a_round_waits_for_github_while_the_board_goes 3s, test_what_github_could_not_run_is_no_verdict_and_t 3s, test_no_command_prints_a_raw_control_character_or_ 3s, test_a_round_with_a_private_evaluator_waits_and_th 3s, test_a_wait_in_the_machines_queue_is_not_time_it_r 3s
+OK
+PART 3 exit=0
+</file>
