@@ -3176,3 +3176,7 @@
 {"t": 1798024075, "event": "compute_job", "job": "J58c86cea4a0e", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T045.do"}
 {"t": 1798024075, "event": "compute_job", "job": "J8f98ad7f1558", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T045.do"}
 {"t": 1798024075, "event": "compute_job", "job": "J54f7f9d1834c", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T045.do"}
+{"t": 1798024113, "event": "compute_done", "job": "Ja8f940dcc9b6", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798024113, "event": "compute_done", "job": "Jed94cf1b8246", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798024113, "event": "compute_done", "job": "Jada2d64b18ce", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798024114, "event": "agent_activity", "task": "T045.do", "node": "swiftie-f9cb8e7a", "calls": 1, "recent": ["Bash: perl -0pi -e ' s/print\\(\"promoted:\", st\\[\"champion\"\\]\\[\"source\"\\], st\\[\"champion\"\\]\\[\"score\"\\…"], "measure": {"v": 3, "run": "d45d83ccd6c6", "seq": 72, "program": "claude", "elapsed_ms": 5952707, "ended": false, "status": "", "calls": 407, "child": 154, "failed": 1, "kinds": {"read": 147, "search": 51, "edit": 22, "run": 1, "other": 5, "unknown": 10, "mixed": 171}, "contains": {"read": 283, "search": 176, "edit": 92, "run": 45}, "first_edit_attempt_ms": 968269, "first_edit_ms": 968269, "before_edit": {"calls": 51, "read": 41, "search": 22, "run": 0}}}
