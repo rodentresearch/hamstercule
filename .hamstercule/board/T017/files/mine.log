@@ -1,0 +1,44 @@
+J4de2e8b9d410: queued, 1 job(s) ahead of it
+J4de2e8b9d410: queued, next to start
+J4de2e8b9d410: placed on pve1-gpu
+<file job="J4de2e8b9d410">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+....
+</file>
+J4de2e8b9d410: running on pve1-gpu
+<file job="J4de2e8b9d410">
+........F...
+16 tests in 10s on 8 workers; slowest: test_the_worker_is_told_its_number_on_a_medium_or_ 10s, test_zero_turns_copies_off_and_the_run_is_the_defa 4s, test_join_prints_summary_block_from_hub_and_servic 2s, test_precedence 1s, test_where_the_clone_goes 1s
+
+==== FAILED test_join_choice.JoinChoice.test_default_folder_is_not_here_and_uses_project_harness_when_taken
+---- its errors
+F
+======================================================================
+FAIL: test_default_folder_is_not_here_and_uses_project_harness_when_taken (test_join_choice.JoinChoice.test_default_folder_is_not_here_and_uses_project_harness_when_taken)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J4de2e8b9d410-mftkylya/files/tests/test_join_choice.py", line 150, in test_default_folder_is_not_here_and_uses_project_harness_when_taken
+    self.assertEqual(cloned, [home / "hamstercule-agy-3", home / "hamstercule-agy-4"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [PosixPath('/tmp/hamstercule-runs/hamstercule'), PosixPath[37 chars]gy')] != [PosixPath('/tmp/tmpqyuhjsmk/hamstercule-agy-3'), PosixPat[35 chars]-4')]
+
+First differing element 0:
+PosixPath('/tmp/hamstercule-runs/hamstercule')
+PosixPath('/tmp/tmpqyuhjsmk/hamstercule-agy-3')
+
+- [PosixPath('/tmp/hamstercule-runs/hamstercule'),
++ [PosixPath('/tmp/tmpqyuhjsmk/hamstercule-agy-3'),
+-  PosixPath('/tmp/hamstercule-runs/hamstercule-agy')]
+?                   ^ ^^^^^^^^^^^^^
+
++  PosixPath('/tmp/tmpqyuhjsmk/hamstercule-agy-4')]
+?                  ++++++ ^^ ^                ++
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.047s
+
+FAILED (failures=1)
+
+FAILED (1)
+</file>

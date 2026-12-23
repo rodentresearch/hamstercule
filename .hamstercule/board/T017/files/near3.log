@@ -1,0 +1,25 @@
+J6bfed9b3bb00: queued, 2 job(s) ahead of it
+J6bfed9b3bb00: queued, 1 job(s) ahead of it
+J6bfed9b3bb00: queued, next to start
+J6bfed9b3bb00: placed on pve1-gpu
+<file job="J6bfed9b3bb00">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J6bfed9b3bb00: running on pve1-gpu
+<file job="J6bfed9b3bb00">
+......
+</file>
+<file job="J6bfed9b3bb00">
+..................................
+</file>
+<file job="J6bfed9b3bb00">
+.
+</file>
+<file job="J6bfed9b3bb00">
+...................................
+</file>
+<file job="J6bfed9b3bb00">
+.....................................................................
+145 tests in 30s on 8 workers; slowest: test_a_hostile_marker_is_marked_as_data_wherever_i 18s, test_inviting_shares_the_machine_and_removing_take 7s, test_ham_fetch_reads_an_allowed_page_and_says_who_ 6s, test_switching_to_a_service_stops_the_process_star 6s, test_a_closed_node_does_a_task_of_a_hub_on_localho 5s
+OK
+</file>

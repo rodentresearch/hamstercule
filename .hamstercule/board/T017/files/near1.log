@@ -1,0 +1,38 @@
+J9ac65cb8297c: queued, 1 job(s) ahead of it
+J9ac65cb8297c: placed on pve1-gpu
+<file job="J9ac65cb8297c">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+<file job="J9ac65cb8297c">
+........
+</file>
+J9ac65cb8297c: running on pve1-gpu
+<file job="J9ac65cb8297c">
+....................................
+</file>
+<file job="J9ac65cb8297c">
+.
+</file>
+<file job="J9ac65cb8297c">
+.......................
+</file>
+<file job="J9ac65cb8297c">
+............
+</file>
+<file job="J9ac65cb8297c">
+...........
+</file>
+<file job="J9ac65cb8297c">
+..................
+</file>
+<file job="J9ac65cb8297c">
+.......
+</file>
+<file job="J9ac65cb8297c">
+.
+</file>
+<file job="J9ac65cb8297c">
+..........
+127 tests in 28s on 8 workers; slowest: test_54_quit_give_backs_of_one_task_leave_it_open_ 10s, test_inviting_shares_the_machine_and_removing_take 7s, test_a_session_kept_up_by_what_it_left_running_is_ 6s, test_a_run_that_repeats_itself_is_stopped 4s, test_codex_and_agy_workers_get_a_copy_with_their_m 4s
+OK
+</file>
