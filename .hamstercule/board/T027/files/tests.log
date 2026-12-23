@@ -1,0 +1,37 @@
+Je0c5bca382a5: queued, next to start
+Je0c5bca382a5: placed on pve1-gpu
+<file job="Je0c5bca382a5">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+...................
+19 tests in 1s on 4 workers; slowest: test_a_fast_parallel_puller_leaves_the_specialists 0s, test_avoided_family 0s, test_the_bandit_chooses_between_equal_tasks 0s, test_mappings_are_taken_too 0s, test_affinity_then_age_then_id 0s
+OK
+</file>
+<file job="Je0c5bca382a5">
+..........
+</file>
+Je0c5bca382a5: running on pve1-gpu
+<file job="Je0c5bca382a5">
+..
+</file>
+<file job="Je0c5bca382a5">
+.
+</file>
+<file job="Je0c5bca382a5">
+..
+</file>
+<file job="Je0c5bca382a5">
+.................................
+</file>
+<file job="Je0c5bca382a5">
+..................
+</file>
+<file job="Je0c5bca382a5">
+.................
+</file>
+<file job="Je0c5bca382a5">
+..........................
+----------------------------------------------------------------------
+Ran 109 tests in 20.609s
+
+OK
+</file>
