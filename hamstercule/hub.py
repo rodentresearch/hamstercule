@@ -447,6 +447,7 @@ class Hub:
             if t is not threading.current_thread():
                 t.join(max(0.0, deadline - time.monotonic()))
         self.flush()
+        board.forget_checks(self.ws)            # one still running ends with this process: no verdict
         try:
             return self.publish()
         finally:
@@ -2585,6 +2586,7 @@ class Hub:
             with self.ws.lock():
                 st = board.load(self.ws)
                 standing.hold_tasks(self, st, now)
+                board.follow_jobs(self, st)
                 board.step(self.ws, st, now)
                 try:        # before anything a triage made is saved, and so could be handed out
                     standing.trace(self, st)
@@ -2794,8 +2796,9 @@ class Hub:
         for name, cmd in want.items():
             cfg = {k: dict(v) for k, v in self.ws.cfg.items()}
             cfg["board"]["checks"] = {name: cmd}
-            got[name] = board.run_check(types.SimpleNamespace(root=self.root, ws=types.SimpleNamespace(cfg=cfg),
-                                                              team=self.team, stop=self.stop), name, main)
+            with board.under_way(self, name):   # nothing else is checked meanwhile: the board says why
+                got[name] = board.run_check(types.SimpleNamespace(root=self.root, ws=types.SimpleNamespace(cfg=cfg),
+                                                                  team=self.team, stop=self.stop), name, main)
             if board.infra(got[name]):          # GitHub could not run it: no answer yet, asked again next time
                 got.pop(name)
         if not got:
@@ -2827,6 +2830,7 @@ class Hub:
             self.serving.close()
             self.serving = None
             raise HamError("this workspace is already being served by another `ham hub serve`")
+        board.forget_checks(self.ws)            # the hub before this one may have been killed in the middle of one
 
     def served_elsewhere(self) -> bool:
         if self.serving:

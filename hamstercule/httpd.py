@@ -332,11 +332,12 @@ def tone(state) -> str:
     return "mute" if s in ("canceled", "superseded", "withdrawn") else ""
 
 
-def pill(state) -> str:
+def pill(state, stage="") -> str:
+    """A state as a coloured label. `stage`: what the hub does with a handed-in change now (board.progress)."""
     if state is None or state == "":
         return ""
-    t = tone(state)
-    return f"<span class='pill{' p-' + t if t else ''}'>{esc(state)}</span>"
+    t = {"overdue": "warn", "queued": "", "running": "info"}.get(stage, tone(state))
+    return f"<span class='pill{' p-' + t if t else ''}'>{esc(state)}{': ' + esc(stage) if stage else ''}</span>"
 
 
 def grid(items, cols, cls="") -> str:
@@ -414,7 +415,7 @@ def status_html(hub) -> str:
                          else "<p class=empty>Nothing yet.</p>"))
     board_cols = [("task", lambda r: f"<span class=id>{esc(r['id'])}</span>"),
                   ("kind", lambda r: f"<span class=pill>{esc(r['kind'])}</span>" if r.get("kind") else ""),
-                  ("state", lambda r: pill(r.get("state"))),
+                  ("state", lambda r: pill(r.get("state"), r.get("stage"))),
                   ("title", lambda r: esc(r.get("title"))
                    + (f"<div class=dim>{esc(r['flags'])}</div>" if r.get("flags") else "")),
                   ("agent", lambda r: f"<span class='dot ok'></span>{esc(r['holder'])}" if r.get("holder")
