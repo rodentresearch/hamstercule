@@ -1,0 +1,227 @@
+Runs of T054 on the hub's cluster, 2026-12-23, through `ham compute run`. Queue lines and progress dots are left out.
+
+######## A. On the tree as handed in
+
+==== python3 tests/run.py -j 6 test_promotion_gate test_next_config test_next_blind test_next_monitor test_next_replay test_next_wrap test_next_release test_ablation_config test_research_config
+Jdf098dc3a7e5: placed on pve2-gpu
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+Jdf098dc3a7e5: running on pve2-gpu
+132 tests in 40s on 6 workers; slowest: test_a_blind_revisit_is_told_nothing_of_the_rounds 10s, test_what_ablation_leaves_has_to_be_better_by_more 9s, test_a_champion_set_during_the_round_is_compared_w 9s, test_the_last_evaluation_replaces_only_a_champion_ 8s, test_the_champion_is_scored_again_once 7s
+OK
+
+==== python3 tests/run.py -j 6 test_handoffs test_fix_e test_agents test_seed test_multi_harness test_islands
+Jfdb7836570c2: placed on pve1-gpu
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+Jfdb7836570c2: running on pve1-gpu
+239 tests in 120s on 6 workers; slowest: test_inviting_shares_the_machine_and_removing_take 20s, test_a_program_that_quits_at_once_rests_alone_and_ 15s, test_progress_is_capped_per_owner_and_kept_as_the_ 12s, test_a_program_out_of_usage_rests_alone_and_the_ot 11s, test_a_provers_lease_that_runs_out_leaves_a_note_o 9s
+OK
+
+==== python3 tests/run.py -j 6 test_orchestration_integration test_next_deploy test_compute_cluster test_board test_research_summary test_mcp_lineage
+J65298edceb7e: placed on pve2-gpu
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+J65298edceb7e: running on pve2-gpu
+140 tests in 99s on 6 workers; slowest: test_standing_agents_work_the_board_with_nobody_dr 29s, test_the_board_from_the_command_line 27s, test_config_says_which_changes_are_reviewed 14s, test_the_board_says_what_is_being_checked_and_what 14s, test_a_family_that_made_an_earlier_attempt_is_aske 12s
+OK
+
+==== python3 tests/run.py -j 6 test_parallel_queue test_meta_replay test_local_copies test_audit_sampling test_topology test_recall test_node_update test_newcomer_stream test_meta_safety test_http test_egress   (one timing test failed beside other jobs)
+J8dd2a1c9a9ba: placed on pve1-gpu
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+J8dd2a1c9a9ba: running on pve1-gpu
+200 tests in 109s on 6 workers; slowest: test_the_good_land_and_the_bad_go_back_with_any_nu 24s, test_the_worker_is_told_its_number_on_a_medium_or_ 17s, test_ham_fetch_reads_an_allowed_page_and_says_who_ 15s, test_failures 14s, test_a_hub_of_another_run_restarts_onto_the_clone_ 13s
+==== FAILED test_parallel_queue.Prefixes.test_four_slots_are_much_faster_than_one
+---- its errors
+======================================================================
+FAIL: test_four_slots_are_much_faster_than_one (test_parallel_queue.Prefixes.test_four_slots_are_much_faster_than_one)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J8dd2a1c9a9ba-804fojex/files/tests/test_parallel_queue.py", line 258, in test_four_slots_are_much_faster_than_one
+    self.assertGreater(took[1] / took[4], 1.5, took)
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1.4507021850749207 not greater than 1.5 : {1: 4.324641521990998, 4: 2.981067765998887}
+----------------------------------------------------------------------
+Ran 1 test in 8.652s
+FAILED (failures=1)
+FAILED (1)
+
+==== that timing test alone, three times on commit 9b17114 (/tmp/base) and three times on this change (.), in turn
+J73723abeb1c5: placed on pve2-gpu
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+== /tmp/base
+J73723abeb1c5: running on pve2-gpu
+Ran 1 test in 6.692s
+OK
+== .
+Ran 1 test in 6.733s
+OK
+== /tmp/base
+Ran 1 test in 6.648s
+OK
+== .
+Ran 1 test in 6.712s
+OK
+== /tmp/base
+Ran 1 test in 6.699s
+OK
+== .
+Ran 1 test in 7.345s
+OK
+
+==== python3 .hamstercule/board/T045/files/parity.py /tmp/base .   (the setting off, against commit 9b17114)
+J9af143ba0bd1: placed on pve2-gpu
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+J9af143ba0bd1: running on pve2-gpu
+[ablation] (nothing set)
+  a full run: 53 events, 3 champions, 114 files and lists compared: the same
+  drafts that are rejected: 26 events, 0 champions, 66 files and lists compared: the same
+  confirm = 3: 43 events, 2 champions, 98 files and lists compared: the same
+  a held-out evaluator: 43 events, 2 champions, 104 files and lists compared: the same
+  stalls and a combination: 68 events, 2 champions, 153 files and lists compared: the same
+  a jump: 69 events, 4 champions, 150 files and lists compared: the same
+  satisfy: 29 events, 1 champions, 72 files and lists compared: the same
+
+==== python3 files/noise_rates.py 2000
+J7e7f6ca8729e: placed on pve2-gpu
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+J7e7f6ca8729e: running on pve2-gpu
+2000 candidates a cell; noise: normal, standard deviation 1
+scores a side | true gain | gate alone | promoted by means only | promoted with the gate
+            2 |         0 |      15.4% |                  40.9% |                  15.4%
+            2 |         1 |      46.6% |                  72.0% |                  46.6%
+            2 |         2 |      77.2% |                  90.8% |                  77.2%
+            2 |         3 |      94.7% |                  98.4% |                  94.7%
+            3 |         0 |       9.0% |                  39.8% |                   8.4%
+            3 |         1 |      41.8% |                  72.3% |                  40.0%
+            3 |         2 |      82.5% |                  91.6% |                  80.0%
+            3 |         3 |      96.8% |                  97.7% |                  95.7%
+            4 |         0 |       6.7% |                  40.9% |                   6.0%
+            4 |         1 |      42.2% |                  71.0% |                  38.8%
+            4 |         2 |      85.2% |                  90.3% |                  80.3%
+            4 |         3 |      98.8% |                  97.8% |                  97.0%
+            5 |         0 |       6.6% |                  38.9% |                   5.4%
+            5 |         1 |      45.1% |                  69.1% |                  39.9%
+            5 |         2 |      90.5% |                  91.4% |                  84.8%
+            5 |         3 |      99.7% |                  98.2% |                  98.0%
+            6 |         0 |       5.0% |                  37.1% |                   4.1%
+            6 |         1 |      47.6% |                  71.0% |                  41.1%
+            6 |         2 |      94.7% |                  90.5% |                  87.3%
+            6 |         3 |      99.9% |                  98.2% |                  98.2%
+            8 |         0 |       4.7% |                  38.4% |                   3.6%
+            8 |         1 |      56.3% |                  70.2% |                  46.0%
+            8 |         2 |      98.3% |                  91.4% |                  90.3%
+            8 |         3 |     100.0% |                  97.9% |                  97.9%
+           10 |         0 |       4.5% |                  37.5% |                   3.5%
+           10 |         1 |      64.8% |                  71.0% |                  51.2%
+           10 |         2 |      99.7% |                  91.8% |                  91.6%
+           10 |         3 |     100.0% |                  98.0% |                  98.0%
+           15 |         0 |       3.2% |                  37.9% |                   2.4%
+           15 |         1 |      81.5% |                  70.0% |                  59.5%
+           15 |         2 |     100.0% |                  90.7% |                  90.7%
+           15 |         3 |     100.0% |                  98.2% |                  98.2%
+
+######## B. On the same tree but for five comment lines of templates/config.toml, reworded since
+
+==== python3 tests/run.py -j 6 test_promotion_gate test_ablation_engine
+J5e95027ad203: placed on pve1-gpu
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+J5e95027ad203: running on pve1-gpu
+40 tests in 40s on 6 workers; slowest: test_what_ablation_leaves_has_to_be_better_by_more 13s, test_a_champion_set_during_the_round_is_compared_w 12s, test_the_last_evaluation_replaces_only_a_champion_ 12s, test_the_champion_is_scored_again_once 11s, test_its_parts_are_compared_with_the_whole_scored_ 9s
+OK
+
+==== python3 files/mutate.py
+J2130b4fc97bd: placed on pve2-gpu
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+J2130b4fc97bd: running on pve2-gpu
+no comparison before the verifiers: noticed (KeyError: 'noise')
+a comparison with an earlier champion counts: noticed (KeyError: 'noise')
+the setting is always on: noticed (AssertionError: Tuples differ: (('baseline', "def mean():\n    return 0\n\n[77 chars]red') != (('R001/P1', "de)
+mode satisfy is gated too: noticed (hamstercule.ws.HamError: step() did not settle; state.json is inconsistent)
+the round's end promotes without it: noticed (AssertionError: Tuples differ: ('accepted', True, 'R001/P1', ('R001/P1', "def mean():[85 chars]\n")) != ('acce)
+the runs are taken for paired: noticed (AssertionError: Tuples differ: ('R001/P1', "def mean():\n    return -0.2\n[68 chars]'\n") != ('baseline', "def)
+a fixed confidence: noticed (AssertionError: Tuples differ: ('baseline', [3, 3], 3) != ('R001/P1', [3, 3], 3))
+a fixed number of samples in the gate: noticed (AssertionError: Tuples differ: ('accepted', [], [5, 3]) != ('scored', ['samples'], [5, 3]))
+a fixed number of champion scores: noticed (AssertionError: Tuples differ: ('baseline', [3, 5], 5) != ('baseline', [3, 3], 3))
+a negative min_delta refuses everything: noticed (AssertionError: 'with a 95% interval of ' not found in '# Record of attempts\n\nPooled by direction. Each atte)
+the champion's scores are not kept: noticed (AssertionError: Tuples differ: (Counter({'0': 7, '1': 5}), 'R001/P1') != ({'0': 5, '1': 5}, 'R001/P1'))
+another evaluator's scores are used: noticed (AssertionError: 5 != 10)
+another champion's scores are used: noticed (AssertionError: Tuples differ: ('R004/P1', [5, 5], 'accepted') != ('R004/P1', [5, 5], 'scored'))
+the baseline's own score is thrown away: noticed (AssertionError: Counter({'0': 6, '0.2': 5, '0.3': 5}) != {'0': 5, '0.2': 5, '0.3': 5})
+a reduced champion has its record entry's scores: noticed (AssertionError: Tuples differ: ([5, 5], 'scored', 5) != ([5, 5], 'scored', 10))
+a score by a changed evaluator is kept: noticed (AssertionError: NoVerdict not raised)
+a candidate keeps the scores of an old evaluator: noticed (hamstercule.gate.NoVerdict: the evaluator changed while the champion was scored again)
+a champion that fails stops the run: noticed (hamstercule.gate.NoVerdict: it fails)
+the champion is scored under the lock: noticed (AssertionError: Tuples differ: (False, ['samples', 'bootstrap_ci'], [5, 1]) != (False, ['bootstrap_ci'], [5, 5)
+nothing is compared while verifiers work: noticed (KeyError: 'noise')
+nor while the winner is taken apart: noticed (KeyError: 'noise')
+what ablation leaves is not compared: noticed (AssertionError: Tuples differ: (('R0[57 chars]return False\n\n\ndef note():\n    return 'plain'\n"), True, 5) )
+it is, on one score: noticed (AssertionError: Tuples differ: ('R00[45 chars]lm():\n    return True\n\n\ndef note():\n    return 'fancy'\n") )
+the last evaluation picks the best single score: noticed (AssertionError: Tuples differ: ('R001/P1', 'R001/P1') != ('R001/P2', 'R001/P2'))
+an earlier winner replaces a later baseline: noticed (AssertionError: Tuples differ: ('accepted', True, 'R001/P1', ('R001/P1', "def mean():[85 chars]\n")) != ('acce)
+the record says nothing: noticed (AssertionError: 'its gain over the champion (baseline) is 0.2, with a 95% interval of -0.2 to 0.65 (5 scores a)
+nor the summary: noticed (AssertionError: 'its gain over the champion (baseline) is 0.2, with a 95% interval of -0.2 to 0.65 (5 scores a)
+nor the planner's digest: noticed (AssertionError: 'Not promoted, since it may be noise: its gain over the champion (baseline) is 0.2' not found )
+nor what provers are told: noticed (AssertionError: 'Not promoted, since it may be noise: its gain over the champion (baseline) is 0.2' not found )
+the writer is not told why: noticed (AssertionError: False != True)
+a setting that can never pass is taken: noticed (AssertionError: HamError not raised)
+one sample is enough: noticed (AssertionError: "whole number of at least 2" does not match "/tmp/tmp_ihgb9b7/config.toml: eval.noise_samples )
+32 of 32 noticed
+
+==== python3 files/hub_check.py
+J44324eaf1a15: placed on pve2-gpu
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+waits for Hub.score: phase prove | runs so far {'0': 1}
+  while the champion is scored again the hub steps and publishes in 0.0 s
+NoVerdict: no machine to run it on | waits 60 s | runs {'0': 2, '1': 5} | gates_due True | verifier asked False
+compared: {'source': 'R001/P1', 'passed': True, 'improvement': 1.0, 'low': 0.55, 'high': 1.4000000000000001, 'failed': []}
+round 2: scored 1.2 | champion R001/P1 | tasks R002.prove.P1 R003.plan
+  Not promoted, since it may be noise: its gain over the champion (R001/P1) is 0.2, with a 95% interval of -0.25 to 0.6 (5 scores against 5, not paired); failed: bootstrap_ci. This is no failed evaluation and no dead end.
+published: 59 files, none of local/ (where the champion's scores are kept)
+OK
+
+==== python3 tests/run.py -j 6 test_team test_standing test_independent_dead_ends
+J8b1154996a8d: placed on pve1-gpu
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+J8b1154996a8d: running on pve1-gpu
+73 tests in 159s on 6 workers; slowest: test_from_the_password_to_a_finished_run 140s, test_joining_with_an_address_and_a_password_and_wo 108s, test_one_command_serves_a_run_and_works_it_with_lo 41s, test_an_existing_project_is_adopted_and_its_first_ 39s, test_a_plan_asks_the_board_for_work_and_the_rounds 38s
+OK
+
+==== python3 tests/run.py -j 6 test_newcomer_planners test_newcomer_record test_hostile_outputs test_security test_fix_a test_fix_b test_rounds
+J05449c116fbe: placed on pve2-gpu
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+J05449c116fbe: running on pve2-gpu
+130 tests in 48s on 6 workers; slowest: test_cli 9s, test_two_provers_of_a_round_do_not_take_the_same_a 8s, test_a_loop_planned_from_the_feedback_of_one_that_ 8s, test_a_check_command_waits_for_the_vouch_also_afte 7s, test_a_rounds_build_that_names_the_idea_with_the_r 7s
+OK
+
+==== python3 tests/run.py -j 6 test_provenance test_next_provenance test_blind_prompt test_mcp test_context test_private_state test_ablation test_ablation_engine test_novelty_gate
+J3eb3491359b6: placed on pve2-gpu
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+J3eb3491359b6: running on pve2-gpu
+138 tests in 37s on 6 workers; slowest: test_the_search_finds_the_words_with_the_setting_o 10s, test_the_search_finds_the_words_with_the_setting_o 8s, test_a_person_confirms_on_the_hub_machine_and_a_no 6s, test_rounds_with_a_login 6s, test_rounds_with_the_app 6s
+OK
+
+==== python3 tests/run.py -j 6 test_next_config test_next_blind test_next_monitor test_next_replay test_next_wrap test_next_release
+Jc2f88cdc2973: placed on pve1-gpu
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+Jc2f88cdc2973: running on pve1-gpu
+109 tests in 38s on 6 workers; slowest: test_a_blind_revisit_is_told_nothing_of_the_rounds 15s, test_a_blind_pair_is_told_nothing_and_the_slot_bes 9s, test_a_control_round_tells_none_of_its_provers 9s, test_the_second_of_a_pair_waits_a_moment_for_anoth 8s, test_a_revisit_spends_one_slot_on_an_open_directio 3s
+OK
+
+==== python3 tests/run.py -j 6 test_platform test_next_integrated test_node
+J3da73de0e11e: placed on pve2-gpu
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+J3da73de0e11e: running on pve2-gpu
+86 tests in 63s on 6 workers; slowest: test_54_quit_give_backs_of_one_task_leave_it_open_ 19s, test_what_github_could_not_run_is_no_verdict_and_t 13s, test_a_round_waits_for_github_while_the_board_goes 11s, test_a_round_with_a_private_evaluator_waits_and_th 11s, test_the_champion_is_scored_there_first_and_once 7s
+OK
+
+==== python3 tests/run.py -j 6 test_fix_f test_fix_d test_ablation_config test_research_config test_gate_review test_stat_gates
+Jec02ffa21798: placed on pve2-gpu
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+Jec02ffa21798: running on pve2-gpu
+87 tests in 30s on 6 workers; slowest: test_a_timed_out_evaluator_whose_child_holds_its_o 13s, test_the_hub_keeps_a_surprising_draft_for_another_ 10s, test_switching_to_a_service_stops_the_process_star 6s, test_the_board_goes_on_while_scoring_waits_longer_ 6s, test_a_note_reaches_an_agent_whose_clone_has_a_spa 5s
+OK
+
+==== python3 tests/run.py -j 6 test_lineage test_metrics test_prompts test_fences test_research_flow test_census test_codemap
+Jb8dee4a93d87: placed on pve1-gpu
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+Jb8dee4a93d87: running on pve1-gpu
+90 tests in 51s on 6 workers; slowest: test_a_hostile_marker_is_marked_as_data_wherever_i 34s, test_two_provers_on_two_machines_are_told_the_same 7s, test_amend2_freezes_the_count_rule_and_masks_until 6s, test_agents_json_is_deterministic_across_hash_seed 5s, test_audits_are_read_only_and_escape_user_text 5s
+OK

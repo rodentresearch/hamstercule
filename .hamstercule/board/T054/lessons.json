@@ -1,0 +1,14 @@
+[
+ {"title": "What a new [eval] setting touches besides config.toml",
+  "sentence": "Do add a new [eval] key to replay.EVAL only when it changes what a score means, and expect one more champion run on GitHub either way.",
+  "content": "replay.evaluator_digest hashes only the keys named in replay.EVAL: a key added there makes earlier scores count as another evaluator's. actions.champion_differs hashes the whole eval table, defaults included, so any new default makes a run with its checks on GitHub score the champion there once more after the update, also with the setting off.",
+  "pitfall": false},
+ {"title": "Five single scores a side before a gain counts as real",
+  "sentence": "Do compare at least five single scores a side with gates.evaluate_gates; avoid trusting two, or the means alone.",
+  "content": "Simulated with normal noise, unpaired, at 95%: a candidate that is no better is promoted 15% of the time with 2 scores a side, 8% with 3, 5% with 5, 4% with 10, and 39% by comparing means alone. .hamstercule/board/T054/files/noise_rates.py gives the table in under a minute on the cluster.",
+  "pitfall": false},
+ {"title": "A timing test fails beside other heavy jobs",
+  "sentence": "Do rerun a failed timing test alone, in turn on the base commit and on the change, before blaming either.",
+  "content": "test_parallel_queue's test_four_slots_are_much_faster_than_one needs a speed-up of 1.5 and got 1.45 while other compute jobs ran on the same cluster. Alone it passed 3 of 3 on both trees. One job can hold both: pack the base with `git archive -o compute-out/base.tar <base> hamstercule tests` and send it with --include.",
+  "pitfall": true}
+]
