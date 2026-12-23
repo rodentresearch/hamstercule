@@ -81,6 +81,30 @@ control = ""                 # a control run, to see what the rounds add on this
                              # prover works from the problem statement alone) or "random" (each is shown three
                              # earlier accepted results drawn at random). Compare champions at equal agent calls.
 
+[ablation]
+# When a candidate would replace the champion, take its change apart: leave out one block at a time, score what is
+# left, and keep only the blocks the win needs. Each trial is one more run of the evaluator. Off by default.
+# These settings are read and checked, but no round acts on them yet.
+# enabled = false              # true: do this for each winning candidate before it becomes the champion
+# surface = "auto"             # what is taken apart: "repo" (the candidate's commits), "artifact" (its file or
+#                              # directory) or "auto" (whichever of the two the candidate changed)
+# granularity = "semantic"     # a block is: "semantic" (a function, class or method in Python, a diff hunk
+#                              # elsewhere), "hunk" (a diff hunk) or "file" (a whole file)
+# max_blocks = 8               # blocks tried per win, 1 to 64; the ones past it are kept untried
+# max_evals = 12               # evaluator runs per win, 1 to 128, those that score the reduced change included
+# max_seconds = 1800           # time for the whole pass, in seconds. 0: no limit
+# eval_timeout = 0             # seconds for one trial. 0: eval.timeout
+# keep_margin = 0.0            # a block is left out only if the score loses at most this much without it (or
+#                              # eval.min_delta, where that is more). Set it to the evaluator's noise
+# drop_tolerance = 0.0         # how far the reduced change may score below the winning one; it must still beat the
+#                              # old champion by more than eval.min_delta
+# prune_harmful = true         # also leave out blocks the score is better without
+# confirm_pruned = true        # with eval.confirm above 1, score the reduced change that many times before it is used
+# heldout_pruned = true        # with eval.heldout_cmd set, score the reduced change on it too before it is used
+# min_blocks = 2               # a change with fewer blocks than this is left as it is; 2 to 64
+# allow_satisfy = false        # true: also in mode "satisfy", where a block goes if the evaluator passes without it
+# max_ledger_entries = 4       # what the trials showed that enters the ledger, per champion; 0 to 16
+
 [budget]
 rounds = 6
 calls = 150                  # agent calls; a 3-prover round costs 4 to 7
