@@ -1,0 +1,13 @@
+{
+  "name": "hamstercule",
+  "owner": {
+    "name": "justanotherinternetguy"
+  },
+  "plugins": [
+    {
+      "name": "hamstercule",
+      "source": "./",
+      "description": "A shared task board and verified ledger for agents of different owners, with prove-verify rounds for research and hill-climbing."
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+# Hamstercule compute executor: runs the jobs a hub places on this machine (`ham executor serve`), as a system
+# service under a non-root user `ham` that may use the GPU devices.
+#
+#   /etc/hamstercule/executor.env (mode 0600, root's) sets:
+#     HAM_HUB=https://<hub machine>.<tailnet>.ts.net:<port>   where the hub is reached (with /<run> when the
+#                                                              machine serves several runs under one address)
+#     HAM_KEY=<the key `ham cluster keys` printed for this machine>: good for every run that reads the same
+#             cluster.toml, so a new run at the same address needs nothing done here
+#     HAM_DATA=/srv/ham-data      optional: where the run's linked data is here (else as cluster.toml says)
+#
+# deploy/proxmox-cluster-setup.sh writes it and installs this unit. By hand:
+#   sudo cp ham-executor.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now ham-executor
+# Logs: journalctl -u ham-executor -f
+# The queue on this machine (jobs go through task-spooler when it is installed): sudo -u ham tsp -l
+
+[Unit]
+Description=Hamstercule compute executor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ham
+# /dev/dri and /dev/kfd belong to these groups on most distributions; the NVIDIA devices are open to all users.
+SupplementaryGroups=video render
+EnvironmentFile=/etc/hamstercule/executor.env
+WorkingDirectory=~
+ExecStart=/bin/sh -c 'exec /home/ham/hamstercule/bin/ham executor serve --hub "$HAM_HUB" ${HAM_DATA:+--data "$HAM_DATA"}'
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

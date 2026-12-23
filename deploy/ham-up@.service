@@ -1,0 +1,38 @@
+# A project's run on this machine, always on: `ham up` (its hub on 127.0.0.1, one local node and its agents) as a
+# systemd user service. It keeps serving when the board is empty and takes each new task as it opens.
+#
+#   instance name = the project's folder, escaped:  systemd-escape --path ~/projects/myproj
+#   <project>/.hamstercule/local/up.env (never published) may set HAM_AGENTS (tasks at once, default 2), HAM_PORT (default 0:
+#   any free port; set one to keep the status page at a fixed address), HAM_UP_FLAGS, HAM_BIN and PATH
+#
+# Set the run up first, by hand, in the project:  ham adopt --no-start   (or ham init … && ham freeze)
+# Install:  cp ham-up@.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+# Start:    systemctl --user enable --now "ham-up@$(systemd-escape --path ~/projects/myproj)"
+# Survive logout and reboot:  sudo loginctl enable-linger $USER
+# Logs:     journalctl --user -u "ham-up@$(systemd-escape --path ~/projects/myproj)" -f   (the hub's address and
+#           token are on its first lines)
+#
+# Each task runs as its own headless agent: the program found first, or HAM_UP_FLAGS="--harness codex", as this
+# user, with no permission prompts. Agent programs installed under your home directory must be on PATH below. Stopping the service ends the agents at work and hands their tasks
+# back to the board.
+
+[Unit]
+Description=Hamstercule run in %f
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%f
+Environment=HAM_AGENTS=2 HAM_PORT=0 HAM_BIN=%h/hamstercule/bin/ham HAM_UP_FLAGS=
+Environment=PATH=%h/.local/bin:%h/.bun/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%f/.hamstercule/local/up.env
+# set -f: the flags are split into words at spaces, but a * or ? in them is not matched against file names
+ExecStart=/bin/sh -c 'set -f; exec "$HAM_BIN" up --agents "$HAM_AGENTS" --port "$HAM_PORT" $HAM_UP_FLAGS'
+# SIGTERM to `ham up` alone: it ends its agents and hands their tasks back itself, then publishes and exits.
+KillMode=mixed
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

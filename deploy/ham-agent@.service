@@ -1,0 +1,28 @@
+# A standing Hamstercule agent for one joined clone, wherever it is, as a systemd user service. `ham join` installs
+# and starts it when you say yes to working in the background; `ham agent --background` does it later,
+# `ham agent --stop` stops it and takes it away.
+#
+#   instance name = the clone's folder, escaped:  systemd-escape --path ~/code/myproj
+#   <clone>/.ham-node/agent.env (never published, written by `ham`) sets HAM_PARALLEL, HAM_AGENT_FLAGS, HAM_BIN, PATH
+#
+# Logs:  journalctl --user -u "ham-agent@$(systemd-escape --path ~/code/myproj)" -f
+# Stopping it ends the agents at work and hands their tasks back to the board.
+
+[Unit]
+Description=Hamstercule agent in %f
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%f
+Environment=HAM_PARALLEL=1 HAM_BIN=%h/hamstercule/bin/ham HAM_AGENT_FLAGS=
+EnvironmentFile=-%f/.ham-node/agent.env
+# set -f: the flags are split into words at spaces, but a * or ? in them is not matched against file names
+ExecStart=/bin/sh -c 'set -f; exec "$HAM_BIN" agent --parallel "$HAM_PARALLEL" $HAM_AGENT_FLAGS'
+KillMode=mixed
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

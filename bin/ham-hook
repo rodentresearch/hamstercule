@@ -1,0 +1,24 @@
+#!/bin/sh
+# The hook Claude Code, Codex and Gemini CLI run after a tool call (`ham hooks install` adds it to the last two).
+# If the tool call touched a Hamstercule task worktree, pass on the notes that have arrived for that task. Costs
+# next to nothing for every other tool call: what the program sends goes to a file, never into a shell variable
+# (it can be large, or hold a NUL), and no Python is started unless a task worktree is named in it.
+tmp=$(mktemp "${TMPDIR:-/tmp}/ham-hook.XXXXXX" 2>/dev/null) || { cat >/dev/null; exit 0; }
+trap 'rm -f "$tmp"' EXIT HUP INT TERM
+cat >"$tmp"
+grep -q '\.ham-node/wt/' "$tmp" 2>/dev/null || exit 0
+self=$0         # follow symlinks by hand: `readlink -f` is missing before macOS 12.3
+n=0
+while [ -L "$self" ] && [ "$n" -lt 40 ]; do
+  link=$(readlink -- "$self")
+  case "$link" in /*) self=$link ;; *) self=$(dirname -- "$self")/$link ;; esac
+  n=$((n + 1))
+done
+root=$(CDPATH= cd -- "$(dirname -- "$self")/.." && pwd -P) || exit 0
+# -c, not -m: the working directory is never on the path (see bin/ham)
+PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" "${HAM_PYTHON:-python3}" -c '
+import runpy, sys
+if sys.path and sys.path[0] == "":
+    del sys.path[0]
+runpy.run_module("hamstercule", run_name="__main__", alter_sys=True)' hook "$@" <"$tmp" 2>/dev/null
+exit 0

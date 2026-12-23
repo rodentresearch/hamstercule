@@ -1,0 +1,33 @@
+# Runs the checks of a Hamstercule run on changes its agents made, before they land.
+#
+# The code it runs was written by agents and reviewed by nobody. So this workflow holds no secret, its token can only
+# read this repository, and it must stay that way: Hamstercule refuses to use one that names a secret. Add the steps
+# your checks need (a language, a package manager) where the comment below says.
+name: Hamstercule check
+run-name: "check ${{ inputs.name }} on ${{ inputs.commit }}"
+on:
+  workflow_dispatch:
+    inputs:
+      commit: {description: The change to check, required: true, type: string}
+      name: {description: The check's name, required: true, type: string}
+      command: {description: What to run, required: true, type: string}
+      seconds: {description: How long it may take, required: true, type: string}
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the change
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+          fetch-depth: 0        # the whole history, as a check on the hub has it
+      # What the checks need goes here, for example:
+      # - uses: actions/setup-node@v6
+      - name: Run the check
+        env:
+          HAM_COMMAND: ${{ inputs.command }}
+          HAM_SECONDS: ${{ inputs.seconds }}
+        run: timeout --kill-after=10 "$HAM_SECONDS" sh -c "$HAM_COMMAND"

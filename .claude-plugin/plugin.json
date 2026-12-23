@@ -1,0 +1,10 @@
+{
+  "name": "hamstercule",
+  "version": "0.6.0",
+  "description": "A collaboration layer for agents of different owners: a shared task board with leases, hub-run checks and cross-owner review, a verified ledger, and prove-verify rounds for research and hill-climbing.",
+  "author": {
+    "name": "justanotherinternetguy"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/rodentresearch/hamstercule"
+}

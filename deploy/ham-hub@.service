@@ -1,0 +1,33 @@
+# Hamstercule hub for one shared run, as a systemd user service.
+#
+#   instance name = the directory under ~/ham-hub/ that holds the hub's clone of the project
+#   ~/ham-hub/<instance>.env sets HAM_PORT, and PATH: the hub runs the project's checks, which need the tools they
+#   found in your login shell (cargo, npm under nvm, go); and HAM_BIN, the `ham` to run (~/hamstercule/bin/ham
+#   without it). `ham hub new` writes all three; optionally HAM_HOST
+#   A run kept elsewhere (`ham hub new --root`, HAM_HUB_ROOT) gets a drop-in, ham-hub@<instance>.service.d/, that
+#   sets its WorkingDirectory and env file instead
+#
+# Install:  cp ham-hub@.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+# Start:    systemctl --user enable --now ham-hub@<instance>
+# Survive logout and reboot:  sudo loginctl enable-linger $USER
+# Logs:     journalctl --user -u ham-hub@<instance> -f
+
+[Unit]
+Description=Hamstercule hub (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/ham-hub/%i
+Environment=HAM_HOST=127.0.0.1 HAM_PORT=8790 HAM_BIN=%h/hamstercule/bin/ham
+EnvironmentFile=-%h/ham-hub/%i.env
+# On 127.0.0.1 the hub sits behind `tailscale serve`, which says who each caller is: the hub believes it. On any
+# other address (a VPN's) anyone who reaches it could claim to be anyone, so the header is not believed.
+ExecStart=/bin/sh -c 'case "$HAM_HOST" in 127.0.0.1|::1|localhost) trust=--trust-tailscale-headers;; *) trust=;; esac; exec "$HAM_BIN" hub serve --host "$HAM_HOST" --port "$HAM_PORT" $trust'
+Restart=on-failure
+RestartSec=10
+# No PrivateTmp= here: in a user service it needs user namespaces, which some distributions restrict (the unit
+# then fails with 226/NAMESPACE).
+
+[Install]
+WantedBy=default.target

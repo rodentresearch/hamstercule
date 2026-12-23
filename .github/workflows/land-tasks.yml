@@ -1,0 +1,41 @@
+name: Land completed tasks
+
+on:
+  push:
+    branches: [ham/main]
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: land-completed-tasks
+  cancel-in-progress: false
+
+jobs:
+  land:
+    if: github.repository == 'rodentresearch/hamstercule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Advance main to the hub's landed work
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main +refs/heads/ham/main:refs/remotes/origin/ham/main
+          if git merge-base --is-ancestor origin/ham/main origin/main; then
+            echo "All landed work is already on main."
+            exit 0
+          fi
+          if ! git merge-base --is-ancestor origin/main origin/ham/main; then
+            echo "::error::main has diverged; the hub must bring it onto ham/main before landing can continue."
+            exit 1
+          fi
+          git push origin refs/remotes/origin/ham/main:refs/heads/main
+          echo "Advanced main. The hub will prune completed task branches after its next upstream fetch."

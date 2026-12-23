@@ -1,0 +1,37 @@
+# A standing Hamstercule agent for one joined clone, as a systemd user service.
+#
+#   instance name = the directory under ~/ham-node/ that holds the joined clone of the project
+#   ~/ham-node/<instance>.env may set HAM_PARALLEL (tasks at once, default 2), HAM_BIN and HAM_AGENT_FLAGS
+#
+# Join first, by hand, without the background agent `ham join` would otherwise offer (this unit is that agent):
+#   cd ~/ham-node/<instance> && ham join <hub address> --invite <code> --no-background
+# Install:  cp ham-node@.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+# Start:    systemctl --user enable --now ham-node@<instance>
+# Survive logout and reboot:  sudo loginctl enable-linger $USER
+# Logs:     journalctl --user -u ham-node@<instance> -f
+#
+# It takes tasks as they open and runs each as its own headless agent: the program the clone joined with
+# (`claude -p` by default; HAM_AGENT_FLAGS="--harness codex" for another), as this user, with no permission prompts:
+# give the service a user you trust with what the agents do. Agent programs installed under your home directory
+# must be on PATH below (or set PATH in the .env file).
+
+[Unit]
+Description=Hamstercule agent (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/ham-node/%i
+Environment=HAM_PARALLEL=2 HAM_BIN=%h/hamstercule/bin/ham HAM_AGENT_FLAGS=
+Environment=PATH=%h/.local/bin:%h/.bun/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/ham-node/%i.env
+# set -f: the flags are split into words at spaces, but a * or ? in them is not matched against file names
+ExecStart=/bin/sh -c 'set -f; exec "$HAM_BIN" agent --parallel "$HAM_PARALLEL" $HAM_AGENT_FLAGS'
+# SIGTERM to `ham agent` alone: it ends its agents and hands their tasks back to the board itself.
+KillMode=mixed
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

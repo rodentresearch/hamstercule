@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.pyo
+cogentic.pdf
+.claude/
+.DS_Store
+.venv/
+.pytest_cache/
+.ham-node/
+# Not `compute-out/`: a node whose code is older than `left_out` in node.py then fails to hand in its work.
+compute-out/*

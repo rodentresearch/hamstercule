@@ -1,0 +1,19 @@
+#!/bin/sh
+# ham: the Hamstercule CLI. Works from any directory and through symlinks.
+self=$0         # follow symlinks by hand: `readlink -f` is missing before macOS 12.3
+n=0
+while [ -L "$self" ] && [ "$n" -lt 40 ]; do     # a loop of links ends here, as the kernel's own limit would
+  link=$(readlink -- "$self")
+  case "$link" in /*) self=$link ;; *) self=$(dirname -- "$self")/$link ;; esac
+  n=$((n + 1))
+done
+root=$(CDPATH= cd -- "$(dirname -- "$self")/.." && pwd -P)
+# Not `python3 -m hamstercule`: -m puts the working directory first on sys.path, so `ham` run in a clone of
+# Hamstercule (the hub of the run that develops it, in its own project clone) would import that clone's code and
+# not this one's. The working directory is taken off the path instead; PYTHONSAFEPATH would do the same, but it is
+# inherited by every program `ham` starts (checks, agents), and some need their own folder on the path.
+PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" exec "${HAM_PYTHON:-python3}" -c '
+import runpy, sys
+if sys.path and sys.path[0] == "":
+    del sys.path[0]
+runpy.run_module("hamstercule", run_name="__main__", alter_sys=True)' "$@"

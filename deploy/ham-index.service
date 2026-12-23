@@ -1,0 +1,20 @@
+# The index of every Hamstercule run on this machine, at the root of its tailnet address.
+#
+# Install:  cp ham-index.service ~/.config/systemd/user/ && systemctl --user enable --now ham-index
+# Publish:  tailscale serve --bg --https=9443 --set-path=/ http://127.0.0.1:<its port>   (`ham hub new` does both)
+
+[Unit]
+Description=Hamstercule index of runs
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=HAM_BIN=%h/hamstercule/bin/ham HAM_INDEX_PORT=8770 HAM_HUB_ROOT=%h/ham-hub
+EnvironmentFile=-%h/ham-hub/index.env
+# runs kept elsewhere (`ham hub new --root`): a drop-in, ham-index.service.d/, sets HAM_HUB_ROOT and the env file
+ExecStart=/bin/sh -c 'exec "$HAM_BIN" hub index --root "$HAM_HUB_ROOT" --port "$HAM_INDEX_PORT"'
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
