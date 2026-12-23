@@ -199,6 +199,26 @@
    "quick_releases": [],
    "quit_releases": 0,
    "release_backoffs": 0
+  },
+  "swiftie-694e154d": {
+   "roles": [
+    "build",
+    "plan",
+    "prove",
+    "research",
+    "review",
+    "verify"
+   ],
+   "maintainer": false,
+   "remote": null,
+   "owner": "justanotherinternetguy@github",
+   "qualified": false,
+   "uuid": "694e154d-eeb7-4a70-aa37-fe3ba62ed2fb",
+   "label": "swiftie",
+   "joined": 1798003402,
+   "login": "justanotherinternetguy@github",
+   "verified": true,
+   "person": "justanotherinternetguy"
   }
  },
  "serves_code": true,
