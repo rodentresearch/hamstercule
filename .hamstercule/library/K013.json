@@ -12,7 +12,7 @@
  "by": "human",
  "owner": "human",
  "t": 1798000177,
- "status": "open",
+ "status": "resolved",
  "chars": 13799,
  "supersedes": [],
  "trust": "provisional",
@@ -25,5 +25,6 @@
   "commit": "d0baa48d56539c46192f167342b379edfd6d6203",
   "person": true
  },
- "attachments": []
+ "attachments": [],
+ "why": "its four listed upgrades have landed: agy login in the sandbox (T026), capability-matched dispatch with a bandit (T027, T029), cross-family review gate (T028, T029), topology selection (T028, T029); its containment of reverts landed as T047"
 }

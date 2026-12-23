@@ -1,0 +1,26 @@
+{
+ "id": "T058",
+ "title": "An opt-in setting gives more of a round's drafts to the model family that still improves the score",
+ "body": "The last open part of upgrade 1 in library entry K002 (`ham read K002`, section 4, mechanism 2, and section 5): a bandit driven by recent improvement that shares a run's slots among model families, not only among islands. The island half landed with T056 (`round.islands`, `engine.island_state`, `engine.starts`). The model half is written and unused: `islands.ImprovementBandit` and the `model_bandit` argument of `islands.select_slot_plan`.\n\nK002 is provisional and older than that work. Check first that a prover task still goes to whichever node asks first, whatever its family has gained (`Hub.on_want` in `hamstercule/hub.py`), and that a record row still has the `family` of the draft's author (copied in `hamstercule/engine.py` near line 1452, set in `Hub.on_submit`). As read at 9cb95e5, both hold.\n\nWanted: a `[round]` setting, off by default. With it on:\n- Each prover slot prefers one model family among those that qualified nodes with the `prove` role have. The choice follows from the gains each family's earlier drafts made, by the same measure of gain that islands use. It can be made again from the record, so a restart changes nothing.\n- The preference is a short wait, never a refusal: if no node of that family is around and free, or the wait is over (`spread_seconds` exists for this), any node gets the task. No slot can starve.\n- Rules that already say which family a task should go to come first: blind pairs, revisits (`avoid_family`) and control rounds.\n- A run with one family behaves as if the setting were off, and it works with and without `round.islands`.\n- The round's summary says which family each slot was meant for and which one took it.\n\nLessons that apply: K014 (two UCB1 bandits told the same gains lock together: draw one of them at random), K015 (old counts have to fade), K016 (try random behaviour under other seeds), K028 (show that off is the same as before against the base commit), K039 (let the prompt and the checks ask the function that decides).\n\nKnown limit, not part of this task: the hub knows one family per node, so the work of a node with several agent programs is credited to its first one. Another task covers that; this one uses the family the record has.\n\nDescribe the setting in the config template and, in a sentence or two, in INFO.md under Rounds, where `round.islands` is not mentioned yet either.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798065923,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/engine.py",
+  "hamstercule/hub.py",
+  "hamstercule/render.py",
+  "hamstercule/ws.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_family_rounds.py",
+  "INFO.md"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "In scripted rounds with two families of which only one improves the score, that family gets more of the later slots and the other still gets some",
+  "When no node of the preferred family is free, another node gets the draft after the short wait",
+  "With the setting left out, slots.json, events and leases are the same as before the change"
+ ]
+}

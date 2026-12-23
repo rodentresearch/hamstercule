@@ -1,0 +1,15 @@
+{
+ "id": "T062.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T062/report.md"
+ },
+ "ctx": {
+  "item": "T062",
+  "part": "do",
+  "kind": "do",
+  "title": "An evaluator that reads HAM_ARTIFACT finds its candidate on the cluster too",
+  "difficulty": "easy"
+ }
+}

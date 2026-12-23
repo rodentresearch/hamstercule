@@ -1,0 +1,20 @@
+{
+ "id": "T060",
+ "title": "The node's own git commands never run a program that an agent left in a submodule's place",
+ "body": "Reported in T001 under \"Left for other tasks\" (`.hamstercule/board/T001/report.md`), and still so in the code at 9cb95e5. In a project with a git submodule, an agent can put a repository of its own where the submodule's folder is in its worktree. That repository's settings can name a program (a clean filter, for example). `Node.scan` in `hamstercule/node.py` runs `git diff` in the worktree, outside the sandbox and as the member, and git then looks into the submodule and starts that program. So an agent can get out of its sandbox, on Linux and on macOS. `scan` already turns off what the worktree itself could configure (`core.fsmonitor`, external diffs, text conversion), but not this.\n\nT001's author tried it in a throw-away repository: `.hamstercule/board/T001/files/submodule_probe.sh`. There the program ran, and with `--ignore-submodules=dirty` it did not.\n\nWanted: no git command that the node runs outside the sandbox in an agent's worktree starts a program from a repository the agent made. `scan` is the reported case. Look at the others too, since nobody has tried them: the `git add -A` calls in `Node.stage` (hand-in and unsent work), the `git diff` after a rebase's cherry-pick, and `git ls-files` for a compute job. Say in the report which of them were affected and how that was found out.\n\nWhat must stay: a changed ordinary file is still seen by `scan` and handed in, and a submodule whose recorded commit changed is treated as today (the hub refuses submodules in `Hub.scan`).",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798065923,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/node.py",
+  "tests/test_security.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "With a repository in a submodule's place whose clean filter creates a file, neither a heartbeat's look at the worktree nor a hand-in creates that file",
+  "A changed ordinary file in the same worktree is still listed and still handed in"
+ ]
+}

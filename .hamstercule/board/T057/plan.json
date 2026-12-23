@@ -1,0 +1,76 @@
+{
+  "tasks": [
+    {
+      "title": "An opt-in setting gives more of a round's drafts to the model family that still improves the score",
+      "body": "The last open part of upgrade 1 in library entry K002 (`ham read K002`, section 4, mechanism 2, and section 5): a bandit driven by recent improvement that shares a run's slots among model families, not only among islands. The island half landed with T056 (`round.islands`, `engine.island_state`, `engine.starts`). The model half is written and unused: `islands.ImprovementBandit` and the `model_bandit` argument of `islands.select_slot_plan`.\n\nK002 is provisional and older than that work. Check first that a prover task still goes to whichever node asks first, whatever its family has gained (`Hub.on_want` in `hamstercule/hub.py`), and that a record row still has the `family` of the draft's author (copied in `hamstercule/engine.py` near line 1452, set in `Hub.on_submit`). As read at 9cb95e5, both hold.\n\nWanted: a `[round]` setting, off by default. With it on:\n- Each prover slot prefers one model family among those that qualified nodes with the `prove` role have. The choice follows from the gains each family's earlier drafts made, by the same measure of gain that islands use. It can be made again from the record, so a restart changes nothing.\n- The preference is a short wait, never a refusal: if no node of that family is around and free, or the wait is over (`spread_seconds` exists for this), any node gets the task. No slot can starve.\n- Rules that already say which family a task should go to come first: blind pairs, revisits (`avoid_family`) and control rounds.\n- A run with one family behaves as if the setting were off, and it works with and without `round.islands`.\n- The round's summary says which family each slot was meant for and which one took it.\n\nLessons that apply: K014 (two UCB1 bandits told the same gains lock together: draw one of them at random), K015 (old counts have to fade), K016 (try random behaviour under other seeds), K028 (show that off is the same as before against the base commit), K039 (let the prompt and the checks ask the function that decides).\n\nKnown limit, not part of this task: the hub knows one family per node, so the work of a node with several agent programs is credited to its first one. Another task covers that; this one uses the family the record has.\n\nDescribe the setting in the config template and, in a sentence or two, in INFO.md under Rounds, where `round.islands` is not mentioned yet either.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "source": "K002",
+      "scope": ["hamstercule/engine.py", "hamstercule/hub.py", "hamstercule/render.py", "hamstercule/ws.py", "hamstercule/templates/config.toml", "tests/test_family_rounds.py", "INFO.md"],
+      "difficulty": "hard",
+      "behaviours": [
+        "In scripted rounds with two families of which only one improves the score, that family gets more of the later slots and the other still gets some",
+        "When no node of the preferred family is free, another node gets the draft after the short wait",
+        "With the setting left out, slots.json, events and leases are the same as before the change"
+      ]
+    },
+    {
+      "title": "ham meta can have an agent write a harness proposal from the discovery traces, ready for ham meta run",
+      "body": "The part of task M4 in library entry K003 that T046 leaves out on purpose (`ham read K003`, sections 3.4 and \"Task M4\"). It waits for T046, which brings `ham meta run | status | archive`, the `[meta]` section and `hamstercule/meta_analyst.py`. With T046 alone a person has to write `proposal.json` and `patch.diff` by hand.\n\nK003 is provisional and older than the modules it describes. Check first, against what T046 landed: the form `ham meta run` reads, where it keeps its files, and which patches it can score. Library entry K033 is T046's report; by its \"Worth knowing\" only four settings of the context selector in `hamstercule/context.py` can show a gain, and a patch that changes prompts alone is refused. The analyst has to be told what can be scored, or it will write proposals that are always refused.\n\nWanted: one more `ham meta` action that does one cycle and stops.\n1. It writes a manifest of the discovery material only: what settled before `discovery_before`, the parents chosen from the Pareto archive with their diffs and failures, and where the raw traces are.\n2. It gives one agent the new prompt `hamstercule/prompts/meta_analyst.md`. The agent looks at raw traces on demand (`lineage.read_trace` is bounded) and writes a single `proposal.json` and `patch.diff`, with a diagnosis that cites discovery items by id.\n3. The result is a folder that `ham meta run` accepts as it is. This action never runs the replay, never spends a holdout use, never posts a task and never changes the project's files.\n\nThe main thing to get right: the agent must not be able to read anything from the validation or holdout splits. That covers `.hamstercule/local/`, `meta.holdout_dir`, and also newer reports, logs, events and library entries that lie in the same workspace, and newer commits in git history. Naming them in the prompt as forbidden is not enough. How the agent is started and confined is for whoever takes this to choose and to say in the report.\n\nLeft out, as in T046: scheduled cycles and the `ab_arm` promotion. Offer no setting that has no effect. Trace text was written by other agents, so it needs the same fencing as other member text (`messages.TAGS`, `tests/test_fences.py`). Describe the `ham meta` commands briefly in INFO.md, which has nothing on them.",
+      "kind": "do",
+      "check": "tests",
+      "after": ["T046"],
+      "scope": ["hamstercule/meta_analyst.py", "hamstercule/prompts/meta_analyst.md", "hamstercule/cli.py", "tests/test_meta_loop.py", "tests/test_fences.py", "tests/test_prompts.py", "INFO.md"],
+      "difficulty": "hard",
+      "behaviours": [
+        "With [meta] on and a scripted agent, the new action leaves a folder with proposal.json and patch.diff that `ham meta run` reads without a complaint about its form",
+        "An item that settled at or after discovery_before is neither in the manifest nor readable by the agent",
+        "With [meta] off, the action says so and changes nothing"
+      ]
+    },
+    {
+      "title": "The node's own git commands never run a program that an agent left in a submodule's place",
+      "body": "Reported in T001 under \"Left for other tasks\" (`.hamstercule/board/T001/report.md`), and still so in the code at 9cb95e5. In a project with a git submodule, an agent can put a repository of its own where the submodule's folder is in its worktree. That repository's settings can name a program (a clean filter, for example). `Node.scan` in `hamstercule/node.py` runs `git diff` in the worktree, outside the sandbox and as the member, and git then looks into the submodule and starts that program. So an agent can get out of its sandbox, on Linux and on macOS. `scan` already turns off what the worktree itself could configure (`core.fsmonitor`, external diffs, text conversion), but not this.\n\nT001's author tried it in a throw-away repository: `.hamstercule/board/T001/files/submodule_probe.sh`. There the program ran, and with `--ignore-submodules=dirty` it did not.\n\nWanted: no git command that the node runs outside the sandbox in an agent's worktree starts a program from a repository the agent made. `scan` is the reported case. Look at the others too, since nobody has tried them: the `git add -A` calls in `Node.stage` (hand-in and unsent work), the `git diff` after a rebase's cherry-pick, and `git ls-files` for a compute job. Say in the report which of them were affected and how that was found out.\n\nWhat must stay: a changed ordinary file is still seen by `scan` and handed in, and a submodule whose recorded commit changed is treated as today (the hub refuses submodules in `Hub.scan`).",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "scope": ["hamstercule/node.py", "tests/test_security.py"],
+      "difficulty": "medium",
+      "behaviours": [
+        "With a repository in a submodule's place whose clean filter creates a file, neither a heartbeat's look at the worktree nor a hand-in creates that file",
+        "A changed ordinary file in the same worktree is still listed and still handed in"
+      ]
+    },
+    {
+      "title": "Work from a node with several agent programs is recorded under the model family that did it",
+      "body": "Reported in T022 (`.hamstercule/board/T022/report.md`, \"Limits you may run into\") as needing a change at the hub, and still so at 9cb95e5: the docstring of `Fleet` in `hamstercule/node.py` says that the hub knows one model family for a node, that of the first program that takes tasks, and records the work of all of them under it.\n\nWhy it matters: with `--harnesses claude,codex`, a draft that codex wrote is recorded as claude's. The rule that a suspiciously large gain needs a verifier of another family (`eval.surprise`, `hold` in `hamstercule/engine.py`) can then be met by two runs of one family, or refused although two families agreed. The same wrong family goes into the draft's label in the record, into who counts as the author's family for the review gate, and into the tally of `[board.dispatch]`'s bandit.\n\nWanted: the family recorded for a finished task is that of the program that ran it. The node knows that program (`Node.called`, `Fleet.families`, which also respects HAM_FAMILY) and already sends `ran` with a hand-in, but `ran` is dropped when the program names no model, so it cannot carry this alone. Places that read the member's family for work already done, as I read them: `Hub.on_submit` (the prover's label and `brought`), `wrote` in `Hub.on_want`, `engine.who`, `engine.hold`, and `board.family_of` and the reviewer's family in `hamstercule/board.py`.\n\nWhat must stay: a node with one program, and a node on older code that sends nothing new, are recorded as today. What a node says is checked like its other fields before it is kept or shown. Which node is offered a task may go on using the node's registered family; only what is recorded about finished work, and the rules that judge it, have to be right.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "scope": ["hamstercule/node.py", "hamstercule/hub.py", "hamstercule/engine.py", "hamstercule/board.py", "tests/test_multi_harness.py"],
+      "difficulty": "hard",
+      "behaviours": [
+        "On a node with claude and codex, a draft that codex wrote has the family gpt in the record",
+        "A large gain by codex, accepted only by a codex verifier on a node registered as claude, is held back while another family is on the run",
+        "A node that does not send the family is recorded under its registered one, as before"
+      ]
+    },
+    {
+      "title": "An evaluator that reads HAM_ARTIFACT finds its candidate on the cluster too",
+      "body": "Reported in T052 (`.hamstercule/board/T052/report.md`, \"Worth knowing\") from reading only, and read again for this task at 9cb95e5; nobody has run it. `gate.run_eval` promises in its docstring that the candidate's path is in the evaluator's environment as HAM_ARTIFACT. On the hub's machine it is set, and for GitHub `hamstercule/actions.py` sets it in the command. `Hub.offload_eval` in `hamstercule/hub.py` passes only the command to `board.run_remote`, and neither sets the variable.\n\nSo with `eval.compute` on \"gpu\" or \"cpu-heavy\" and an executor there, an `eval.cmd` that uses `$HAM_ARTIFACT` instead of `{artifact}` gets an empty value. The evaluator then fails, or scores something else, and that counts against the candidate, not against the machinery.\n\nCheck first that it happens, with a real executor process as in `test_a_folder_candidate_*` in `tests/test_compute_cluster.py`. If the variable does arrive by another way, say so and change nothing.\n\nWanted: the same value on the cluster as on the hub, for a candidate that is a file and for one that is a folder, also when its name has characters a shell would read. Evaluators that use `{artifact}`, and the board's checks, which also go through `board.run_remote`, behave as before.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "scope": ["hamstercule/hub.py", "tests/test_compute_cluster.py"],
+      "difficulty": "easy",
+      "behaviours": [
+        "With eval.compute = \"cpu-heavy\" and an executor, an eval.cmd that reads only $HAM_ARTIFACT gives a candidate the same score on the cluster as on the hub"
+      ]
+    }
+  ],
+  "close": [
+    {"id": "K013", "why": "its four listed upgrades have landed: agy login in the sandbox (T026), capability-matched dispatch with a bandit (T027, T029), cross-family review gate (T028, T029), topology selection (T028, T029); its containment of reverts landed as T047"}
+  ],
+  "notes": "The ledger is empty and T046 is the only other live task. Everything here was checked by reading the code at 9cb95e5; nothing was run. The first task finishes the last of K002's five upgrades that no task covers, so it names K002 as its source; K002's test-time training stays out, since it needs local GPUs and an open-weight model and its author calls it optional. The second is the rest of K003's M4 and waits for T046. It does not name K003 as source, because that would mark the whole entry adopted while its task A4 is unanswered. The last three come from what the reports of T001, T022 and T052 left for others. Order: the family bandit, the family record and HAM_ARTIFACT share hub.py, and the submodule task shares node.py with the family record, so those run one after another; none needs another first. Left out: (1) K033, the finished patch for T046: T046 is being worked on again and covers it. Its last failure was test_agents.WorkerCopies.test_cap_and_task_end_stop_running_copies, which read an empty pid file. That looks like a race in the test and not like the change, but I did not run it. (2) K003's A4, reducing a winner's repository commits: the plan of T050 found that the hub scores the submitted artifact and not the commit, so leaving out a block of a commit would not move the score. That needs an answer from K003's author or a person first. (3) Smaller things the reports mention, beyond the limit of five and good for the next pass: the hub's log has no words for the event `weighed` (T054), Discord does not post the ablation and repeat events and lineage_query's rows do not say `reduced` (T053), a give-back can name a TypeError instead of its reason for programs that stream nothing (T022, not checked again), /join.sh still makes a second clone (T004), and `--egress log` is accepted on a Mac and then refused for every task (T001, not checked again). (4) The timing test in test_parallel_queue that fails on a loaded machine (K037, T040, T049): a task for tests alone is not allowed. (5) INFO.md still lacks several settings that landed; a task for documentation alone is not allowed, so the first two tasks cover only their own. (6) The other lessons advise on how to work and ask for no change."
+}

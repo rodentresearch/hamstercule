@@ -1,0 +1,28 @@
+{
+ "id": "T059",
+ "title": "ham meta can have an agent write a harness proposal from the discovery traces, ready for ham meta run",
+ "body": "The part of task M4 in library entry K003 that T046 leaves out on purpose (`ham read K003`, sections 3.4 and \"Task M4\"). It waits for T046, which brings `ham meta run | status | archive`, the `[meta]` section and `hamstercule/meta_analyst.py`. With T046 alone a person has to write `proposal.json` and `patch.diff` by hand.\n\nK003 is provisional and older than the modules it describes. Check first, against what T046 landed: the form `ham meta run` reads, where it keeps its files, and which patches it can score. Library entry K033 is T046's report; by its \"Worth knowing\" only four settings of the context selector in `hamstercule/context.py` can show a gain, and a patch that changes prompts alone is refused. The analyst has to be told what can be scored, or it will write proposals that are always refused.\n\nWanted: one more `ham meta` action that does one cycle and stops.\n1. It writes a manifest of the discovery material only: what settled before `discovery_before`, the parents chosen from the Pareto archive with their diffs and failures, and where the raw traces are.\n2. It gives one agent the new prompt `hamstercule/prompts/meta_analyst.md`. The agent looks at raw traces on demand (`lineage.read_trace` is bounded) and writes a single `proposal.json` and `patch.diff`, with a diagnosis that cites discovery items by id.\n3. The result is a folder that `ham meta run` accepts as it is. This action never runs the replay, never spends a holdout use, never posts a task and never changes the project's files.\n\nThe main thing to get right: the agent must not be able to read anything from the validation or holdout splits. That covers `.hamstercule/local/`, `meta.holdout_dir`, and also newer reports, logs, events and library entries that lie in the same workspace, and newer commits in git history. Naming them in the prompt as forbidden is not enough. How the agent is started and confined is for whoever takes this to choose and to say in the report.\n\nLeft out, as in T046: scheduled cycles and the `ab_arm` promotion. Offer no setting that has no effect. Trace text was written by other agents, so it needs the same fencing as other member text (`messages.TAGS`, `tests/test_fences.py`). Describe the `ham meta` commands briefly in INFO.md, which has nothing on them.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T046"
+ ],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798065923,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/meta_analyst.py",
+  "hamstercule/prompts/meta_analyst.md",
+  "hamstercule/cli.py",
+  "tests/test_meta_loop.py",
+  "tests/test_fences.py",
+  "tests/test_prompts.py",
+  "INFO.md"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "With [meta] on and a scripted agent, the new action leaves a folder with proposal.json and patch.diff that `ham meta run` reads without a complaint about its form",
+  "An item that settled at or after discovery_before is neither in the manifest nor readable by the agent",
+  "With [meta] off, the action says so and changes nothing"
+ ]
+}

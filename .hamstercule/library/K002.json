@@ -12,7 +12,7 @@
  "by": "human",
  "owner": "human",
  "t": 1797996619,
- "status": "open",
+ "status": "adopted",
  "chars": 27965,
  "supersedes": [],
  "trust": "provisional",
@@ -25,5 +25,12 @@
   "commit": "d0baa48d56539c46192f167342b379edfd6d6203",
   "person": true
  },
- "attachments": []
+ "attachments": [],
+ "adopted_by": [
+  {
+   "t": 1798065923,
+   "task": "T058"
+  }
+ ],
+ "task": "T058"
 }

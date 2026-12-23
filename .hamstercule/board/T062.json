@@ -1,0 +1,19 @@
+{
+ "id": "T062",
+ "title": "An evaluator that reads HAM_ARTIFACT finds its candidate on the cluster too",
+ "body": "Reported in T052 (`.hamstercule/board/T052/report.md`, \"Worth knowing\") from reading only, and read again for this task at 9cb95e5; nobody has run it. `gate.run_eval` promises in its docstring that the candidate's path is in the evaluator's environment as HAM_ARTIFACT. On the hub's machine it is set, and for GitHub `hamstercule/actions.py` sets it in the command. `Hub.offload_eval` in `hamstercule/hub.py` passes only the command to `board.run_remote`, and neither sets the variable.\n\nSo with `eval.compute` on \"gpu\" or \"cpu-heavy\" and an executor there, an `eval.cmd` that uses `$HAM_ARTIFACT` instead of `{artifact}` gets an empty value. The evaluator then fails, or scores something else, and that counts against the candidate, not against the machinery.\n\nCheck first that it happens, with a real executor process as in `test_a_folder_candidate_*` in `tests/test_compute_cluster.py`. If the variable does arrive by another way, say so and change nothing.\n\nWanted: the same value on the cluster as on the hub, for a candidate that is a file and for one that is a folder, also when its name has characters a shell would read. Evaluators that use `{artifact}`, and the board's checks, which also go through `board.run_remote`, behave as before.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798065923,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/hub.py",
+  "tests/test_compute_cluster.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "With eval.compute = \"cpu-heavy\" and an executor, an eval.cmd that reads only $HAM_ARTIFACT gives a candidate the same score on the cluster as on the hub"
+ ]
+}

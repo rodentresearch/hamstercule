@@ -1,0 +1,15 @@
+{
+ "id": "T061.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T061/report.md"
+ },
+ "ctx": {
+  "item": "T061",
+  "part": "do",
+  "kind": "do",
+  "title": "Work from a node with several agent programs is recorded under the model family that did it",
+  "difficulty": "hard"
+ }
+}

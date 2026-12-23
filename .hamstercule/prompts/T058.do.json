@@ -1,0 +1,15 @@
+{
+ "id": "T058.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T058/report.md"
+ },
+ "ctx": {
+  "item": "T058",
+  "part": "do",
+  "kind": "do",
+  "title": "An opt-in setting gives more of a round's drafts to the model family that still improves the score",
+  "difficulty": "hard"
+ }
+}

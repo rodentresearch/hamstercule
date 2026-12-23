@@ -1,0 +1,24 @@
+{
+ "id": "T061",
+ "title": "Work from a node with several agent programs is recorded under the model family that did it",
+ "body": "Reported in T022 (`.hamstercule/board/T022/report.md`, \"Limits you may run into\") as needing a change at the hub, and still so at 9cb95e5: the docstring of `Fleet` in `hamstercule/node.py` says that the hub knows one model family for a node, that of the first program that takes tasks, and records the work of all of them under it.\n\nWhy it matters: with `--harnesses claude,codex`, a draft that codex wrote is recorded as claude's. The rule that a suspiciously large gain needs a verifier of another family (`eval.surprise`, `hold` in `hamstercule/engine.py`) can then be met by two runs of one family, or refused although two families agreed. The same wrong family goes into the draft's label in the record, into who counts as the author's family for the review gate, and into the tally of `[board.dispatch]`'s bandit.\n\nWanted: the family recorded for a finished task is that of the program that ran it. The node knows that program (`Node.called`, `Fleet.families`, which also respects HAM_FAMILY) and already sends `ran` with a hand-in, but `ran` is dropped when the program names no model, so it cannot carry this alone. Places that read the member's family for work already done, as I read them: `Hub.on_submit` (the prover's label and `brought`), `wrote` in `Hub.on_want`, `engine.who`, `engine.hold`, and `board.family_of` and the reviewer's family in `hamstercule/board.py`.\n\nWhat must stay: a node with one program, and a node on older code that sends nothing new, are recorded as today. What a node says is checked like its other fields before it is kept or shown. Which node is offered a task may go on using the node's registered family; only what is recorded about finished work, and the rules that judge it, have to be right.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798065923,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/node.py",
+  "hamstercule/hub.py",
+  "hamstercule/engine.py",
+  "hamstercule/board.py",
+  "tests/test_multi_harness.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "On a node with claude and codex, a draft that codex wrote has the family gpt in the record",
+  "A large gain by codex, accepted only by a codex verifier on a node registered as claude, is held back while another family is on the run",
+  "A node that does not send the family is recorded under its registered one, as before"
+ ]
+}
