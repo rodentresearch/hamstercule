@@ -2280,3 +2280,4 @@
 {"t": 1798008299, "event": "task_open", "task": "T022.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": false, "context": true, "refocus": false}}
 {"t": 1798008299, "event": "leased", "task": "T026.do", "node": "swiftie-f9cb8e7a"}
 {"t": 1798008322, "event": "compute_job", "job": "J3758f6d5f75d", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T029.do"}
+{"t": 1798008326, "event": "compute_job", "job": "J2e273e81d597", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T026.do"}
