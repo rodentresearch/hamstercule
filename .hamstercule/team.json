@@ -105,6 +105,32 @@
     "cpus": 8,
     "gpus": []
    }
+  },
+  "Pommedeterre08314-c5888e7c": {
+   "roles": [
+    "build",
+    "plan",
+    "prove",
+    "research",
+    "review",
+    "verify"
+   ],
+   "maintainer": false,
+   "remote": null,
+   "owner": "wintersnowman140@gmail.com",
+   "qualified": true,
+   "uuid": "c5888e7c-4043-45e5-88a7-03ad41db346b",
+   "label": "Pommedeterre08314",
+   "joined": 1797994878,
+   "login": "wintersnowman140@gmail.com",
+   "verified": true,
+   "person": "wintersnowman140",
+   "agent": "agy",
+   "family": "gemini",
+   "hardware": {
+    "cpus": 8,
+    "gpus": []
+   }
   }
  },
  "serves_code": true,
