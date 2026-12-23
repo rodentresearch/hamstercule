@@ -1,0 +1,26 @@
+{
+ "id": "T035",
+ "title": "The status page names the exact model that runs each role and agent",
+ "body": "Wanted by the run's owner: the status page should say exactly which model runs each role (worker, planner, prover,\nverifier, orchestrator, ...), by its full name as the agent program reports it (for example `claude-opus-5-6`), not\nonly the program (\"claude\", \"codex\", \"agy\") or an alias.\n\nToday\n- `[models]` in config.toml gives an alias per role (`opus`, `sonnet`, `codex_model`, `agy_model`); without one, the\n  program uses its own default, which the hub does not know.\n- `drive.reported_model()` already reads the exact name from a program's own JSON report and puts it on `Done.model`.\n  `node.py` passes it to `submit()` only for provers, and `hub.on_submit` keeps it only for provers. For every other\n  role it is dropped.\n- `httpd.py` shows `agent` and `model family` per member, and no model anywhere.\n\nWhat to do\n1. node.py: tell the hub the model of every role's run, with its role, program and effort, when a task is handed in.\n   Where the program names its model as it starts (reported_model's \"opening events\"), send it with a heartbeat too, so\n   the page can say it while the task is still running. Send only what the program itself reported; never guess, and\n   never pass off the alias from [models] as the exact model.\n2. hub.py: keep the latest per node and role in memory and in `local/node_models.json` (unpublished, beside\n   node_code.json and written in the same careful way: every field checked, so an old or odd node breaks nothing).\n   Another program reads this file, so keep exactly this shape:\n       {\"<node>\": {\"<role>\": {\"model\": \"claude-opus-5-6\", \"program\": \"claude\", \"effort\": \"high\", \"t\": 1766400000}}}\n   `effort` is null when none was asked for; `t` is the hub's clock in seconds.\n3. httpd.py: `status_json` gets it per member and per agent. `status_html` gets\n   - a \"Models\" section with one row per role: what [models] asks for (each program's name for it, and the effort), and\n     the exact models that last ran it, with which agents;\n   - the exact model on each agent's card, for the task it holds when known, else its latest per role.\n   Where nothing was reported, say \"not reported\"; for a role without a setting, say it is the program's default.\n   Escape all of it with esc(): the names come from members' machines.\n\nMust not change\n- How provers' `model` / `model_source` / `family` are recorded for the rounds (signals.py, metrics.py and engine.py read\n  them), nor `reported_model`'s rule of answering None when a report names none or several.\n- Nodes and hubs of the version before keep working with each other: a node that says nothing shows \"not reported\".\n- Nothing new is published on ham/state.\n\nDone when the behaviours below hold, with tests for them in tests/test_node_models.py, and INFO.md says in a sentence\nor two where the status page shows models.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798003762,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/node.py",
+  "hamstercule/hub.py",
+  "hamstercule/httpd.py",
+  "hamstercule/drive.py",
+  "INFO.md",
+  "tests/test_node_models.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A worker run whose program reports claude-opus-5-6 shows claude-opus-5-6 for the role worker and on that agent's card on the status page",
+  "local/node_models.json holds {node: {role: {model, program, effort, t}}} after a hand-in, and the entry is replaced by the next run of that role on that node",
+  "A node that reports no model is shown as \"not reported\", and the alias from [models] is never shown as the exact model",
+  "A malformed or HTML-bearing model name from a node is dropped or escaped and never breaks the page"
+ ]
+}

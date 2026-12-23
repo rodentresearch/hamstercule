@@ -1,0 +1,15 @@
+{
+ "id": "T035.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T035/report.md"
+ },
+ "ctx": {
+  "item": "T035",
+  "part": "do",
+  "kind": "do",
+  "title": "The status page names the exact model that runs each role and agent",
+  "difficulty": "medium"
+ }
+}
