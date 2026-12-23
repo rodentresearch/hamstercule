@@ -1,0 +1,13 @@
+Jef8c49f5e3ad: queued, 3 job(s) ahead of it
+Jef8c49f5e3ad: queued, next to start
+Jef8c49f5e3ad: running on pve1-gpu
+<file job="Jef8c49f5e3ad">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+part A: 1 modules
+</file>
+<file job="Jef8c49f5e3ad">
+............................................
+44 tests in 51s on 8 workers; slowest: test_from_the_password_to_a_finished_run 50s, test_joining_with_an_address_and_a_password_and_wo 39s, test_one_command_serves_a_run_and_works_it_with_lo 36s, test_an_existing_project_is_adopted_and_its_first_ 35s, test_any_agent_program_that_takes_a_prompt_can_wor 32s
+OK
+PART A exit=0
+</file>

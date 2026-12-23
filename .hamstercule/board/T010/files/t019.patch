@@ -1,0 +1,158 @@
+diff --git a/tests/test_install_reuse.py b/tests/test_install_reuse.py
+index 1d30824..42a5183 100644
+--- a/tests/test_install_reuse.py
++++ b/tests/test_install_reuse.py
+@@ -24,7 +24,11 @@ class InstallReuse(unittest.TestCase):
+         self.link = self.home / ".local" / "bin" / "ham"
+         self.link.parent.mkdir(parents=True)
+         self.default = self.home / "hamstercule"
+-        self.env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "GIT_CONFIG_GLOBAL": os.devnull,
++        stubs = self.tmp / "stubs"          # `join` needs a curl to exist, and for this hub never runs it
++        stubs.mkdir()
++        (stubs / "curl").write_text("#!/bin/sh\nexit 1\n")
++        (stubs / "curl").chmod(0o755)
++        self.env = {"PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.home), "GIT_CONFIG_GLOBAL": os.devnull,
+                     "GIT_CONFIG_NOSYSTEM": "1", "HAM_REPO": str(self.clone("upstream"))}
+ 
+     def git(self, where, *args):
+diff --git a/tests/test_join_choice.py b/tests/test_join_choice.py
+index 51a56fb..d16bdf2 100644
+--- a/tests/test_join_choice.py
++++ b/tests/test_join_choice.py
+@@ -89,25 +89,28 @@ class JoinChoice(unittest.TestCase):
+ 
+     def test_default_folder_is_not_here_and_uses_project_harness_when_taken(self):
+         with tempfile.TemporaryDirectory() as d:
+-            home = Path(d).resolve()
+-            install = home / "hamstercule"
+-            self.assertEqual(cli._join_dir(home, "hamstercule", "agy", install), home / "hamstercule-agy")
++            # The home folder, and in it the folder that new clones go to when joining from a temporary one, as here.
++            home = Path(d).resolve() / "home"
++            runs = home / "hamstercule-runs"
++            runs.mkdir(parents=True)
++            install = runs / "hamstercule"
++            self.assertEqual(cli._join_dir(runs, "hamstercule", "agy", install), runs / "hamstercule-agy")
+ 
+             install.mkdir()
+-            self.assertEqual(cli._join_dir(home, "hamstercule", "agy", install), home / "hamstercule-agy")
+-            (home / "hamstercule-agy").mkdir()
+-            self.assertEqual(cli._join_dir(home, "hamstercule", "agy", install), home / "hamstercule-agy-2")
+-            (home / "hamstercule-agy-2").mkdir()
+-            self.assertEqual(cli._join_dir(home, "hamstercule", "agy", install), home / "hamstercule-agy-3")
++            self.assertEqual(cli._join_dir(runs, "hamstercule", "agy", install), runs / "hamstercule-agy")
++            (runs / "hamstercule-agy").mkdir()
++            self.assertEqual(cli._join_dir(runs, "hamstercule", "agy", install), runs / "hamstercule-agy-2")
++            (runs / "hamstercule-agy-2").mkdir()
++            self.assertEqual(cli._join_dir(runs, "hamstercule", "agy", install), runs / "hamstercule-agy-3")
+ 
+             # Another project uses its plain name first, then <project>-<harness> when already taken.
+-            self.assertEqual(cli._join_dir(home, "alpha", "codex", install), home / "alpha")
+-            (home / "alpha").mkdir()
+-            self.assertEqual(cli._join_dir(home, "alpha", "codex", install), home / "alpha-codex")
++            self.assertEqual(cli._join_dir(runs, "alpha", "codex", install), runs / "alpha")
++            (runs / "alpha").mkdir()
++            self.assertEqual(cli._join_dir(runs, "alpha", "codex", install), runs / "alpha-codex")
+ 
+-            # End-to-end through cmd_join from `home` and from inside `install` (a git repo): never uses `install`,
+-            # while an existing unjoined project clone outside `install` is still reused.
+-            for repo in (install, home / "existing"):
++            # End-to-end through cmd_join from `home` (a temporary folder) and from inside `install` (a git repo): never
++            # uses `install`, while an existing unjoined project clone outside `install` is still reused.
++            for repo in (install, runs / "existing"):
+                 repo.mkdir(exist_ok=True)
+                 subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+                 subprocess.run(["git", "config", "user.email", "t@t"], cwd=repo, check=True)
+@@ -115,7 +118,7 @@ class JoinChoice(unittest.TestCase):
+                 (repo / "f").write_text("x\n")
+                 subprocess.run(["git", "add", "f"], cwd=repo, check=True)
+                 subprocess.run(["git", "commit", "-qm", "init"], cwd=repo, check=True)
+-            root_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=home / "existing",
++            root_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=runs / "existing",
+                                       capture_output=True, text=True, check=True).stdout.strip()
+ 
+             cloned, joined = [], []
+@@ -136,7 +139,8 @@ class JoinChoice(unittest.TestCase):
+             who = {"agent": "alice-1", "key": "k", "uuid": "u", "owner": "alice", "code": True,
+                    "project": "hamstercule", "verified": True, "roots": [root_sha]}
+             buf = io.StringIO()
+-            with unittest.mock.patch.object(selfupdate, "HERE", install), \
++            with unittest.mock.patch.dict(os.environ, {"HOME": str(home)}), \
++                 unittest.mock.patch.object(selfupdate, "HERE", install), \
+                  unittest.mock.patch.object(integrations, "calling_program",
+                                             return_value=("agy", "environment variable ANTIGRAVITY_AGENT")), \
+                  unittest.mock.patch.object(nodemod, "login", return_value=who), \
+@@ -145,13 +149,13 @@ class JoinChoice(unittest.TestCase):
+                  contextlib.redirect_stdout(buf):
+                 cli.cmd_join(_join_args(C=str(home)))
+                 cli.cmd_join(_join_args(C=str(install)))
+-                cli.cmd_join(_join_args(C=str(home / "existing")))
++                cli.cmd_join(_join_args(C=str(runs / "existing")))
+ 
+-            self.assertEqual(cloned, [home / "hamstercule-agy-3", home / "hamstercule-agy-4"])
++            self.assertEqual(cloned, [runs / "hamstercule-agy-3", runs / "hamstercule-agy-4"])
+             self.assertEqual(joined, [
+-                (home / "hamstercule-agy-3", "agy"),
+-                (home / "hamstercule-agy-4", "agy"),
+-                (home / "existing", "agy"),
++                (runs / "hamstercule-agy-3", "agy"),
++                (runs / "hamstercule-agy-4", "agy"),
++                (runs / "existing", "agy"),
+             ])
+             self.assertIn("agent program: agy (found from environment variable ANTIGRAVITY_AGENT)", buf.getvalue())
+ 
+diff --git a/tests/test_join_summary.py b/tests/test_join_summary.py
+index e1c0bb3..85c9148 100644
+--- a/tests/test_join_summary.py
++++ b/tests/test_join_summary.py
+@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
+ sys.path.insert(0, str(HERE.parent))
+ sys.path.insert(0, str(HERE))
+ 
+-from hamstercule import cli, integrations, loop, service  # noqa: E402
++from hamstercule import cli, drive, integrations, loop, service  # noqa: E402
+ from test_board import BoardTeam, sh  # noqa: E402
+ 
+ CLUSTER_TOML = """
+@@ -74,6 +74,7 @@ class JoinSummary(unittest.TestCase):
+             try:
+                 with unittest.mock.patch.dict(os.environ, {"HAM_BACKGROUND": "process"}, clear=False), \
+                      unittest.mock.patch.object(service, "HAM", fake_ham), \
++                     unittest.mock.patch.object(drive, "probe_sandbox", return_value=drive.Probe("full")), \
+                      unittest.mock.patch.object(service, "_stop_systemd", lambda _p: None), \
+                      unittest.mock.patch.object(service, "_stop_launchd", lambda _p: None), \
+                      unittest.mock.patch.object(integrations, "calling_program", return_value=None), \
+diff --git a/tests/test_team.py b/tests/test_team.py
+index 925512c..6baa5c0 100644
+--- a/tests/test_team.py
++++ b/tests/test_team.py
+@@ -1331,22 +1331,27 @@ class ServedCode(unittest.TestCase):
+                 sh(home, "-c", "user.email=b@x", "-c", "user.name=b", "commit", "-qm", "dotfiles")
+             if name == "alice":                 # alice with the run's password, kept out of the process list
+                 said = ham(home, "join", url, "--name", name, "--owner", name, "--no-setup",
+-                           env={**os.environ, "HAM_PASSWORD": password})
++                           env={**os.environ, "HOME": str(home), "HAM_PASSWORD": password})
+             else:                               # bob with an invite of his own, and the line it comes with
+                 sent = ham(ws.root, "hub", "invite", "bob")
+                 line = next(ln.strip() for ln in sent.splitlines() if "--invite" in ln)
+                 self.assertIn(f"install.sh | sh -s -- join {url} --invite ", line)
+                 code = line.split()[-1]
++                stubs = tmp / "stubs"           # install.sh needs a curl to exist, and for this hub never runs it
++                stubs.mkdir()
++                (stubs / "curl").write_text("#!/bin/sh\nexit 1\n")
++                (stubs / "curl").chmod(0o755)
+                 p = subprocess.run(["sh", str(HERE.parent / "install.sh"), "join", url, "--invite", code, "--name",
+                                     name, "--no-setup", "--no-background"], cwd=home, capture_output=True, text=True,
+-                                   timeout=300, env={**os.environ, "HAM_BIN_DIR": str(tmp / "bin")})
++                                   timeout=300, env={**os.environ, "HOME": str(home), "HAM_BIN_DIR": str(tmp / "bin"),
++                                                     "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}"})
+                 said = p.stdout + p.stderr
+                 self.assertEqual(p.returncode, 0, said)
+                 self.assertIn("Step 3 of 3: joining the run", said)
+                 self.assertIn("ham agent --background", said)          # how to start, since it was told not to
+                 self.assertEqual(json.loads(ham(ws.root, "hub", "people", "--json"))[-1]["state"], "joined")
+             self.assertIn("getting the project from the hub", said)
+-            proj = next(p for p in home.iterdir() if not p.name.startswith("."))
++            proj = next((home / "hamstercule-runs").iterdir())     # a temporary folder: not in it
+             if name == "bob":                   # it is left alone, and the project gets a folder of its own
+                 self.assertIn("shares no history with this run's project", said)
+                 self.assertFalse((home / ".ham-node").exists())

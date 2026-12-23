@@ -1,0 +1,217 @@
+J02a1fa448e25: queued, 2 job(s) ahead of it
+J02a1fa448e25: placed on pve1-gpu
+<file job="J02a1fa448e25">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+part B: 75 modules
+</file>
+J02a1fa448e25: running on pve1-gpu
+<file job="J02a1fa448e25">
+.................................................................................................
+</file>
+<file job="J02a1fa448e25">
+................................
+</file>
+<file job="J02a1fa448e25">
+...........................................
+</file>
+<file job="J02a1fa448e25">
+.........
+</file>
+<file job="J02a1fa448e25">
+.
+</file>
+<file job="J02a1fa448e25">
+................................
+</file>
+<file job="J02a1fa448e25">
+...................................
+</file>
+<file job="J02a1fa448e25">
+..........
+</file>
+<file job="J02a1fa448e25">
+....
+</file>
+<file job="J02a1fa448e25">
+..............................................................
+</file>
+<file job="J02a1fa448e25">
+.........................................................................................
+</file>
+<file job="J02a1fa448e25">
+...................
+</file>
+<file job="J02a1fa448e25">
+.......................
+</file>
+<file job="J02a1fa448e25">
+......
+</file>
+<file job="J02a1fa448e25">
+..............
+</file>
+<file job="J02a1fa448e25">
+............................
+</file>
+<file job="J02a1fa448e25">
+...............
+</file>
+<file job="J02a1fa448e25">
+............
+</file>
+<file job="J02a1fa448e25">
+........
+</file>
+<file job="J02a1fa448e25">
+.........
+</file>
+<file job="J02a1fa448e25">
+...
+</file>
+<file job="J02a1fa448e25">
+.
+</file>
+<file job="J02a1fa448e25">
+..........
+</file>
+<file job="J02a1fa448e25">
+.....
+</file>
+<file job="J02a1fa448e25">
+.
+</file>
+<file job="J02a1fa448e25">
+.......
+</file>
+<file job="J02a1fa448e25">
+..............
+</file>
+<file job="J02a1fa448e25">
+.........
+</file>
+<file job="J02a1fa448e25">
+.......
+</file>
+<file job="J02a1fa448e25">
+.
+</file>
+<file job="J02a1fa448e25">
+....
+</file>
+<file job="J02a1fa448e25">
+...........
+</file>
+<file job="J02a1fa448e25">
+......................
+</file>
+<file job="J02a1fa448e25">
+..............................
+</file>
+<file job="J02a1fa448e25">
+............
+</file>
+<file job="J02a1fa448e25">
+.......................................
+</file>
+<file job="J02a1fa448e25">
+............................
+</file>
+<file job="J02a1fa448e25">
+....................
+</file>
+<file job="J02a1fa448e25">
+....................
+</file>
+<file job="J02a1fa448e25">
+.
+</file>
+<file job="J02a1fa448e25">
+..........................
+</file>
+<file job="J02a1fa448e25">
+..................................
+</file>
+<file job="J02a1fa448e25">
+...............
+</file>
+<file job="J02a1fa448e25">
+..................
+</file>
+<file job="J02a1fa448e25">
+..................
+</file>
+<file job="J02a1fa448e25">
+......
+</file>
+<file job="J02a1fa448e25">
+.........
+</file>
+<file job="J02a1fa448e25">
+..........
+</file>
+<file job="J02a1fa448e25">
+.............
+</file>
+<file job="J02a1fa448e25">
+....
+</file>
+<file job="J02a1fa448e25">
+..
+</file>
+<file job="J02a1fa448e25">
+....
+</file>
+<file job="J02a1fa448e25">
+...............
+</file>
+<file job="J02a1fa448e25">
+.......
+</file>
+<file job="J02a1fa448e25">
+.....
+</file>
+<file job="J02a1fa448e25">
+.........
+</file>
+<file job="J02a1fa448e25">
+........
+</file>
+<file job="J02a1fa448e25">
+.............................
+</file>
+<file job="J02a1fa448e25">
+...
+</file>
+<file job="J02a1fa448e25">
+.................................
+</file>
+<file job="J02a1fa448e25">
+.........
+</file>
+<file job="J02a1fa448e25">
+................................
+</file>
+<file job="J02a1fa448e25">
+............
+</file>
+<file job="J02a1fa448e25">
+.........
+</file>
+<file job="J02a1fa448e25">
+........
+</file>
+<file job="J02a1fa448e25">
+......
+</file>
+<file job="J02a1fa448e25">
+.........................
+</file>
+<file job="J02a1fa448e25">
+.
+</file>
+<file job="J02a1fa448e25">
+.................
+1180 tests in 215s on 8 workers; slowest: test_standing_agents_work_the_board_with_nobody_dr 27s, test_a_hostile_marker_is_marked_as_data_wherever_i 13s, test_two_tracks_repeat_with_feedback_then_stop 13s, test_the_board_from_the_command_line 12s, test_a_timed_out_evaluator_whose_child_holds_its_o 12s
+OK
+PART B exit=0
+</file>

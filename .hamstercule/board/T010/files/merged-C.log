@@ -1,0 +1,13 @@
+Je49fbf3b08f8: queued, 1 job(s) ahead of it
+Je49fbf3b08f8: placed on pve1-gpu
+<file job="Je49fbf3b08f8">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+part C: 5 modules
+.................
+</file>
+<file job="Je49fbf3b08f8">
+................
+33 tests in 3s on 8 workers; slowest: test_join_prints_summary_block_from_hub_and_servic 2s, test_mismatched_harness_flag_is_overridden_with_li 1s, test_an_invite_link_is_the_address_and_the_code 1s, test_harness_found_from_environment_variable 1s, test_harness_found_from_parent_process_name 1s
+OK
+PART C exit=0
+</file>
