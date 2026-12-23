@@ -1,0 +1,47 @@
+Je525478a4d1b: queued, next to start
+Je525478a4d1b: placed on pve1-gpu
+<file job="Je525478a4d1b">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+............................
+----------------------------------------------------------------------
+Ran 28 tests in 0.361s
+
+OK
+</file>
+Je525478a4d1b: running on pve1-gpu
+<file job="Je525478a4d1b">
+py 3.13.18
+async/with/for rename (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+nested comp rename (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+type params rename value (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+local import kept (0.3153846153846154, {'tokens': 0.4, 'ast': 0.23076923076923078}) sym True
+annassign rename (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+del/augassign rename (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+shadow builtin (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+swap vars differs (0.8564102564102565, {'tokens': 0.8461538461538461, 'ast': 0.8666666666666667}) sym True
+star assign (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+class method rename (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+lambda default (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+same-named arg shadow (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+profiled 49 files in 7.4s
+pairs 3.6s top [(0.222, 'hub.py', 'node.py'), (0.236, 'board.py', 'hub.py')]
+fuzz ok
+</file>
+<file job="Je525478a4d1b">
+py 3.13.18
+async/with/for rename (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+nested comp rename (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+type params rename value (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+local import kept (0.3153846153846154, {'tokens': 0.4, 'ast': 0.23076923076923078}) sym True
+annassign rename (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+del/augassign rename (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+shadow builtin (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+swap vars differs (0.8564102564102565, {'tokens': 0.8461538461538461, 'ast': 0.8666666666666667}) sym True
+star assign (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+class method rename (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+lambda default (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+same-named arg shadow (1.0, {'tokens': 1.0, 'ast': 1.0}) sym True
+profiled 49 files in 5.8s
+pairs 3.2s top [(0.222, 'hub.py', 'node.py'), (0.236, 'board.py', 'hub.py')]
+fuzz ok
+</file>
