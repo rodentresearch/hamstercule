@@ -1,0 +1,21 @@
+{
+ "version": 1,
+ "status": "off",
+ "round": 1,
+ "phase": "survey",
+ "calls": 0,
+ "issued": {},
+ "failed": [],
+ "stall": 0,
+ "lit_due": false,
+ "improved": false,
+ "champion": null,
+ "solved": false,
+ "stop": false,
+ "final_try": 1,
+ "extra": {
+  "rounds": 0,
+  "calls": 0
+ },
+ "created": 1797991848
+}

@@ -1,0 +1,8 @@
+wt/
+logs/
+local/
+sub/
+champion/
+rounds/*/*/work/
+*.tmp
+.lock

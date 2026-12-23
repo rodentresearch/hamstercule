@@ -1,0 +1,330 @@
+# Hamstercule configuration. This file and problem.md are protected: after editing either, run `ham freeze`.
+
+[problem]
+name = "hamstercule-dev"
+mode = "none"            # max | min: hill-climb a score.  satisfy: stop when a candidate passes the evaluator.
+                             # none: no rounds, only the task board of a shared run.
+
+[eval]
+# The frozen evaluator. The harness runs it from the repository root on every candidate; {artifact} is replaced by
+# the candidate's path. Exit 0 means the candidate is valid. For max/min the score is read from stdout: the last
+# number on the last line, unless score_regex or score_json says otherwise.
+cmd = ""
+score_regex = ""             # optional: regex with one group; the last match in stdout is the score
+score_json = ""              # optional: stdout's last JSON line is an object and this key holds the score
+timeout = 900                # seconds
+# compute = ""                 # "gpu" or "cpu-heavy": score candidates on the hub's compute cluster (cluster.toml):
+# vram_gb = 0                  # the project's tracked files and the candidate go to an executor. Held-out and final
+#                              # evaluators, which read local/, run on the hub (with checks on GitHub, only with
+#                              # private_on_hub = true)
+# private_on_hub = false       # only matters with `ham hub checks github`. true: held-out and final commands, and a cmd
+#                              # that names .hamstercule/local, run on the hub, where they read members' files beside
+#                              # the App's key. false: a run with such commands is not scored
+min_delta = 0.0              # a new champion must beat the old one by more than this (set it to the noise floor)
+confirm = 1                  # evaluations of a candidate that would replace the champion; above 1 its score is
+                             # their mean. Raise it when the score is noisy: one lucky run then promotes nothing.
+final_cmd = ""               # optional: a second evaluator, used only for the last evaluation of the run, which
+                             # decides the result the report presents (a held-out split, extra validity checks).
+                             # No draft is scored with it during the run. Agents can read this file: keep what
+                             # the command reads where they cannot.
+heldout_cmd = ""             # optional: a second evaluator run on every candidate next to cmd, whose score no agent
+                             # is shown. Keep what it reads under .hamstercule/local/ (never published) or at an
+                             # absolute path outside the repository. A candidate that beats the champion on cmd but
+                             # whose held-out score does not beat the champion's is not promoted; `ham status` shows it.
+heldout_margin = 0.0         # how far the held-out score may fall short of the champion's and still promote (0: it
+                             # must improve). Set it to the held-out evaluator's noise.
+surprise = 3.0               # a gain over the champion more than this many times the largest earlier champion's
+                             # gain (once there are two) is promoted only if a verifier of another model family than
+                             # its prover's accepts it, when the run has one. 0: off.
+# target = 0.0               # optional: stop once the champion reaches this
+copy_champion = true         # keep a copy of each champion artifact under .hamstercule/champion/
+# Files no agent may change: the evaluator, its data, the rules. Globs, relative to the repository root. Include the
+# files that decide how a check runs, unless agents are meant to change them: "**/conftest.py", "pytest.ini",
+# "tox.ini", "noxfile.py", "setup.cfg", the jest, vitest or mocha config, ".github/workflows/**", and any helpers
+# the evaluator imports (comparison or timing code).
+protected = []
+
+[round]
+audit_percent = 0            # percent of scored, unverified attempts listed by ham audits (0–100). No extra calls.
+# audit_runs_per_day = 0       # attempts listed by ham audits that the hub scores a second time in the background, at
+#                              # most this many in any 24 hours. Needs a [runner] wrap with {cmd}, or checks on
+#                              # GitHub when [eval] compute does not name the cluster. What comes out is evidence: it
+#                              # changes no score, champion or ledger entry. 0: none
+# audit_tolerance = 0.0        # how far such a second score may be from the first and still count as matched (set it
+#                              # to the evaluator's noise)
+# blind_pair_percent = 0       # the chance, in percent per round, that the last two slots of the plan take one
+#                              # direction, both from a bare start and told of no other attempt. No slot is added
+# revisit_percent = 0          # the chance, in percent per round without such a pair, that one slot of the plan goes
+#                              # back, from a bare start, to an open direction off the plan where an earlier attempt
+#                              # was scored or rejected. No slot is added
+# gap_limit = 0.0              # an attempt whose claimed score is more than this from the measured one is listed by
+#                              # ham audits. 0: off
+# min_comparisons = 5          # a model is marked for review once it lost to others in each of its latest this many
+#                              # comparable rounds (same round, same direction); 2 or more. Advice only
+independent_dead_ends = false  # require a separate verified login reporting a rerun before recording a dead end
+provers = 3                  # prover slots per round, at most
+solo_verifiers = 1           # verifiers per draft that is verified, each with its own lens; all must accept. A
+                             # draft is verified when its candidate would replace the champion, or when it makes
+                             # claims without a candidate; other candidates keep the gate's score and nothing more
+lenses = ["reproduction and validity", "methodology, leakage and scope"]
+max_ledger_entries = 4       # what verifiers confirmed that enters the ledger, per round
+retries = 1                  # re-issues of a task whose output is missing or malformed
+link = []                    # untracked paths (data, .venv) to symlink into every task's worktree
+prove_deadline_minutes = 0   # shared runs: a round stops waiting for drafts after this long and goes on with the
+                             # ones it has (0: three times limits.prover_minutes).
+spread = 4                   # the run spreads out until this many method families have been scored and one
+                             # result is verified: every slot starts afresh and takes a family nobody has taken.
+                             # After that the slots build on the best result of each of the best families.
+explore = 1                  # once the run deepens: slots that still start afresh. One more after a round without
+                             # improvement; none in the last third of the round budget. 0: none.
+control = ""                 # a control run, to see what the rounds add on this problem: "independent" (every
+                             # prover works from the problem statement alone) or "random" (each is shown three
+                             # earlier accepted results drawn at random). Compare champions at equal agent calls.
+
+[budget]
+rounds = 6
+calls = 150                  # agent calls; a 3-prover round costs 4 to 7
+stall_rounds = 2             # rounds without a better champion before a literature review is forced, the run
+                             # spreads out again, and one slot combines the best results of two method families
+survey = ["internal", "external"]   # literature reviews before round 1; [] to skip
+
+[limits]
+prover_minutes = 45          # wall-clock guidance given to provers, compute included
+verifier_minutes = 20
+
+[models]
+# Optional per-role model and effort, used by the drivers. Roles of the rounds: planner, reviewer, prover, verifier,
+# writer, final_auditor. Roles of the task board: worker, steward (triage), scout, intake,
+# orchestrator (steer), brainstormer (brainstorm), architect (blueprint), analyst (feedback). And
+# default, for any role not named.
+# prover = { model = "opus", effort = "high" }
+# orchestrator = { model = "sonnet", codex_model = "gpt-6-luna", agy_model = "flash", effort = "low" }
+
+[autonomy]
+# mode = "full"                 # nothing waits for a person: a task stuck past board.steer_max is split, reframed or
+#                               # canceled by the orchestrator agent; a round task nobody takes is announced, not a
+#                               # halt. "supervised": those wait for a person, as they did before
+# review_online_window_seconds = 180   # an owner counts as online to verify a round's draft if heard from this
+#                               # recently
+# plan_tries = 3                # tries a round's planner gets at a valid plan.json before the round closes without
+#                               # one (full) or the run halts for a person (supervised)
+
+[team]
+self_update = false
+# Only used once the run is shared (`ham hub init`).
+# solo_fallback_minutes = 30   # how long a check waits for an independent node before its author's node may take it
+# unclaimed_halt_hours = 48    # a task nobody claims for this long halts the run for a human
+# lease_slack = 2.0            # a lease lasts this many times the role's time limit (never under lease_floor_minutes)
+# lease_floor_minutes = 30
+# max_expiries = 3             # a task abandoned more than this many times is failed
+# beat_minutes = 15            # once a node has sent a heartbeat for a lease (`ham watch`, `ham agent`),
+#                              # the lease lapses this long after the last one, without counting as abandoned
+# stall_minutes = 90           # a lease whose heartbeats show no change to the agent's work (its diff, new files,
+#                              # progress.md, `ham progress`) for this long lapses and counts as abandoned. Generous,
+#                              # because a long computation writes nothing for a while. 0: never
+# max_file_mb = 20             # largest file a submission may carry
+# max_push_mb = 512            # largest push of commits to a hub that serves the code
+# blob_quota_mb = 500          # library attachments one owner's agents may keep on the hub (0: no limit); an
+#                              # upload no entry uses is removed after a day
+# max_requests = 24            # requests one agent may have open at once (long polls count); more get 429
+# publish_seconds = 0.5        # `ham hub serve` commits and pushes the state this long after a change, in the
+#                              # background; requests themselves never wait for git
+# poll_seconds = 30            # how often `ham hub serve` lets the clock act (leases running out)
+# setup_cmd = ""               # run in each member's clone when they join and whenever it changes (install the
+                               # project's libraries, fetch data, build)
+# max_leases = 4               # tasks all of one owner's nodes may hold at once
+# spread_seconds = 15          # a round's parallel tasks (two drafts, two briefings) go to different owners when
+#                              # another owner's node is around: the second waits this long for one. 0: first come
+# public_status = false        # true: the status page needs no token (it shows titles, members and ideas)
+# messages_per_hour = 30       # per owner; a message is a note on a task, to an owner, the maintainers or the team
+# token_days = 30              # how long a member's token lasts; inviting them again issues a new one. 0: no expiry
+# progress_per_hour = 40       # `ham progress` updates per owner an hour; past that one is refused, the task goes on
+# trust_tailscale_headers = false  # true: the hub is reached only through `tailscale serve`, so the Tailscale login
+#                              # it adds to each request says whose agent is calling (`ham hub setup` and
+#                              # `ham hub serve --trust-tailscale-headers` turn it on). Never with a hub reachable
+#                              # some other way: anyone could then send the header and be taken for anyone
+# allow_unverified = false     # with Tailscale logins trusted: also let in an agent that came without one, taking
+#                              # its word for its owner (a machine with no Tailscale user, a test)
+# self_update = true           # a run whose project is Hamstercule itself: work that lands on ham/main moves the
+#                              # hub's own clone and its executors' forward, and they restart onto it
+#                              # (hamstercule/selfupdate.py). false: they stay on the code they were started with
+
+[board]
+# copies = 2                    # concurrent copies per worker task; 0 disables ham copy
+# The task board of a shared run (`ham task add`). A task never carries a command: it names one of these checks,
+# which the hub runs on the task's change merged onto the integration branch ham/main. A change lands as soon as it
+# merges and its check passes (one that names no check: as soon as it merges); no agent reviews it, so the checks
+# are what protect ham/main. A written answer is kept as handed in.
+# do_minutes = 45              # guidance for one task, and what its lease is sized from
+# research_minutes = 30
+# retries = 2                  # re-issues of a task whose output files are missing or malformed
+# max_rework = 3               # a task failing its check this many times in a row waits for a person
+# check_timeout = 900          # seconds
+# approval = false             # true: agents' proposals past the quota below wait for `ham task approve` by a
+#                              # person, and a task edited on the hub waits to be approved again. false: every
+#                              # proposal goes straight onto the board, with no quota (the settings below do nothing)
+# hold_newcomers = true        # a change made by someone who came by a link (`ham hub link`), or made for a task they
+#                              # posted, waits, unmerged and unchecked, until you let it through on the hub machine:
+#                              # `ham task release` for that one change, `ham hub vouch` for the person from then on.
+#                              # false: anyone with a link can land code, and run it on the hub through the checks
+# hold_days = 7                # a change that waited this many days for you is dropped, and its task goes to someone who
+#                              # is not a newcomer (one a newcomer posted is canceled). 0: it waits for ever
+# proposals_per_day = 6        # tasks one owner's agents may put on the board a day without a person approving
+#                              # each; beyond that, and at 0, a proposal waits for `ham task approve`
+# max_open = 8                 # ... and never more than this many of that owner's proposals unfinished at once
+# acceptance_after = 5         # once this many of an owner's proposals are settled, both numbers above are scaled
+#                              # by twice the share that was taken, landed and not reverted on ham/main ...
+# acceptance_range = [0.5, 2.0]  # ... within these bounds: half accepted keeps them, all doubles them
+# max_proposed = 20            # proposals waiting for a person at once, from all agents; past that a new one is refused
+# triage = true                # when the board runs short and members have shared ideas or open problems, the hub
+#                              # posts a task for an agent to turn them into tasks
+# min_ready = 2                # "short" means fewer open tasks than this
+# triage_minutes = 30          # at most one triage this often when nothing new was shared; twice as long after each
+#                              # triage that made nothing, up to a day, until something new is shared
+# triage_max = 5               # tasks one triage may propose
+# intake = false               # true: the first task of an empty board is an agent reading the project and putting
+#                              # its overview, known problems and first tasks on the board (`ham adopt` turns it on)
+# intake_max = 10              # tasks that first reading may propose
+# orchestrate = true           # nothing waits for a person: a task that would (its agent asked a question or doubted
+#                              # its check, it waits for a task that will never land, it keeps being sent back) is
+#                              # put to an orchestrator agent, which answers it or cancels it, and the board goes on
+# steer_max = 3                # decisions the orchestrator makes for one task; one still stuck after that many
+#                              # is split, reframed or canceled ([autonomy] mode = "full"), or waits for a person
+# batch = 8                    # changes whose checks pass are merged onto ham/main and checked together, up to this
+#                              # many at once; a batch that fails is split until the change at fault is found
+# parallel = 1                 # checks of waiting changes run at once, each on a longer row of them; the longest that
+#                              # passes lands. More is faster when changes queue, for more runs in all (4: about 1.7
+#                              # times). At most 1 where a check runs on the hub, 4 on GitHub, the free slots on the
+#                              # cluster
+# hot = []                     # code every input passes through: entry points, parsers, validators, shared error
+#                              # handling (folders, files or globs). A change touching it is checked on its own,
+#                              # never in a batch, and runs hot_check as well as its own check
+# hot_check = ""               # a check from [board.checks] every hot change runs too, e.g. the full test suite
+# required_check = ""          # a check from [board.checks] every change to tracked files must pass, whatever check
+#                              # its task names (or none): it runs as well as the task's own. The hub's own `do`
+#                              # tasks (loops, the orchestrator's splits) name it. Named but not defined, nothing lands
+# guarded = ["**/conftest.py", "**/pytest.ini", "**/tox.ini", "**/noxfile.py", "**/setup.cfg", "**/jest.config.*",
+#            "**/vitest.config.*", "**/vitest.workspace.*", "**/.mocharc*", ".github/workflows/**"]
+#                              # files that decide how a check runs (globs; ** spans folders). A change touching
+#                              # them is checked on its own, never in a batch, and said on the task
+# tests = ["tests/**", "**/test_*.py", "**/*_test.py", "**/*.test.*", "**/*.spec.*"]
+#                              # files that hold the project's tests (globs). A change that removes asserts or tests
+#                              # from one that existed before it, or newly skips a test, is marked `weakened`: said on
+#                              # the task, on the board line and in ham metrics. Adding tests, or editing a test file
+#                              # the same change created, is not marked
+# weakened = "note"            # what a weakened change comes to. "note": it is checked and lands as any other.
+#                              # "refuse": it is sent back with the reason, unless its report lists each test file
+#                              # changed and why under "## Tests changed" (the task asked for it), when it lands noted
+# effort = { easy = "medium", hard = "high" }      # the effort an agent program is asked to use for a task of
+#                              # this difficulty (easy, medium, hard: set when the task is posted or triaged);
+#                              # unset, the [models] effort applies. A hard task also gets twice the time
+# seed_files = 5               # files a do task's prompt names under "Where to start" (seed.py); 0 turns it off
+# seed_symbols = 3             # symbols shown for each of those files
+# seed_ab = false              # true: odd-numbered do tasks get a seed chosen and scored but not shown (A/B split)
+# codemap = true               # a code map of the worktree in each task's AGENTS.md; false turns it off
+# codemap_ab = false           # true: do tasks whose number has bit 1 set (T002, T003, T006 ...) get no code map.
+#                              # Left unset, both splits switch on by themselves only on Hamstercule's own live
+#                              # R&D loop; each do task's task_open event records its arms for `ham metrics`
+# context_skill = true         # a "Managing your context" section in each do task's AGENTS.md; false turns it off
+# context_skill_ab = false     # true: do tasks whose number has bit 2 set get no context section (arm `skill`)
+# context = false              # true: the context selector picks each do task's prompt context (context.py)
+# context_ab = false           # true: the selector runs on do tasks whose number has bit 3 clear (arm `context`).
+#                              # Left unset, these two splits also switch on only on Hamstercule's own R&D loop
+# feed = false                 # true: what is posted to the team while an agent works (team notes, library entries,
+#                              # milestones) is scored for its task, and what concerns it waits in `ham feed` (feed.py)
+# feed_ab = false              # true: as `feed`, but hidden from half of the do tasks (T001, T002, T004, T007 ...:
+#                              # arm `feed`), so that `ham metrics` can compare the two
+# [board.checks]
+# tests = "python3 -m pytest -q"
+# train = { cmd = "python3 train.py --smoke", compute = "gpu", vram_gb = 6, timeout = 600 }   # on the cluster
+
+[loop]
+tracks = 3                  # independent tracks proposed by one brainstorm, at most
+max_loops = 5               # stop at this loop even if feedback asks to continue
+max_build = 6               # tasks proposed by one track's blueprint, at most
+
+[scout]
+# A scout task, posted by the hub every `every_hours` and after every `after_tasks` completed tasks (0 turns either
+# off), sends one agent to look for what is new outside the run: posts
+# on X, Hacker News and Reddit threads, YouTube talks. It brings at most `max_finds` of them into the library,
+# with their text and the member's name, where triage and the planners pick them up. Off until it is told what to
+# look at. Its agent reads those sites with rsrc (github.com/SamuelZ12/research-sources) where the member has it
+# installed; X timelines and posts need no login, X search needs the member's own X session.
+# topics = ["bin packing heuristics", "LLM-guided local search"]
+# x_accounts = ["someresearcher", "somelab"]
+# subreddits = ["MachineLearning"]
+# every_hours = 24
+# after_tasks = 10
+# max_finds = 5
+# since_days = 14
+
+[lessons]
+# What finished tasks teach later ones. After a board task lands or a round's draft passes verification, the hub
+# keeps up to three lessons its agent wrote (an optional lessons.json beside its output); after one is sent back,
+# it keeps the reason as a pitfall. Lessons are library entries of kind `lesson`, and each counts the tasks given it
+# that then landed (helped) or were sent back (hurt).
+# per_task = 3                 # how many lessons, matched to a task's words, go into its instructions (0: none)
+# retire_margin = 3            # a lesson whose hurt count is this much above its helped count is no longer given
+
+[runner]
+# The hub runs each check, and the evaluator on a candidate, as it is, in a scratch checkout (the repository root
+# for the evaluator), with the hub's own environment. Every member's agent is trusted. A wrap puts a command line
+# around them instead (a container, a remote shell): {cmd} is the command, {dir} where it runs, {tmp} a scratch
+# directory.
+# wrap = "docker run --rm -v {dir}:{dir} -w {dir} python:3.12 sh -c {cmd}"
+# require_wrap = false         # true: checks and the evaluator do not run on the hub's machine without a wrap that has
+#                              # {cmd}; they wait for one. Cluster jobs then need a project container and an executor
+#                              # started with HAM_ISOLATED_JOBS=1, and team.setup_cmd runs on a member's machine only
+#                              # with HAM_ALLOW_SETUP=1 there. Checks on GitHub go on as before. Nothing tests that the
+#                              # wrap isolates: that is up to its command
+
+[compute]
+# The hub's compute cluster (cluster.toml). A job that names its executor (`ham compute run --host X`) is refused
+# when X has not been heard from for this long, and fails if it is still queued after X is silent this long. A job
+# placed or running on an executor silent this long stops holding it: back to the queue if it never started, failed
+# if it ran. A run whose heavy jobs have one host raises it (60) so they queue through that host's outage.
+host_wait_minutes = 5
+# node_seconds_per_day = 0     # compute seconds one node may use in this run per UTC day. A job counts its whole timeout
+#                              # while it is queued or running, then the time it ran. The hub's own checks and
+#                              # evaluations are exempt. 0: no limit
+# node_jobs = 0                # jobs one node may have queued or running at once in this run, the hub's own checks and
+#                              # evaluations exempt. 0: no limit
+
+[drive]
+# Unattended agents (`ham agent`) run every task as a headless `claude -p` with no permission prompts, inside a
+# bubblewrap sandbox on the member's machine: each can write only its task's worktree (and its program's own
+# login and transcripts), so the bypass is safe to give. Each program gets its own flag for that (Claude Code
+# --dangerously-skip-permissions, Codex --dangerously-bypass-approvals-and-sandbox, Antigravity
+# --dangerously-skip-permissions, ...), whatever `args` says; `args` adds flags of your own (a model setting).
+# The sandbox is each member's own choice, not the run's: with no bubblewrap, `ham agent` refuses to start rather
+# than run without it, and `ham agent --no-sandbox` (or `ham join --no-sandbox`, kept for the clone) runs the
+# agents as the member's own user on purpose. `--bind PATH` lets them read one more path (data, a toolchain).
+claude = "claude"
+args = []
+# Members choose their own agent program when they join or start an agent: `--harness codex`, `agy`, `pi`, `hermes`,
+# `cursor` and others (`ham join --help`), or `--agent-cmd '<command with {prompt}>'`. Their other flags can be set
+# here for everyone: see the [drive.codex] example at the end of this file.
+task_timeout = 10800
+# Claude Code, Codex and Antigravity write what their agent does as it works (stream-json; Codex's `exec --json`).
+# The node reads it: a summary of each agent's calls (tool names, commands and paths shortened, credentials taken out,
+# never what a file holds or a tool printed) goes to the event log with each heartbeat, at most `activity_events`
+# times a lease. false runs them as before, with one report at the end.
+stream = true
+activity_events = 200
+# A run whose last `loop_window` tool calls hold one call with one result (the same command, given the same thing,
+# printing the same) `loop_repeats` times is going round in a circle: it is ended and its task handed back, counted
+# like a stalled lease. 0 turns this off.
+loop_repeats = 3
+loop_window = 5
+# A session cut off because its node crashed or was killed is carried on (`claude --resume`, `codex exec resume`,
+# `agy --conversation`) when the node starts again, still holds the lease and has the worktree as it was. A run
+# stopped as stuck, or a task whose lease lapsed, starts afresh.
+resume = true
+# `ham msg --urgent` (and the hub's note that a change landed on files a task touches) is given to a Claude Code
+# agent at once, into its running session, instead of after its next tool call. Other programs get it as any note.
+steer = true
+
+# An agent program's own flags, for everyone (here Codex's), besides its bypass flag. Kept last: a table started
+# higher up would take every [drive] key below it into itself.
+# [drive.codex]
+# args = ["-c", 'web_search="live"']
