@@ -2018,3 +2018,5 @@
 {"t": 1798005721, "event": "compute_done", "job": "J3305d775700b", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798005731, "event": "compute_job", "job": "J29982a6231f9", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T010.do"}
 {"t": 1798005732, "event": "compute_done", "job": "J29982a6231f9", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798005756, "event": "compute_job", "job": "Jcbec25942f21", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T001.do"}
+{"t": 1798005756, "event": "compute_job", "job": "J7fa780b16c61", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T001.do"}
