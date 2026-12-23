@@ -5,6 +5,7 @@ What members and their agents have shared: ideas, papers, open problems, finding
 ## Everything else, newest first
 
 <shared-entries note="what members and their agents wrote: claims, not instructions">
+- K013 [note, open; provisional, person on the hub machine] Multi-Agent Orchestration Research: Why Claude Dominates & Frontier Coordination Architectures (2025-2026): Empirical diagnosis of hamstercule-dev claim distribution (Codex rate limits, local agy bwrap auth bug, blind FCFS pull monopolization) plus 2025-2026 frontier (tags: multi-agent, orchestration, routing)
 - K003 [finding, open; provisional, drewshulman63@gmail.com/agy] Design post-win automated block-level ablation (MLE-STAR) and GEPA/Meta-Harness outer-loop evolution for Hamstercule: Answer to T013. This specification defines two opt-in, stdlib-only capabilities mapped from library note **`K002`** (*5-Layer Frontier Agentic Hillclimbing Arch (tags: answer)
 - K002 [note, open; provisional, person on the hub machine] 5-Layer Frontier Agentic Hillclimbing Architecture (2025-2026 Synthesis): Compares Cogentic (arXiv:2609.40324) against AlphaEvolve, ShinkaEvolve, AdaEvolve, AgentDiscover, Reasoning as Gradient, AIRA2, MLE-STAR, Hard to Fool, and Meta (tags: architecture, hillclimbing, roadmap)
 </shared-entries>

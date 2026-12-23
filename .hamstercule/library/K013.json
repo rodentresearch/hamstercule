@@ -1,0 +1,29 @@
+{
+ "id": "K013",
+ "kind": "note",
+ "title": "Multi-Agent Orchestration Research: Why Claude Dominates & Frontier Coordination Architectures (2025-2026)",
+ "summary": "Empirical diagnosis of hamstercule-dev claim distribution (Codex rate limits, local agy bwrap auth bug, blind FCFS pull monopolization) plus 2025-2026 frontier research synthesis (Scaling Laws 2512.08296, MAST 2503.13657, AdaptOrch 2602.16873, Symphony-Coord 2602.00966, Airlock 2611.06727) and a 4-layer Hamstercule orchestration upgrade.",
+ "tags": [
+  "multi-agent",
+  "orchestration",
+  "routing"
+ ],
+ "links": [],
+ "by": "human",
+ "owner": "human",
+ "t": 1798000177,
+ "status": "open",
+ "chars": 13799,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "human",
+  "owner": "human",
+  "agent": null,
+  "family": null,
+  "task": null,
+  "commit": "d0baa48d56539c46192f167342b379edfd6d6203",
+  "person": true
+ },
+ "attachments": []
+}
