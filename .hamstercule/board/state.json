@@ -2,29 +2,27 @@
  "version": 1,
  "items": {
   "T001": {
-   "state": "open",
+   "state": "checking",
    "attempt": 2,
-   "why": [
-    "the check `tests` failed on your change merged onto the integration branch (timed out after 900s): ................................................................................................................................................................................FF.F"
-   ],
+   "why": [],
    "reviews": [],
    "approved": "c4fac9efde2138e4",
    "brought": {
     "by": "swiftie-1ee6e6fb",
-    "sub": "8127c70923c143dcc03a7a6b038f399835893449"
+    "sub": "8f63cdc391cf9bdc5643df4b73ebe11f46fce442"
    },
    "seeded": {
     "files": [
      "hamstercule/drive.py",
-     "plan.md",
-     "INFO.md",
-     "ONBOARDING.md",
-     "tests/test_agents.py"
+     "hamstercule/service.py",
+     "install.sh",
+     "tests/test_service_health.py",
+     "tests/test_install_reuse.py"
     ],
     "off": true
    },
-   "sub": "8127c70923c143dcc03a7a6b038f399835893449",
-   "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
+   "sub": "8f63cdc391cf9bdc5643df4b73ebe11f46fce442",
+   "base": "089cd0f281c057905885acd47fa096fcb9f362b0",
    "by": "swiftie-1ee6e6fb",
    "check": {
     "ok": false,
@@ -32,7 +30,10 @@
     "unchecked": null,
     "exit": null
    },
-   "bounces": 1
+   "bounces": 1,
+   "briefed": [
+    "K001"
+   ]
   },
   "T002": {
    "state": "completed",
@@ -157,17 +158,17 @@
  "blocked": "",
  "tasks": {
   "T001.do": {
-   "state": "leased",
+   "state": "done",
    "attempt": 2,
    "try": 1,
    "for": 2,
    "item": "T001",
    "node": "swiftie-1ee6e6fb",
    "lease": "c2604bc0",
-   "until": 1798007116,
+   "until": 0,
    "expiries": 0,
    "base": "089cd0f281c057905885acd47fa096fcb9f362b0",
-   "sub": null,
+   "sub": "8f63cdc391cf9bdc5643df4b73ebe11f46fce442",
    "opened": 1797996316,
    "errors": [
     "the check `tests` failed on your change merged onto the integration branch (timed out after 900s): ................................................................................................................................................................................FF.F"
@@ -522,7 +523,11 @@
     "refocus": true
    },
    "leased_at": 1797996316,
-   "self_check": false
+   "self_check": false,
+   "expired_in_a_row": 0,
+   "given_back": {},
+   "node_not_before": {},
+   "not_before_node": null
   },
   "T006.do": {
    "state": "done",

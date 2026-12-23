@@ -1,0 +1,3 @@
+..............................
+30 tests in 5s on 2 workers; slowest: test_worker_copies_run_in_the_workers_sandbox 1s, test_a_task_and_the_start_up_check_both_run_with_t 1s, test_each_attempt_keeps_its_agents_md_at_start_and 1s, test_an_agent_that_needs_no_sandbox_is_not_refused 1s, test_launchd_agent_that_stays_up_is_working 1s
+OK
