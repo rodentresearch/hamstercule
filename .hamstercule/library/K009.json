@@ -1,0 +1,33 @@
+{
+ "id": "K009",
+ "kind": "lesson",
+ "title": "Add opt-in island MAP-Elites archive and AdaEvolve improvement-signal bandit module: failed its check `tests`",
+ "summary": "The check `tests` failed (exit 1) on the change merged onto the integration branch.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T010.do"
+ ],
+ "by": "hub",
+ "owner": "hub",
+ "t": 1797997435,
+ "status": "open",
+ "chars": 130,
+ "supersedes": [],
+ "trust": "provisional",
+ "behind": [
+  "CrippledJevil-72fa751a"
+ ],
+ "origin": {
+  "node": "hub",
+  "owner": "hub",
+  "hub": true,
+  "task": "T010.do",
+  "commit": "d0baa48d56539c46192f167342b379edfd6d6203"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
