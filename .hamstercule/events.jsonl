@@ -1604,3 +1604,5 @@
 {"t": 1798001756, "event": "context_used", "task": "T032.do", "attempt": 1, "shown": ["T009", "T019", "K003"], "used": ["T009", "T019", "K003"]}
 {"t": 1798001756, "event": "context_scored", "task": "T032.do", "attempt": 1, "arms": {"seed": true, "map": true, "skill": true, "context": true, "refocus": true}, "handed": 16, "used": 5, "chars": 2058, "used_chars": 1702, "off_task": 0.3333, "longest_off": 5}
 {"t": 1798001756, "event": "submitted", "task": "T032.do", "node": "swiftie-f9cb8e7a", "sha": "b1a5e8c7b6fe856b91c1dc98c6e19e594488ee81"}
+{"t": 1798001765, "event": "compute_done", "job": "Jbdb51f2e73d5", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798001765, "event": "compute_done", "job": "J562de11387e7", "executor": "pve1-gpu", "exit": 0}
