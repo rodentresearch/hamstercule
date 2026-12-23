@@ -1,0 +1,152 @@
+J0a599cdb424b: queued, next to start
+J0a599cdb424b: placed on pve1-gpu
+<file job="J0a599cdb424b">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+sh: 1: patch: not found
+Checking patch hamstercule/render.py...
+Checking patch hamstercule/prompts/_frame.md...
+Applied patch hamstercule/render.py cleanly.
+Applied patch hamstercule/prompts/_frame.md cleanly.
+REVERTED
+FFFFFFFF..F....
+</file>
+J0a599cdb424b: running on pve1-gpu
+<file job="J0a599cdb424b">
+.
+</file>
+<file job="J0a599cdb424b">
+E
+======================================================================
+ERROR: test_joining_with_an_address_and_a_password_and_working_through_the_hub_alone (tests.test_team.ServedCode.test_joining_with_an_address_and_a_password_and_working_through_the_hub_alone)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_team.py", line 1349, in test_joining_with_an_address_and_a_password_and_working_through_the_hub_alone
+    proj = next(p for p in home.iterdir() if not p.name.startswith("."))
+StopIteration
+
+======================================================================
+FAIL: test_a_ham_that_does_not_work_is_replaced (tests.test_install_reuse.InstallReuse.test_a_ham_that_does_not_work_is_replaced) (target=PosixPath('/tmp/tmpzzp1hdos/broken/bin/ham'))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 84, in test_a_ham_that_does_not_work_is_replaced
+    self.assert_fresh(self.install())
+                      ~~~~~~~~~~~~^^
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+======================================================================
+FAIL: test_a_ham_that_does_not_work_is_replaced (tests.test_install_reuse.InstallReuse.test_a_ham_that_does_not_work_is_replaced) (target=PosixPath('/tmp/tmpzzp1hdos/other/bin/ham'))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 84, in test_a_ham_that_does_not_work_is_replaced
+    self.assert_fresh(self.install())
+                      ~~~~~~~~~~~~^^
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+======================================================================
+FAIL: test_a_ham_that_does_not_work_is_replaced (tests.test_install_reuse.InstallReuse.test_a_ham_that_does_not_work_is_replaced) (target=PosixPath('/tmp/tmpzzp1hdos/gone'))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 84, in test_a_ham_that_does_not_work_is_replaced
+    self.assert_fresh(self.install())
+                      ~~~~~~~~~~~~^^
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+======================================================================
+FAIL: test_a_working_linked_clone_is_reused (tests.test_install_reuse.InstallReuse.test_a_working_linked_clone_is_reused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 60, in test_a_working_linked_clone_is_reused
+    said = self.install()
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+======================================================================
+FAIL: test_a_working_wrapper_file_is_reused (tests.test_install_reuse.InstallReuse.test_a_working_wrapper_file_is_reused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 70, in test_a_working_wrapper_file_is_reused
+    self.assertIn("RAN mine: join", self.install())
+                                    ~~~~~~~~~~~~^^
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+======================================================================
+FAIL: test_ham_home_set_clones_there (tests.test_install_reuse.InstallReuse.test_ham_home_set_clones_there)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 88, in test_ham_home_set_clones_there
+    self.assert_fresh(self.install(HAM_HOME=str(self.tmp / "own")), self.tmp / "own")
+                      ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+======================================================================
+FAIL: test_nothing_installed_clones (tests.test_install_reuse.InstallReuse.test_nothing_installed_clones)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 75, in test_nothing_installed_clones
+    self.assert_fresh(self.install())
+                      ~~~~~~~~~~~~^^
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+======================================================================
+FAIL: test_the_default_clone_is_still_updated (tests.test_install_reuse.InstallReuse.test_the_default_clone_is_still_updated)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 91, in test_the_default_clone_is_still_updated
+    self.install()
+    ~~~~~~~~~~~~^^
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+======================================================================
+FAIL: test_default_folder_is_not_here_and_uses_project_harness_when_taken (tests.test_join_choice.JoinChoice.test_default_folder_is_not_here_and_uses_project_harness_when_taken)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp.2GVjNFqxWl/r/tests/test_join_choice.py", line 150, in test_default_folder_is_not_here_and_uses_project_harness_when_taken
+    self.assertEqual(cloned, [home / "hamstercule-agy-3", home / "hamstercule-agy-4"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [PosixPath('/tmp/hamstercule-runs/hamstercule'), PosixPath[37 chars]gy')] != [PosixPath('/tmp/tmp40xia7xk/hamstercule-agy-3'), PosixPat[35 chars]-4')]
+
+First differing element 0:
+PosixPath('/tmp/hamstercule-runs/hamstercule')
+PosixPath('/tmp/tmp40xia7xk/hamstercule-agy-3')
+
+- [PosixPath('/tmp/hamstercule-runs/hamstercule'),
+-  PosixPath('/tmp/hamstercule-runs/hamstercule-agy')]
++ [PosixPath('/tmp/tmp40xia7xk/hamstercule-agy-3'),
++  PosixPath('/tmp/tmp40xia7xk/hamstercule-agy-4')]
+
+----------------------------------------------------------------------
+Ran 15 tests in 4.975s
+
+FAILED (failures=9, errors=1)
+</file>

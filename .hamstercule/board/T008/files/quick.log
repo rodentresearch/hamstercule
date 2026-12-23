@@ -1,0 +1,35 @@
+J369b536ca7c6: queued, next to start
+J369b536ca7c6: placed on pve1-gpu
+<file job="J369b536ca7c6">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+..........
+</file>
+J369b536ca7c6: running on pve1-gpu
+<file job="J369b536ca7c6">
+..
+</file>
+<file job="J369b536ca7c6">
+.
+</file>
+<file job="J369b536ca7c6">
+..
+</file>
+<file job="J369b536ca7c6">
+........................
+</file>
+<file job="J369b536ca7c6">
+...................
+</file>
+<file job="J369b536ca7c6">
+..................
+</file>
+<file job="J369b536ca7c6">
+....................
+</file>
+<file job="J369b536ca7c6">
+.............
+----------------------------------------------------------------------
+Ran 109 tests in 20.669s
+
+OK
+</file>
