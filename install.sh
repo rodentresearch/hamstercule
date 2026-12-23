@@ -12,7 +12,9 @@
 #
 # Hamstercule is plain Python (standard library only), so installing it is a clone and a link: the clone in
 # $HAM_HOME (default ~/hamstercule), `ham` linked into $HAM_BIN_DIR (default ~/.local/bin). Running it again updates
-# the clone. It installs no system packages and edits no shell files; it says what is missing and how to add it.
+# the clone. With `join` and no $HAM_HOME, a Hamstercule that already runs as $HAM_BIN_DIR/ham from somewhere else is
+# used as it is: not updated, and no second clone. It installs no system packages and edits no shell files; it says
+# what is missing and how to add it.
 # HAM_PYTHON names the Python to use (default python3), here and every time `ham` runs.
 set -eu
 
@@ -83,7 +85,21 @@ here=""
 case "$0" in
   */install.sh|install.sh) here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P) ;;
 esac
-if [ -n "$here" ] && [ -f "$here/bin/ham" ] && [ -d "$here/hamstercule" ]; then
+# Joining with a `ham` that already runs from a clone elsewhere (a contributor's own): use it, and leave it alone.
+# One that is the default clone is not "elsewhere": it is updated below, as ever.
+reuse=""
+if [ -n "$JOIN" ] && [ -z "$here" ] && [ -z "${HAM_HOME:-}" ] && [ -f "$BIN_DIR/ham" ] && [ -x "$BIN_DIR/ham" ]; then
+  real() { "$PY" -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
+  linked=$(real "$BIN_DIR/ham")
+  if [ "$linked" != "$(real "$HOME_DIR/bin/ham")" ]; then
+    case "$("$BIN_DIR/ham" --help 2>/dev/null </dev/null && echo runs)" in     # stdin is this script when piped
+      *Hamstercule*runs) reuse=1 ;;       # some other program called ham does not name it
+    esac
+  fi
+fi
+if [ -n "$reuse" ]; then
+  say "using the Hamstercule already installed: $BIN_DIR/ham -> $linked (not updated; set HAM_HOME for a separate one)"
+elif [ -n "$here" ] && [ -f "$here/bin/ham" ] && [ -d "$here/hamstercule" ]; then
   HOME_DIR=$here
   say "using the clone this script is in: $HOME_DIR"
 elif [ -d "$HOME_DIR/.git" ]; then
@@ -97,10 +113,12 @@ else
   git clone -q "$REPO" "$HOME_DIR"
 fi
 
-mkdir -p "$BIN_DIR"
-ln -sf "$HOME_DIR/bin/ham" "$BIN_DIR/ham"
-"$BIN_DIR/ham" --help >/dev/null 2>&1 || fail "$BIN_DIR/ham does not run; try: $HOME_DIR/bin/ham --help"
-say "ham: $BIN_DIR/ham -> $HOME_DIR/bin/ham ($(git -C "$HOME_DIR" log --oneline -1 2>/dev/null || echo 'unknown version'))"
+if [ -z "$reuse" ]; then
+  mkdir -p "$BIN_DIR"
+  ln -sf "$HOME_DIR/bin/ham" "$BIN_DIR/ham"
+  "$BIN_DIR/ham" --help >/dev/null 2>&1 || fail "$BIN_DIR/ham does not run; try: $HOME_DIR/bin/ham --help"
+  say "ham: $BIN_DIR/ham -> $HOME_DIR/bin/ham ($(git -C "$HOME_DIR" log --oneline -1 2>/dev/null || echo 'unknown version'))"
+fi
 
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
