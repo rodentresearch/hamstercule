@@ -2880,3 +2880,4 @@
 {"t": 1798017745, "event": "seed_scored", "task": "T043", "files": ["hamstercule/drive.py", "tests/test_agents.py", "tests/test_local_copies.py", "INFO.md", "tests/test_multi_harness.py"], "changed": ["hamstercule/drive.py", "tests/test_agents.py"], "recall5": 1.0, "hit": true, "off": true}
 {"t": 1798017745, "event": "lesson", "id": "K026", "what": "lesson", "title": "ham read fails in the sandbox for entries with attachments", "summary": "Do not rely on `ham read` to fetch an attachment from inside an agent's sandbox; put a needed patch in the task text or entry body.", "node": "swiftie-f9cb8e7a"}
 {"t": 1798017997, "event": "lease_expired", "task": "T041.do", "node": "CrippledJevil-72fa751a", "lapsed": true}
+{"t": 1798018017, "event": "leased", "task": "T041.do", "node": "swiftie-f9cb8e7a"}
