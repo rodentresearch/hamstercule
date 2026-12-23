@@ -1344,7 +1344,8 @@
     "refocus": true
    },
    "leased_at": 1798016339,
-   "self_check": false
+   "self_check": false,
+   "ceiling": 1798021739
   }
  }
 }
