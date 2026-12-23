@@ -3967,3 +3967,11 @@
 {"t": 1798060836, "event": "compute_job", "job": "J33ee73f670ee", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798061259, "event": "compute_done", "job": "J33ee73f670ee", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798061260, "event": "check_ran", "name": "tests", "commit": "486cb3fe886b7d157dd45bdcc2fae0754e885a31", "ok": true, "seconds": 416, "reused": false}
+{"t": 1798061278, "event": "check_ran", "name": "quick", "commit": "486cb3fe886b7d157dd45bdcc2fae0754e885a31", "ok": true, "seconds": 18.5, "reused": false}
+{"t": 1798061278, "event": "checked", "task": "T054", "name": "tests", "ok": true, "seconds": 416, "queued": 7}
+{"t": 1798061278, "event": "task_completed", "task": "T054", "by": "Pommedeterre08314-d1061c99", "commit": "486cb3fe886b7d157dd45bdcc2fae0754e885a31"}
+{"t": 1798061278, "event": "seed_scored", "task": "T054", "files": ["hamstercule/gates.py", "hamstercule/engine.py", "hamstercule/meta_replay.py", "INFO.md", "hamstercule/library.py"], "changed": ["hamstercule/engine.py", "hamstercule/render.py", "hamstercule/templates/config.toml", "hamstercule/ws.py"], "recall5": 0.25, "hit": true, "off": false}
+{"t": 1798061278, "event": "lesson", "id": "K035", "what": "lesson", "title": "What a new [eval] setting touches besides config.toml", "summary": "Do add a new [eval] key to replay.EVAL only when it changes what a score means, and expect one more champion run on GitHub either way.", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1798061278, "event": "lesson", "id": "K036", "what": "lesson", "title": "Five single scores a side before a gain counts as real", "summary": "Do compare at least five single scores a side with gates.evaluate_gates; avoid trusting two, or the means alone.", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1798061278, "event": "lesson", "id": "K037", "what": "lesson", "title": "A timing test fails beside other heavy jobs", "summary": "Do rerun a failed timing test alone, in turn on the base commit and on the change, before blaming either.", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1798061279, "event": "leased", "task": "T055.do", "node": "Pommedeterre08314-d1061c99"}

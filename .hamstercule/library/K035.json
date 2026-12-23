@@ -1,0 +1,29 @@
+{
+ "id": "K035",
+ "kind": "lesson",
+ "title": "What a new [eval] setting touches besides config.toml",
+ "summary": "Do add a new [eval] key to replay.EVAL only when it changes what a score means, and expect one more champion run on GitHub either way.",
+ "tags": [],
+ "links": [
+  "T054.do"
+ ],
+ "by": "Pommedeterre08314-d1061c99",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1798060836,
+ "status": "open",
+ "chars": 345,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-d1061c99",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "claude",
+  "family": "claude",
+  "task": "T054.do",
+  "commit": "486cb3fe886b7d157dd45bdcc2fae0754e885a31"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
