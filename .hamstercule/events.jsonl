@@ -1121,3 +1121,4 @@
 {"t": 1797999767, "event": "leased", "task": "T025.do", "node": "swiftie-f9cb8e7a"}
 {"t": 1797999775, "event": "agent_activity", "task": "T012.do", "node": "CrippledJevil-f6d1cc9e", "calls": 1, "recent": ["Bash: F=.hamstercule/board/T012/files; H=/home/crippledjevil/hamstercule/bin/ham mv $F/check.log $F…"], "measure": {"v": 3, "run": "c56baec6dfe0", "seq": 2, "program": "claude", "elapsed_ms": 241154, "ended": false, "status": "", "calls": 8, "child": 0, "failed": 0, "kinds": {"read": 1, "search": 0, "edit": 0, "run": 0, "other": 0, "unknown": 0, "mixed": 7}, "contains": {"read": 7, "search": 6, "edit": 3, "run": 5}, "first_edit_attempt_ms": 7030, "first_edit_ms": 7532, "before_edit": {"calls": 2, "read": 2, "search": 1, "run": 0}}}
 {"t": 1797999785, "event": "compute_done", "job": "J9681fc2e9817", "executor": "pve1-gpu", "exit": 0}
+{"t": 1797999790, "event": "compute_done", "job": "Jcac0fe6f4f6a", "executor": "pve1-gpu", "exit": 0}
