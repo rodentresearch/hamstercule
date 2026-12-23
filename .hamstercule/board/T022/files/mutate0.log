@@ -1,0 +1,34 @@
+J24e9e09771df: queued, 3 job(s) ahead of it
+J24e9e09771df: queued, 2 job(s) ahead of it
+J24e9e09771df: placed on pve1-gpu
+J24e9e09771df: running on pve1-gpu
+<file job="J24e9e09771df">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+<file job="J24e9e09771df">
+the plan is not obeyed: noticed by test_tasks_are_shared_out_among_the_programs_as_the_plan_has_it
+a rule's model is dropped: noticed by test_a_rule_gives_a_task_its_program_model_effort_and_copies
+</file>
+<file job="J24e9e09771df">
+room is planned for tasks the hub will not give: noticed by test_a_node_that_scales_itself_plans_for_no_more_tasks_than_the_hub_lets_it_have
+a copy runs with the worker's own program: noticed by test_a_copy_runs_in_the_sandbox_of_its_own_program, test_a_copy_runs_with_the_program_it_names_and_the_model_that_has
+one project's logged-out program stops the others: noticed by test_a_program_that_is_not_logged_in_ends_no_other_projects_node
+</file>
+<file job="J24e9e09771df">
+runs that quit together count each: noticed by test_runs_that_quit_together_rest_their_program_once
+the hub is told of a quitting program: noticed by test_a_program_that_quits_at_once_rests_alone_and_the_hub_does_not_pause_the_node
+</file>
+<file job="J24e9e09771df">
+one program's limit pauses the whole node: noticed by test_a_program_out_of_usage_rests_alone_and_the_others_do_its_tasks
+</file>
+<file job="J24e9e09771df">
+copies are not held to the machine's room: noticed by test_the_copies_of_all_workers_together_stay_within_the_machine
+</file>
+<file job="J24e9e09771df">
+a cut-off task is given back for want of a slot: noticed by test_tasks_cut_off_when_the_node_stopped_wait_for_a_free_slot
+</file>
+<file job="J24e9e09771df">
+new code is not known to work while its programs are full: noticed by test_new_code_is_known_to_work_while_earlier_tasks_fill_every_program
+11 of 11 noticed
+</file>
+exit 0

@@ -1,0 +1,37 @@
+J07d384f972a2: queued, 2 job(s) ahead of it
+J07d384f972a2: queued, 1 job(s) ahead of it
+J07d384f972a2: queued, next to start
+J07d384f972a2: placed on pve1-gpu
+<file job="J07d384f972a2">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J07d384f972a2: running on pve1-gpu
+<file job="J07d384f972a2">
+a task runs in the first program's sandbox: noticed by test_a_task_runs_with_its_program_in_the_sandbox_of_that_program
+memory is not looked at when a task is placed: noticed by test_a_node_that_scales_itself_asks_for_nothing_the_machine_has_no_room_for
+</file>
+<file job="J07d384f972a2">
+a node with no settings gets a Fleet: noticed by test_a_node_whose_member_says_none_of_it_has_no_fleet, test_a_node_without_the_settings_works_as_before
+a copy may run with any program there is: noticed by test_on_a_node_without_the_settings_a_copy_runs_with_the_workers_program_only
+</file>
+<file job="J07d384f972a2">
+two projects both take a program's last place: noticed by test_a_programs_budget_holds_for_all_projects_together
+</file>
+<file job="J07d384f972a2">
+idle time is counted from before the last task: noticed by test_a_node_ends_when_it_had_nothing_to_do_for_its_idle_time
+</file>
+<file job="J07d384f972a2">
+the hub hears of a quitting program while the others rest: noticed by test_the_hub_is_told_of_no_quitting_program_while_the_others_only_rest
+</file>
+<file job="J07d384f972a2">
+joining again reorders the programs: noticed by test_joining_again_keeps_them
+an agent left at a task works on beside the next: noticed by test_an_agent_left_at_a_task_is_ended_when_another_program_goes_on_with_it
+</file>
+<file job="J07d384f972a2">
+a program that streams nothing never rests for quitting: noticed by test_a_program_that_quits_at_once_rests_alone_and_the_hub_does_not_pause_the_node
+</file>
+<file job="J07d384f972a2">
+a limited program is not rested: noticed by test_a_program_out_of_usage_rests_alone_and_the_others_do_its_tasks
+11 of 11 noticed
+</file>
+exit 0

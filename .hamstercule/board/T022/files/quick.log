@@ -1,0 +1,79 @@
+J9dc77462b9b0: queued, 3 job(s) ahead of it
+J9dc77462b9b0: queued, 2 job(s) ahead of it
+J9dc77462b9b0: queued, 1 job(s) ahead of it
+J9dc77462b9b0: placed on pve1-gpu
+<file job="J9dc77462b9b0">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J9dc77462b9b0: running on pve1-gpu
+<file job="J9dc77462b9b0">
+........
+</file>
+<file job="J9dc77462b9b0">
+..
+</file>
+<file job="J9dc77462b9b0">
+..
+</file>
+<file job="J9dc77462b9b0">
+.
+</file>
+<file job="J9dc77462b9b0">
+..
+</file>
+<file job="J9dc77462b9b0">
+....................
+</file>
+<file job="J9dc77462b9b0">
+.....
+</file>
+<file job="J9dc77462b9b0">
+...
+</file>
+<file job="J9dc77462b9b0">
+....
+</file>
+<file job="J9dc77462b9b0">
+.......
+</file>
+<file job="J9dc77462b9b0">
+...
+</file>
+<file job="J9dc77462b9b0">
+......
+</file>
+<file job="J9dc77462b9b0">
+....
+</file>
+<file job="J9dc77462b9b0">
+....
+</file>
+<file job="J9dc77462b9b0">
+..
+</file>
+<file job="J9dc77462b9b0">
+.....
+</file>
+<file job="J9dc77462b9b0">
+.....
+</file>
+<file job="J9dc77462b9b0">
+.............
+</file>
+<file job="J9dc77462b9b0">
+.
+</file>
+<file job="J9dc77462b9b0">
+......
+</file>
+<file job="J9dc77462b9b0">
+.....
+</file>
+<file job="J9dc77462b9b0">
+.
+----------------------------------------------------------------------
+Ran 109 tests in 84.772s
+
+OK
+</file>
+exit 0

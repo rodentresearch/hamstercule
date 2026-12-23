@@ -1,0 +1,41 @@
+J9c7cc8c64bce: queued, 5 job(s) ahead of it
+J9c7cc8c64bce: queued, 4 job(s) ahead of it
+J9c7cc8c64bce: queued, next to start
+J9c7cc8c64bce: placed on pve2-gpu
+<file job="J9c7cc8c64bce">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+J9c7cc8c64bce: running on pve2-gpu
+<file job="J9c7cc8c64bce">
+...........................................................
+</file>
+<file job="J9c7cc8c64bce">
+..............
+</file>
+<file job="J9c7cc8c64bce">
+.
+</file>
+<file job="J9c7cc8c64bce">
+................
+</file>
+<file job="J9c7cc8c64bce">
+...........
+</file>
+<file job="J9c7cc8c64bce">
+...............
+</file>
+<file job="J9c7cc8c64bce">
+................
+</file>
+<file job="J9c7cc8c64bce">
+.......
+</file>
+<file job="J9c7cc8c64bce">
+.
+</file>
+<file job="J9c7cc8c64bce">
+.........
+149 tests in 46s on 8 workers; slowest: test_54_quit_give_backs_of_one_task_leave_it_open_ 16s, test_a_hub_of_another_run_restarts_onto_the_clone_ 11s, test_inviting_shares_the_machine_and_removing_take 8s, test_a_running_job_holds_its_lease_past_the_ceilin 6s, test_quick_bare_releases_across_five_tasks_pause_o 6s
+OK
+</file>
+exit 0

@@ -1,0 +1,55 @@
+J1dc5536483ec: queued, 4 job(s) ahead of it
+J1dc5536483ec: queued, 3 job(s) ahead of it
+J1dc5536483ec: placed on pve1-gpu
+<file job="J1dc5536483ec">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J1dc5536483ec: running on pve1-gpu
+<file job="J1dc5536483ec">
+..
+</file>
+<file job="J1dc5536483ec">
+...
+</file>
+<file job="J1dc5536483ec">
+..
+</file>
+<file job="J1dc5536483ec">
+....
+</file>
+<file job="J1dc5536483ec">
+...
+</file>
+<file job="J1dc5536483ec">
+..........
+</file>
+<file job="J1dc5536483ec">
+.....
+</file>
+<file job="J1dc5536483ec">
+...
+</file>
+<file job="J1dc5536483ec">
+...
+</file>
+<file job="J1dc5536483ec">
+.
+</file>
+<file job="J1dc5536483ec">
+...
+</file>
+<file job="J1dc5536483ec">
+..
+</file>
+<file job="J1dc5536483ec">
+.......
+</file>
+<file job="J1dc5536483ec">
+.....
+</file>
+<file job="J1dc5536483ec">
+...................................................
+104 tests in 68s on 8 workers; slowest: test_the_worker_is_told_its_number_on_a_medium_or_ 29s, test_a_program_that_quits_at_once_rests_alone_and_ 20s, test_a_program_out_of_usage_rests_alone_and_the_ot 14s, test_zero_turns_copies_off_and_the_run_is_the_defa 14s, test_a_program_that_is_not_logged_in_takes_nothing 13s
+OK
+</file>
+exit 0

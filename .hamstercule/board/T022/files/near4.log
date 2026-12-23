@@ -1,0 +1,138 @@
+J1e3eea8d2fbf: queued, 1 job(s) ahead of it
+J1e3eea8d2fbf: placed on pve1-gpu
+<file job="J1e3eea8d2fbf">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J1e3eea8d2fbf: running on pve1-gpu
+<file job="J1e3eea8d2fbf">
+...
+</file>
+<file job="J1e3eea8d2fbf">
+....
+</file>
+<file job="J1e3eea8d2fbf">
+......
+</file>
+<file job="J1e3eea8d2fbf">
+...
+</file>
+<file job="J1e3eea8d2fbf">
+....
+</file>
+<file job="J1e3eea8d2fbf">
+.....
+</file>
+<file job="J1e3eea8d2fbf">
+....
+</file>
+<file job="J1e3eea8d2fbf">
+........
+</file>
+<file job="J1e3eea8d2fbf">
+................
+</file>
+<file job="J1e3eea8d2fbf">
+........
+</file>
+<file job="J1e3eea8d2fbf">
+.....
+</file>
+<file job="J1e3eea8d2fbf">
+....
+</file>
+<file job="J1e3eea8d2fbf">
+.
+</file>
+<file job="J1e3eea8d2fbf">
+...
+</file>
+<file job="J1e3eea8d2fbf">
+....
+</file>
+<file job="J1e3eea8d2fbf">
+.
+</file>
+<file job="J1e3eea8d2fbf">
+.
+</file>
+<file job="J1e3eea8d2fbf">
+....
+</file>
+<file job="J1e3eea8d2fbf">
+.
+</file>
+<file job="J1e3eea8d2fbf">
+.............
+</file>
+<file job="J1e3eea8d2fbf">
+.
+</file>
+<file job="J1e3eea8d2fbf">
+..
+</file>
+<file job="J1e3eea8d2fbf">
+...............................
+</file>
+<file job="J1e3eea8d2fbf">
+...........
+</file>
+<file job="J1e3eea8d2fbf">
+...
+</file>
+<file job="J1e3eea8d2fbf">
+....
+</file>
+<file job="J1e3eea8d2fbf">
+.....
+</file>
+<file job="J1e3eea8d2fbf">
+....
+</file>
+<file job="J1e3eea8d2fbf">
+.
+</file>
+<file job="J1e3eea8d2fbf">
+......
+</file>
+<file job="J1e3eea8d2fbf">
+.........
+</file>
+<file job="J1e3eea8d2fbf">
+.....
+</file>
+<file job="J1e3eea8d2fbf">
+....
+</file>
+<file job="J1e3eea8d2fbf">
+....
+</file>
+<file job="J1e3eea8d2fbf">
+...
+</file>
+<file job="J1e3eea8d2fbf">
+........
+</file>
+<file job="J1e3eea8d2fbf">
+.
+</file>
+<file job="J1e3eea8d2fbf">
+........................
+</file>
+<file job="J1e3eea8d2fbf">
+......
+</file>
+<file job="J1e3eea8d2fbf">
+.....................
+</file>
+<file job="J1e3eea8d2fbf">
+.
+</file>
+<file job="J1e3eea8d2fbf">
+.
+</file>
+<file job="J1e3eea8d2fbf">
+...........
+264 tests in 158s on 8 workers; slowest: test_the_search_finds_the_words_with_the_setting_o 24s, test_the_search_finds_the_words_with_the_setting_o 24s, test_rounds_with_the_app 21s, test_rounds_with_a_login 21s, test_two_tracks_repeat_with_feedback_then_stop 21s
+OK
+</file>
+exit 0

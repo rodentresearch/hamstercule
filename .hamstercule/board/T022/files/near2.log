@@ -1,0 +1,45 @@
+J9e0310ed71a3: queued, next to start
+J9e0310ed71a3: placed on pve1-gpu
+<file job="J9e0310ed71a3">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J9e0310ed71a3: running on pve1-gpu
+<file job="J9e0310ed71a3">
+..........................................
+</file>
+<file job="J9e0310ed71a3">
+......................
+</file>
+<file job="J9e0310ed71a3">
+.......
+</file>
+<file job="J9e0310ed71a3">
+..
+</file>
+<file job="J9e0310ed71a3">
+....
+</file>
+<file job="J9e0310ed71a3">
+..
+</file>
+<file job="J9e0310ed71a3">
+......
+</file>
+<file job="J9e0310ed71a3">
+.........
+</file>
+<file job="J9e0310ed71a3">
+....
+</file>
+<file job="J9e0310ed71a3">
+..
+</file>
+<file job="J9e0310ed71a3">
+..
+</file>
+<file job="J9e0310ed71a3">
+...............................................
+149 tests in 119s on 8 workers; slowest: test_the_board_from_the_command_line 47s, test_standing_agents_work_the_board_with_nobody_dr 32s, test_the_board_says_what_is_being_checked_and_what 28s, test_ham_fetch_reads_an_allowed_page_and_says_who_ 25s, test_a_closed_node_does_a_task_of_a_hub_on_localho 19s
+OK
+</file>
+exit 0

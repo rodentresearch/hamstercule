@@ -1,0 +1,10 @@
+[
+ {"title": "A compute job cannot write beside the sources",
+  "sentence": "Do not put `python3 -m py_compile` (or anything else that writes into the tree) in front of a `ham compute run` job.",
+  "content": "The tree is read-only there, so `hamstercule/__pycache__` cannot be made and the job ends before any test runs. The test runner imports every module anyway. A script that has to change files copies the tree to a temporary directory first.",
+  "pitfall": true},
+ {"title": "The hub pauses a whole node for one quitting agent program",
+  "sentence": "On a node with several agent programs, do not flag a give-back `quit` or `unexplained` while another program of the node can go on.",
+  "content": "Three `quit` releases in a row pause the node at the hub (QUIT_RELEASES), whichever program quit. The node rests that program itself, and says in `why` what happened.",
+  "pitfall": true}
+]
