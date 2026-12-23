@@ -1,0 +1,15 @@
+{
+ "id": "T048.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T048/report.md"
+ },
+ "ctx": {
+  "item": "T048",
+  "part": "do",
+  "kind": "do",
+  "title": "An opt-in setting keeps near-duplicate candidates from costing an evaluator run",
+  "difficulty": "medium"
+ }
+}

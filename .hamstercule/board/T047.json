@@ -1,0 +1,23 @@
+{
+ "id": "T047",
+ "title": "When a landed task is reverted, the board holds the unfinished tasks built on it and leaves the rest running",
+ "body": "From library entry K013 (`ham read K013`: section 2, Law 5, and the \"Blast-Radius Containment\" row of section 3). The planning module landed as `hamstercule/airlock.py` (T039) and nothing calls it. K013 is provisional: check first what the board does today after a revert. As read for this task, `board.reverted()` finds revert commits on `ham/main`, and only `board.acceptance` and `metrics.py` use it, for counting.\n\nWanted, behind an opt-in `[board]` setting that is off by default: when a commit the hub landed for a task is reverted on `ham/main`, the board makes one plan with `ProvenanceGraph.from_board_state` and `plan_quarantine`, and acts on it.\n- Tasks under `quarantine` are not handed out or landed while held. Each has a note naming the reverted task and why it is affected.\n- Tasks under `recheck` (already landed) and `warn` get a note and are not held.\n- Unaffected tasks see no change.\n- A held task goes on when the reverted task has landed again (`resolve_quarantine`), or when a person releases it through the board's existing commands.\n\nFrom the T039 report, to be respected: give `from_board_state` the git history with files and parents, or overlaps come out only as `warn`. The graph does not know about revert commits, so keep the first plan and resolve it instead of planning again. Plans can be large (6.4 MB for 1000 tasks), so do not put a whole plan in the board state. One plan took 1.2 s at that size: do not make one on every board step.\n\nLesson K021 lists the places in the hub that know tasks by role, and K020 how settings are declared. With the setting off, the board behaves as it does now.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798018149,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/board.py",
+  "hamstercule/hub.py",
+  "hamstercule/ws.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_board_airlock.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "T1 landed, T2 waits for T1, T3 is unrelated: after `git revert` of T1 on ham/main, T2 is held with a note naming T1 and T3 is still handed out",
+  "When T1 lands again, T2 is handed out without anybody doing anything"
+ ]
+}

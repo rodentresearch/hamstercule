@@ -1,0 +1,23 @@
+{
+ "id": "T045",
+ "title": "With [ablation] enabled, a winning artifact is reduced to the blocks its score needs before it becomes champion",
+ "body": "Task A3 of the design in library entry K003 (sections 2.3 to 2.7 and \"Task A3\"; `ham read K003`). A1 and A2 have landed: `hamstercule/ablation.py` (T032) and the `[ablation]` settings (T040). `hamstercule/templates/config.toml` still says \"no round acts on them yet\".\n\nK003 is provisional and was written against an older commit. Check first: its line numbers and signatures for `engine.py` (`ROUND_PHASES`, `pending_gates`, `run_gates`, `exit_verify`, `hold`, `EXIT`), and its claim that in a shared run a candidate's artifact lies in its slot's folder.\n\nWanted, for candidates whose change is in their artifact (a file or folder):\n- With `ablation.enabled = true`, a candidate that passed verification and `hold()` and would become champion is taken apart before promotion, using `decompose_diff`, `AblationPlan` and `select_pruned_subset`, within the configured limits. The reduced artifact becomes champion only if it still beats the old champion and stays within `drop_tolerance`, and passes `confirm_pruned` and `heldout_pruned` where those apply (T032 leaves these two to the caller). Otherwise the original winner is promoted: ablation never loses a verified win.\n- Trials run outside the workspace lock, as gate evaluations do (`gates_due`). Results are saved per block, so a restart does not repeat finished trials, and `gate.NoVerdict` is retried as it is for gates.\n- The record and round summary say which blocks were kept and dropped and the score before and after. At most `max_ledger_entries` facts go to the ledger as `checked`. Held-out scores stay out of everything published (see `heldout_file`).\n- With `enabled = false`, states, events and files are the same as today.\n\nA win whose change is only in repository commits is promoted unreduced, with an event saying so. Reducing those is K003's task A4 in `hub.py`, not part of this one. Replace the \"no round acts on them yet\" line in the template with what is now true, including that limit.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798018149,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/engine.py",
+  "hamstercule/render.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_ablation_engine.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "A winner with one useful block and one that does not move the score: the champion holds only the useful block, and record.md names the dropped one",
+  "Two blocks that are each enough alone: one is kept and the score does not fall",
+  "With ablation.enabled = false a round gives the same events and files as before"
+ ]
+}

@@ -1,0 +1,23 @@
+{
+ "id": "T048",
+ "title": "An opt-in setting keeps near-duplicate candidates from costing an evaluator run",
+ "body": "From library entry K002 (`ham read K002`: section 5, the row \"Pre-eval novelty rejection\" and upgrade 1). The module landed as `hamstercule/novelty.py` (T009) and nothing calls it. K002 is provisional: check first that rounds still compare only the text of `approach` (`nearest` in `hamstercule/engine.py`), never the candidate's code.\n\nWanted, off by default: with the setting on, a complete draft's candidate is compared with the candidates this run has already scored before the evaluator runs on it (`pending_gates` and `run_gates` in `engine.py`). One at or above the configured similarity is not evaluated and cannot become champion. The record and round summary name the earlier candidate it matches and the similarity, so that the next plan can go elsewhere. It counts neither as a failed evaluation nor as a dead end.\n\nFrom the T009 report and the module's own notes:\n- A changed constant in a long file scores close to 1, so the threshold is a setting and its description says when to raise it.\n- Profiling is the main cost: keep each scored candidate's profile instead of making it again every time.\n- A candidate that is binary, unreadable or a folder the module cannot compare is evaluated as usual, never rejected.\n\nA restart must not change a decision already made, and two near-identical drafts in one round must not both be rejected because of each other. With the setting off, rounds behave as they do now.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798018149,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/engine.py",
+  "hamstercule/render.py",
+  "hamstercule/ws.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_novelty_gate.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A draft that only renames variables of a scored candidate: the evaluator does not run on it, and record.md names the candidate it repeats",
+  "With the setting off, the same draft is evaluated"
+ ]
+}

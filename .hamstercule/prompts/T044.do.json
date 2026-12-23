@@ -1,0 +1,15 @@
+{
+ "id": "T044.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T044/report.md"
+ },
+ "ctx": {
+  "item": "T044",
+  "part": "do",
+  "kind": "do",
+  "title": "ham read prints an entry's text when its attachments cannot be saved",
+  "difficulty": "easy"
+ }
+}

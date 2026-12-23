@@ -1,0 +1,24 @@
+{
+ "id": "T046",
+ "title": "ham meta scores a proposed harness patch through safety, replay and holdout, and keeps an archive",
+ "body": "The mechanical part of task M4 in library entry K003 (sections 3.3, 3.5, 3.6 and \"Task M4\"; `ham read K003`). Its parts have landed and nothing calls them: `hamstercule/meta_safety.py` (T034), `hamstercule/meta_replay.py` (T037), `hamstercule/meta_pareto.py` (T033). K003 is provisional and predates them: check its signatures against the merged modules, and read \"Worth knowing\" in the T037 report (`ham task show T037`).\n\nWanted: an opt-in `[meta]` section (off by default, validated in `hamstercule/ws.py`, described in the config template) and a command, `ham meta run <folder>`, that takes a proposal somebody already wrote (`proposal.json` and `patch.diff`, K003 section 3.4) and carries it through, stopping at the first refusal:\n1. `meta_safety.check_patch_safety`. This comes first: `run_tier_b` does not call it, and a patch that edits the security tests would otherwise pass them.\n2. Replay on the validation split, Tier A and Tier B. Tier B is refused without `runner.wrap`. Tier A runs in the hub's process, so it must never be given a policy function built from the patch.\n3. The Pareto archive, saved under `.hamstercule/meta/`.\n4. One use of the holdout budget, only for a proposal that passed everything before it.\n5. `promote`: `archive_only`, or `board_pr`, which posts a board task carrying the patch that waits for a person's approval. Nothing is ever written to `ham/main` directly.\n\n`ham meta status` says whether it is enabled, the splits, and the holdout uses left. `ham meta archive` lists the variants kept. No output, task or published file may show holdout tasks or their individual results.\n\nLeft out on purpose, for a later task: the agent and prompt that write proposals (`meta_analyst.md`), scheduled cycles, and the `ab_arm` promotion. Offer no setting that has no effect yet.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798018149,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/meta_analyst.py",
+  "hamstercule/ws.py",
+  "hamstercule/templates/config.toml",
+  "hamstercule/cli.py",
+  "tests/test_meta_loop.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "`ham meta run DIR` on a patch that touches hamstercule/gate.py says it was refused by the safety gate, and no replay runs and no holdout use is spent",
+  "`ham meta run DIR` on a patch that passes, with promote = \"board_pr\", adds one task to the board that waits for approval",
+  "With [meta] left out of config.toml, `ham meta run` says it is off and changes nothing"
+ ]
+}

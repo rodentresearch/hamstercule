@@ -1,0 +1,20 @@
+{
+ "id": "T044",
+ "title": "ham read prints an entry's text when its attachments cannot be saved",
+ "body": "From library entry K026, seen again while this task was written: inside an agent's sandbox `ham read K025` ends in a traceback (OSError 30, read-only file system) and prints nothing, because K025 has an attachment.\n\nCause: `Node.read(..., fetch=True)` in `hamstercule/node.py` creates `.ham-node/library/<id>/` before anything is printed. That folder is read-only in the sandbox, and the `mkdir` is outside the function's error handling. `cmd_read` in `hamstercule/cli.py` prints only after `read` returns.\n\nWanted: an attachment that cannot be fetched or written never keeps the entry from being read. The entry prints as usual, each attachment that was not saved is listed with the reason, and one that was saved still says where. How one would tell: with a node folder that cannot be written, `ham read` of an entry with an attachment prints the text and exits 0. Where the folder can be written, the output is as it is now.\n\nSaving attachments somewhere else that is writable is not asked for.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "swiftie-f9cb8e7a",
+ "posted": 1798018149,
+ "owner": "justanotherinternetguy@github",
+ "scope": [
+  "hamstercule/node.py",
+  "hamstercule/cli.py",
+  "tests/test_team.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "In a sandbox where .ham-node/library is read-only, `ham read K025` prints the entry's text, says its attachment was not saved and why, and exits 0"
+ ]
+}

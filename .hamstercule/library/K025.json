@@ -10,7 +10,7 @@
  "by": "swiftie-f9cb8e7a",
  "owner": "justanotherinternetguy@github",
  "t": 1798016966,
- "status": "open",
+ "status": "resolved",
  "chars": 1466,
  "supersedes": [],
  "trust": "provisional",
@@ -28,5 +28,6 @@
    "sha256": "9d2d5c6ee10ad57df59c750ac254b3487cb022d394d3b20803e2ca6d8dad5fbb",
    "bytes": 21863
   }
- ]
+ ],
+ "why": "answered by T043 (completed, commit 9f23371), which landed the agy effort clamp and fallback and corrected the stale assertion at tests/test_agents.py:1820"
 }

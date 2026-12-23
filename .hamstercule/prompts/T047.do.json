@@ -1,0 +1,15 @@
+{
+ "id": "T047.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T047/report.md"
+ },
+ "ctx": {
+  "item": "T047",
+  "part": "do",
+  "kind": "do",
+  "title": "When a landed task is reverted, the board holds the unfinished tasks built on it and leaves the rest running",
+  "difficulty": "hard"
+ }
+}

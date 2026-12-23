@@ -1,0 +1,104 @@
+{
+  "tasks": [
+    {
+      "title": "ham read prints an entry's text when its attachments cannot be saved",
+      "body": "From library entry K026, seen again while this task was written: inside an agent's sandbox `ham read K025` ends in a traceback (OSError 30, read-only file system) and prints nothing, because K025 has an attachment.\n\nCause: `Node.read(..., fetch=True)` in `hamstercule/node.py` creates `.ham-node/library/<id>/` before anything is printed. That folder is read-only in the sandbox, and the `mkdir` is outside the function's error handling. `cmd_read` in `hamstercule/cli.py` prints only after `read` returns.\n\nWanted: an attachment that cannot be fetched or written never keeps the entry from being read. The entry prints as usual, each attachment that was not saved is listed with the reason, and one that was saved still says where. How one would tell: with a node folder that cannot be written, `ham read` of an entry with an attachment prints the text and exits 0. Where the folder can be written, the output is as it is now.\n\nSaving attachments somewhere else that is writable is not asked for.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "scope": [
+        "hamstercule/node.py",
+        "hamstercule/cli.py",
+        "tests/test_team.py"
+      ],
+      "difficulty": "easy",
+      "behaviours": [
+        "In a sandbox where .ham-node/library is read-only, `ham read K025` prints the entry's text, says its attachment was not saved and why, and exits 0"
+      ]
+    },
+    {
+      "title": "With [ablation] enabled, a winning artifact is reduced to the blocks its score needs before it becomes champion",
+      "body": "Task A3 of the design in library entry K003 (sections 2.3 to 2.7 and \"Task A3\"; `ham read K003`). A1 and A2 have landed: `hamstercule/ablation.py` (T032) and the `[ablation]` settings (T040). `hamstercule/templates/config.toml` still says \"no round acts on them yet\".\n\nK003 is provisional and was written against an older commit. Check first: its line numbers and signatures for `engine.py` (`ROUND_PHASES`, `pending_gates`, `run_gates`, `exit_verify`, `hold`, `EXIT`), and its claim that in a shared run a candidate's artifact lies in its slot's folder.\n\nWanted, for candidates whose change is in their artifact (a file or folder):\n- With `ablation.enabled = true`, a candidate that passed verification and `hold()` and would become champion is taken apart before promotion, using `decompose_diff`, `AblationPlan` and `select_pruned_subset`, within the configured limits. The reduced artifact becomes champion only if it still beats the old champion and stays within `drop_tolerance`, and passes `confirm_pruned` and `heldout_pruned` where those apply (T032 leaves these two to the caller). Otherwise the original winner is promoted: ablation never loses a verified win.\n- Trials run outside the workspace lock, as gate evaluations do (`gates_due`). Results are saved per block, so a restart does not repeat finished trials, and `gate.NoVerdict` is retried as it is for gates.\n- The record and round summary say which blocks were kept and dropped and the score before and after. At most `max_ledger_entries` facts go to the ledger as `checked`. Held-out scores stay out of everything published (see `heldout_file`).\n- With `enabled = false`, states, events and files are the same as today.\n\nA win whose change is only in repository commits is promoted unreduced, with an event saying so. Reducing those is K003's task A4 in `hub.py`, not part of this one. Replace the \"no round acts on them yet\" line in the template with what is now true, including that limit.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "scope": [
+        "hamstercule/engine.py",
+        "hamstercule/render.py",
+        "hamstercule/templates/config.toml",
+        "tests/test_ablation_engine.py"
+      ],
+      "difficulty": "hard",
+      "behaviours": [
+        "A winner with one useful block and one that does not move the score: the champion holds only the useful block, and record.md names the dropped one",
+        "Two blocks that are each enough alone: one is kept and the score does not fall",
+        "With ablation.enabled = false a round gives the same events and files as before"
+      ]
+    },
+    {
+      "title": "ham meta scores a proposed harness patch through safety, replay and holdout, and keeps an archive",
+      "body": "The mechanical part of task M4 in library entry K003 (sections 3.3, 3.5, 3.6 and \"Task M4\"; `ham read K003`). Its parts have landed and nothing calls them: `hamstercule/meta_safety.py` (T034), `hamstercule/meta_replay.py` (T037), `hamstercule/meta_pareto.py` (T033). K003 is provisional and predates them: check its signatures against the merged modules, and read \"Worth knowing\" in the T037 report (`ham task show T037`).\n\nWanted: an opt-in `[meta]` section (off by default, validated in `hamstercule/ws.py`, described in the config template) and a command, `ham meta run <folder>`, that takes a proposal somebody already wrote (`proposal.json` and `patch.diff`, K003 section 3.4) and carries it through, stopping at the first refusal:\n1. `meta_safety.check_patch_safety`. This comes first: `run_tier_b` does not call it, and a patch that edits the security tests would otherwise pass them.\n2. Replay on the validation split, Tier A and Tier B. Tier B is refused without `runner.wrap`. Tier A runs in the hub's process, so it must never be given a policy function built from the patch.\n3. The Pareto archive, saved under `.hamstercule/meta/`.\n4. One use of the holdout budget, only for a proposal that passed everything before it.\n5. `promote`: `archive_only`, or `board_pr`, which posts a board task carrying the patch that waits for a person's approval. Nothing is ever written to `ham/main` directly.\n\n`ham meta status` says whether it is enabled, the splits, and the holdout uses left. `ham meta archive` lists the variants kept. No output, task or published file may show holdout tasks or their individual results.\n\nLeft out on purpose, for a later task: the agent and prompt that write proposals (`meta_analyst.md`), scheduled cycles, and the `ab_arm` promotion. Offer no setting that has no effect yet.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "scope": [
+        "hamstercule/meta_analyst.py",
+        "hamstercule/ws.py",
+        "hamstercule/templates/config.toml",
+        "hamstercule/cli.py",
+        "tests/test_meta_loop.py"
+      ],
+      "difficulty": "hard",
+      "behaviours": [
+        "`ham meta run DIR` on a patch that touches hamstercule/gate.py says it was refused by the safety gate, and no replay runs and no holdout use is spent",
+        "`ham meta run DIR` on a patch that passes, with promote = \"board_pr\", adds one task to the board that waits for approval",
+        "With [meta] left out of config.toml, `ham meta run` says it is off and changes nothing"
+      ]
+    },
+    {
+      "title": "When a landed task is reverted, the board holds the unfinished tasks built on it and leaves the rest running",
+      "body": "From library entry K013 (`ham read K013`: section 2, Law 5, and the \"Blast-Radius Containment\" row of section 3). The planning module landed as `hamstercule/airlock.py` (T039) and nothing calls it. K013 is provisional: check first what the board does today after a revert. As read for this task, `board.reverted()` finds revert commits on `ham/main`, and only `board.acceptance` and `metrics.py` use it, for counting.\n\nWanted, behind an opt-in `[board]` setting that is off by default: when a commit the hub landed for a task is reverted on `ham/main`, the board makes one plan with `ProvenanceGraph.from_board_state` and `plan_quarantine`, and acts on it.\n- Tasks under `quarantine` are not handed out or landed while held. Each has a note naming the reverted task and why it is affected.\n- Tasks under `recheck` (already landed) and `warn` get a note and are not held.\n- Unaffected tasks see no change.\n- A held task goes on when the reverted task has landed again (`resolve_quarantine`), or when a person releases it through the board's existing commands.\n\nFrom the T039 report, to be respected: give `from_board_state` the git history with files and parents, or overlaps come out only as `warn`. The graph does not know about revert commits, so keep the first plan and resolve it instead of planning again. Plans can be large (6.4 MB for 1000 tasks), so do not put a whole plan in the board state. One plan took 1.2 s at that size: do not make one on every board step.\n\nLesson K021 lists the places in the hub that know tasks by role, and K020 how settings are declared. With the setting off, the board behaves as it does now.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "scope": [
+        "hamstercule/board.py",
+        "hamstercule/hub.py",
+        "hamstercule/ws.py",
+        "hamstercule/templates/config.toml",
+        "tests/test_board_airlock.py"
+      ],
+      "difficulty": "hard",
+      "behaviours": [
+        "T1 landed, T2 waits for T1, T3 is unrelated: after `git revert` of T1 on ham/main, T2 is held with a note naming T1 and T3 is still handed out",
+        "When T1 lands again, T2 is handed out without anybody doing anything"
+      ]
+    },
+    {
+      "title": "An opt-in setting keeps near-duplicate candidates from costing an evaluator run",
+      "body": "From library entry K002 (`ham read K002`: section 5, the row \"Pre-eval novelty rejection\" and upgrade 1). The module landed as `hamstercule/novelty.py` (T009) and nothing calls it. K002 is provisional: check first that rounds still compare only the text of `approach` (`nearest` in `hamstercule/engine.py`), never the candidate's code.\n\nWanted, off by default: with the setting on, a complete draft's candidate is compared with the candidates this run has already scored before the evaluator runs on it (`pending_gates` and `run_gates` in `engine.py`). One at or above the configured similarity is not evaluated and cannot become champion. The record and round summary name the earlier candidate it matches and the similarity, so that the next plan can go elsewhere. It counts neither as a failed evaluation nor as a dead end.\n\nFrom the T009 report and the module's own notes:\n- A changed constant in a long file scores close to 1, so the threshold is a setting and its description says when to raise it.\n- Profiling is the main cost: keep each scored candidate's profile instead of making it again every time.\n- A candidate that is binary, unreadable or a folder the module cannot compare is evaluated as usual, never rejected.\n\nA restart must not change a decision already made, and two near-identical drafts in one round must not both be rejected because of each other. With the setting off, rounds behave as they do now.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "scope": [
+        "hamstercule/engine.py",
+        "hamstercule/render.py",
+        "hamstercule/ws.py",
+        "hamstercule/templates/config.toml",
+        "tests/test_novelty_gate.py"
+      ],
+      "difficulty": "medium",
+      "behaviours": [
+        "A draft that only renames variables of a scored candidate: the evaluator does not run on it, and record.md names the candidate it repeats",
+        "With the setting off, the same draft is evaluated"
+      ]
+    }
+  ],
+  "close": [
+    {
+      "id": "K025",
+      "why": "answered by T043 (completed, commit 9f23371), which landed the agy effort clamp and fallback and corrected the stale assertion at tests/test_agents.py:1820"
+    }
+  ],
+  "notes": "The ledger is empty, and no task other than this one is live. What is unfinished on the record is wiring: K002, K003 and K013 led to modules that landed and that nothing calls yet. No task sets `source`: K002, K003 and K013 each still hold work that is not on the board, and naming one would mark the whole entry adopted, while K026 is a lesson. None of the four is a newcomer's entry, and each body names its own. Left out: (1) K003's A4, reducing repository commits in hub.py: it needs the ablation task here to land first, and `after` can only name tasks already on the board, so it is for the next pass. (2) The rest of K003's M4 (the agent that writes proposals, scheduled cycles, ab_arm), for the same reason. (3) K002's upgrade 4 (gates.py: bootstrap lower bounds, single-use holdout) and the island and bandit scheduling of upgrade 1 (islands.py): still unwired, but both would change engine.py, which two tasks here already change, and five is the limit. (4) K013's other proposals and K002's upgrade 3 have landed (T026 to T029, T012, T038). (5) The other lessons advise on how to work and ask for no change. Scopes overlap on purpose where they must: the ham read and ablation tasks share no file and can start at once; the other three share ws.py and config.toml and will run one after another."
+}
