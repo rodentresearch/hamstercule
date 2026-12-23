@@ -27,6 +27,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from . import audits, gate, gates, messages, render
+from .islands import ImprovementBandit, IslandArchive, select_slot_plan
 from .standing import ids_in, named_withheld     # `standing` is a run's standing instructions here
 from .ws import WS, HamError, Workspace, fingerprint
 
@@ -239,7 +240,13 @@ def check_plan(ws, st, t):
             errs.append(f"slots[{i}].from: names an unfinished or rejected attempt that this slot collects or repairs; "
                         "where the other slots start is the harness's to decide")
     named = [s.get("direction") for s in slots if isinstance(s, dict) and not s.get("from")]
-    if stage(ws, st, done) == "spread" and len(set(named)) < len(named):
+    if islands_on(ws):          # `stage` has no say then: in one round some slots start afresh and others do not
+        begin = starts(ws, st, [{}] * min(len(named), cap))
+        fresh = [str(d) for d, b in zip(named, begin) if not b["base"]]
+        for d in sorted({d for d in fresh if fresh.count(d) > 1}):
+            errs.append(f"slots: {d} goes to more than one of the slots that start afresh this round, and each of those "
+                        "takes a different direction; open another direction or assign fewer slots")
+    elif stage(ws, st, done) == "spread" and len(set(named)) < len(named):
         errs.append("slots: the run is still spreading out, so every slot of this round takes a different direction; "
                     "open another direction or assign fewer slots")
     _standing(ws, plan.get("standing", {}), errs, have)
@@ -583,6 +590,45 @@ def stage(ws, st, rec=None) -> str:
     return "deepen" if wide and not st.get("respread") else "spread"
 
 
+def islands_on(ws) -> bool:
+    """Do islands say where slots start (round.islands)? Never in a control run, whose slots all start alike."""
+    return ws.cfg["round"]["islands"] > 0 and not ws.cfg["round"]["control"]
+
+
+def island_state(ws, st, rec) -> tuple:
+    """The run's islands as its record leaves them: (the `IslandArchive`, the `ImprovementBandit`, {attempt: its
+    island}). Made again from the record each time, so there is nothing else to keep and a restart changes nothing.
+
+    An island is a line of attack: the harness gives it slots, and those build on what the island has. The method
+    family is not what tells islands apart, since a prover picks that label: it could leave its island by renaming its
+    method, and each fresh start would be one island more. An attempt whose slot no island placed is on the island of
+    the attempt it continues, else on that of its method family, else it opens a line on the island tried least.
+
+    A niche is a method family and a direction. So an island has results to send to others besides its best, which stays
+    at home; and a child that takes over a migrant's method has a niche of its own, beside the line it came from."""
+    cfg, names = ws.cfg, [str(n + 1) for n in range(ws.cfg["round"]["islands"])]
+    home = IslandArchive(names, "min" if cfg["problem"]["mode"] == "min" else "max", max(0.0, cfg["eval"]["min_delta"]),
+                         st.get("baseline"))
+    bandit, at, lines, sound = ImprovementBandit(names), {}, {}, {key(e) for e in archive(ws, rec)}
+    for e in rec:
+        k, fam, gain = key(e), family(e), 0.0       # 0: it gave no score, or one that a checker found fatally wrong
+        if e.get("island") in names:
+            where = e["island"]
+        elif e.get("parent") in at:
+            where = at[e["parent"]]
+        elif e["status"] == "no_draft":
+            continue
+        else:
+            where = lines.get(fam) or min(names, key=lambda n: bandit.arms[n].attempts)
+        at[k] = where
+        lines.setdefault(fam, where)
+        if k in sound:
+            built_on = [p for p in (e.get("parent"), *(e.get("also") or [])) if p]
+            gain = home.add(where, k, stands(e)[1], (fam, e["direction"]), built_on).gain
+        bandit.update(where, gain)
+    return home, bandit, at
+
+
 def starts(ws, st, asked) -> list:
     """Where each of a round's slots starts from and what it is for. This is decided here, in code, and not by
     an agent: nobody is asked which line of attack looks promising.
@@ -592,7 +638,12 @@ def starts(ws, st, asked) -> list:
     result of each of the best families, the champion's first, and the last slot (round.explore; one more
     after a round without improvement) still starts afresh. finish: all slots build on the best results.
     A slot the plan says continues an unfinished or rejected attempt starts from that attempt. A control round
-    (round.control) gives every prover the same bare start."""
+    (round.control) gives every prover the same bare start.
+
+    With round.islands set there are no such stages: `select_slot_plan` gives each slot an island (`island_state`) and
+    one of its results, now and then with one of another island beside it (`also`). On an island with none to build on
+    the slot starts afresh. The first slots of a round start alike however many there are, so `check_plan` and the
+    planner's prompt can ask here before there is a plan."""
     n, mode, rec = len(asked), ws.cfg["problem"]["mode"], ws.record()
     arch, champ = archive(ws, rec), (st.get("champion") or {}).get("source")
     control = ws.cfg["round"]["control"]
@@ -610,6 +661,23 @@ def starts(ws, st, asked) -> list:
     def stuck(k, score):    # three attempts built on it and none scored better: no longer a place to start
         mine = kids.get(k, [])
         return len(mine) >= 3 and not any(gate.better(c.get("gate_score"), score, mode) for c in mine)
+
+    if islands_on(ws):
+        home, bandit, at = island_state(ws, st, rec)
+        if champ and champ not in at and any(e["status"] == "accepted" for e in arch):
+            # `ham baseline` during the run: no attempt made it, so the island that led goes on from it
+            home.add(home.champion_island, champ, st["champion"]["score"], ("", champ))
+        for i in home.islands.values():
+            i.elites = {niche: c for niche, c in i.elites.items() if not stuck(c.candidate_id, c.score)}
+        plans, out = [], []
+        for s in asked:
+            if s.get("from"):
+                out.append({"mode": "refine", "base": s["from"], "also": []})
+                continue
+            plans.append(select_slot_plan(home, bandit, pending=plans))
+            base, *also = plans[-1].parent_ids or [None]
+            out.append({"mode": "refine" if base else "explore", "base": base, "also": also, "island": plans[-1].island})
+        return out
     held = next((e for e in rec if key(e) == champ), None)
     lead = [champ] if champ and not stuck(champ, stands(held)[1] if held else (st.get("champion") or {}).get("score")) else []
     best = {family(held): champ} if held and lead else {}   # the champion stands for its own family
@@ -1385,7 +1453,7 @@ def exit_verify(ws, st):
             value = task_field(st, f"{R}.prove.{slot}", label)
             if value:
                 e[label] = value
-        e.update({k: s[k] for k in ("blind_pair", "revisit_of") if s.get(k)})
+        e.update({k: s[k] for k in ("blind_pair", "revisit_of", "island") if s.get(k)})
         entries.append(e)
         if not claim:
             continue

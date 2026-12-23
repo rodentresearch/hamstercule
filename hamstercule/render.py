@@ -562,7 +562,9 @@ def start(ws, st, slot) -> str:
     if not base:
         return "There is no earlier result to start from: this slot starts from the problem statement."
     return ("This slot **builds on** the result below. Make one change at a time, and measure each change against "
-            f"that starting point with the official evaluator.\n\n{shown(ws, st, base, True)}")
+            f"that starting point with the official evaluator.\n\n{shown(ws, st, base, True)}"
+            + ("\n\nBeside it, a result from another line of attack. Your starting point stays the one above: take from "
+               f"this one what can improve it.\n\n{others}" if also else ""))
 
 
 def built(ws, direction, cap=5, bst=None) -> list:
@@ -646,10 +648,22 @@ def _verifier(ws, st, t, v):
 
 
 def _planner(ws, st, t, v):
-    from .engine import stage
+    from .engine import islands_on, stage, starts
     now, n, more = stage(ws, st), ws.cfg["round"]["provers"], ws.cfg["round"]["explore"]
     if ws.cfg["round"]["control"]:
         how = "This run is a control (round.control): every prover works from the problem statement alone."
+    elif islands_on(ws):
+        begin = starts(ws, st, [{}] * n)
+        to = "; ".join(f"island {b['island']}, " + (f"from {b['base']}" if b["base"] else "afresh")
+                       + "".join(f" with {k} of another island" for k in b["also"]) for b in begin)
+        how = (f"**Islands place the slots.** The run has {ws.cfg['round']['islands']} islands, each a line of attack that "
+               "builds on its own results. The islands whose attempts still improve the score get more slots, and the "
+               "others still get some. A slot starts from one of the best results of its island, now and then with one of "
+               "another island beside it. Where its island has none to build on it starts afresh, from the problem "
+               "statement, and has to take a method family nobody has taken. This round the slots you give no `from` go, "
+               f"in the order you list them, to: {to}."
+               + (" Give those that start afresh a different direction each: the harness refuses a plan that stacks one "
+                  "on them." if sum(not b["base"] for b in begin) > 1 else ""))
     elif now == "spread":
         how = ("**This round spreads out.** The run cannot yet be sure which line of attack is best, so every slot "
                "starts afresh, from the problem statement, and has to take a method family nobody has taken. Give "
@@ -1017,13 +1031,18 @@ def digest(ws, st) -> str:
 
 
 def round_summary(ws, st, added=()) -> str:
+    from .engine import island_state, islands_on
     r = st["round"]
     rd = ws.p("rounds", rid(r))
+    at = island_state(ws, st, ws.record())[2] if islands_on(ws) else None
     out = [f"# Round {r} summary", "", f"- {champion_line(st)}",
            f"- Champion improved this round: {'yes' if st.get('improved') else 'no'}; stall count {st['stall']}.", "",
            "## Attempts", ""]
     for e in ws.read_json(rd / "results.json", []):
-        out.append(f"- {_attempt_line(e)} on {e['direction']}: {clip(e['summary'] or e['method'], 300)}")
+        where = "" if at is None else f", island {at.get(key(e), 'none')}"
+        out.append(f"- {_attempt_line(e)} on {e['direction']}{where}: {clip(e['summary'] or e['method'], 300)}")
+        out += [f"  - It also had a parent from island {at[k]}: {k}" for k in e.get("also") or []
+                if at and at.get(k) not in (None, at.get(key(e)))]
         worst = [o for o in e["objections"] if o.get("severity") in ("fatal", "major")]
         if worst:
             out.append(f"  - Objection ({worst[0].get('by')}): {clip(worst[0].get('text'), 300)}")
