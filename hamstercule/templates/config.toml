@@ -61,6 +61,16 @@ audit_percent = 0            # percent of scored, unverified attempts listed by 
 #                              # ham audits. 0: off
 # min_comparisons = 5          # a model is marked for review once it lost to others in each of its latest this many
 #                              # comparable rounds (same round, same direction); 2 or more. Advice only
+# skip_repeats = false         # true: before the evaluator runs on a draft's candidate, its text is compared with the
+#                              # candidates of this run that have a score. A near copy of one is not evaluated and cannot
+#                              # become the champion; record.md names the one it repeats. New names for variables, comments
+#                              # and layout do not hide a copy in Python. A folder, a binary file or one above 512 KB is
+#                              # evaluated as usual. Only the candidate's own file is read: leave this off when candidates
+#                              # load other files that drafts change
+# repeat_similarity = 0.95     # how alike two candidates must be for that, 0 to 1. One changed constant or line in a long
+#                              # file scores close to 1: raise this (0.99, or 1 for copies that differ in nothing but
+#                              # the above) when drafts tune constants or make small changes to long files, or those are
+#                              # never evaluated
 independent_dead_ends = false  # require a separate verified login reporting a rerun before recording a dead end
 provers = 3                  # prover slots per round, at most
 solo_verifiers = 1           # verifiers per draft that is verified, each with its own lens; all must accept. A
