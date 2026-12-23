@@ -108,3 +108,5 @@
 {"t": 1797996621, "event": "task_open", "task": "T012.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": false, "context": false, "refocus": true}}
 {"t": 1797996621, "event": "task_posted", "task": "T013", "by": "human", "approved": true}
 {"t": 1797996621, "event": "task_posted", "task": "T014", "by": "human", "approved": true}
+{"t": 1797996622, "event": "task_open", "task": "T013.do", "cap": "research"}
+{"t": 1797996622, "event": "task_open", "task": "T014.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": false, "context": false, "refocus": true}}

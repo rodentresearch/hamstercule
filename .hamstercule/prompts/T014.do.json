@@ -1,0 +1,15 @@
+{
+ "id": "T014.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T014/report.md"
+ },
+ "ctx": {
+  "item": "T014",
+  "part": "do",
+  "kind": "do",
+  "title": "Make ham hub mirror idempotent when credential.https://github.com.helper is already set",
+  "difficulty": "easy"
+ }
+}

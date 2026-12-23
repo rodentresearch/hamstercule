@@ -1,0 +1,15 @@
+{
+ "id": "T013.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T013/report.md"
+ },
+ "ctx": {
+  "item": "T013",
+  "part": "do",
+  "kind": "research",
+  "title": "Design post-win automated block-level ablation (MLE-STAR) and GEPA/Meta-Harness outer-loop evolution for Hamstercule",
+  "difficulty": "hard"
+ }
+}
