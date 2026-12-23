@@ -738,3 +738,4 @@
 {"t": 1797998161, "event": "task_open", "task": "T018.do", "cap": "plan"}
 {"t": 1797998161, "event": "leased", "task": "T018.do", "node": "swiftie-f9cb8e7a"}
 {"t": 1797998178, "event": "compute_job", "job": "J508056155be8", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T018.do"}
+{"t": 1797998180, "event": "compute_done", "job": "J508056155be8", "executor": "pve1-gpu", "exit": 0}
