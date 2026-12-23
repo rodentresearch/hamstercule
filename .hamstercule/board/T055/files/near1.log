@@ -1,0 +1,89 @@
+Jb4c85fe04b0d: queued, 3 job(s) ahead of it
+Jb4c85fe04b0d: placed on pve2-gpu
+<file job="Jb4c85fe04b0d">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+Jb4c85fe04b0d: running on pve2-gpu
+<file job="Jb4c85fe04b0d">
+........
+</file>
+<file job="Jb4c85fe04b0d">
+...
+</file>
+<file job="Jb4c85fe04b0d">
+.......
+</file>
+<file job="Jb4c85fe04b0d">
+........
+</file>
+<file job="Jb4c85fe04b0d">
+.....
+</file>
+<file job="Jb4c85fe04b0d">
+.....
+</file>
+<file job="Jb4c85fe04b0d">
+....
+</file>
+<file job="Jb4c85fe04b0d">
+..
+</file>
+<file job="Jb4c85fe04b0d">
+........
+</file>
+<file job="Jb4c85fe04b0d">
+.......
+</file>
+<file job="Jb4c85fe04b0d">
+....
+</file>
+<file job="Jb4c85fe04b0d">
+..
+</file>
+<file job="Jb4c85fe04b0d">
+....
+</file>
+<file job="Jb4c85fe04b0d">
+..............
+</file>
+<file job="Jb4c85fe04b0d">
+.
+</file>
+<file job="Jb4c85fe04b0d">
+....
+</file>
+<file job="Jb4c85fe04b0d">
+.......
+</file>
+<file job="Jb4c85fe04b0d">
+.
+</file>
+<file job="Jb4c85fe04b0d">
+....
+</file>
+<file job="Jb4c85fe04b0d">
+........
+</file>
+<file job="Jb4c85fe04b0d">
+.............
+</file>
+<file job="Jb4c85fe04b0d">
+........
+</file>
+<file job="Jb4c85fe04b0d">
+.....
+</file>
+<file job="Jb4c85fe04b0d">
+........
+</file>
+<file job="Jb4c85fe04b0d">
+........................
+</file>
+<file job="Jb4c85fe04b0d">
+....................
+</file>
+<file job="Jb4c85fe04b0d">
+..
+186 tests in 112s on 8 workers; slowest: test_a_hostile_marker_is_marked_as_data_wherever_i 28s, test_the_search_finds_the_words_with_the_setting_o 14s, test_the_search_finds_the_words_with_the_setting_o 14s, test_a_timed_out_evaluator_whose_child_holds_its_o 13s, test_what_github_could_not_run_is_no_verdict_and_t 13s
+OK
+</file>

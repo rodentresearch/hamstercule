@@ -1,0 +1,54 @@
+J2cef4a382929: queued, next to start
+J2cef4a382929: placed on pve1-gpu
+<file job="J2cef4a382929">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J2cef4a382929: running on pve1-gpu
+<file job="J2cef4a382929">
+$ ham status 
+toy: done, round 2 of 2, phase final_audit, 12 of 150 agent calls
+Champion: score 3.0 from R002/P1; artifact at .hamstercule/champion/R002-P1/solver.py. Baseline was 0.0.
+Directions: 3 open. Ledger: 1 entries. Attempts: 3. Stall: 0 round(s).
+Finished (round budget (2) used). Result selected for the report: R002/P1. Report: /tmp/tmp2a5xriue/.hamstercule/final/report.md
+The result R002/P1 was scored by `eval.final_cmd`: -3.0. Uses of `eval.final_cmd` left: 0 of 1 (`eval.final_budget`).
+</file>
+<file job="J2cef4a382929">
+$ ham extend --rounds 2 
+budget is now 4 rounds, 150 calls; status running
+</file>
+<file job="J2cef4a382929">
+$ ham status 
+toy: running, round 3 of 4, phase plan, 12 of 150 agent calls
+Champion: score 3.0 from R002/P1; artifact at .hamstercule/champion/R002-P1/solver.py. Baseline was 0.0.
+Directions: 3 open. Ledger: 1 entries. Attempts: 3. Stall: 0 round(s).
+Uses of `eval.final_cmd` left: 0 of 1 (`eval.final_budget`).
+
+$ ham stop 
+the run will finish the current round, then compare, write and audit the final report
+</file>
+<file job="J2cef4a382929">
+$ ham status 
+toy: done, round 3 of 4, phase final_audit, 17 of 150 agent calls
+Champion: score 4.0 from R003/P1; artifact at .hamstercule/champion/R003-P1/solver.py. Baseline was 0.0.
+Directions: 3 open. Ledger: 1 entries. Attempts: 4. Stall: 0 round(s).
+Finished (stop requested). Result selected for the report: R003/P1. Report: /tmp/tmp2a5xriue/.hamstercule/final/report.md
+The result R003/P1 was not scored by `eval.final_cmd`: its score 4.0 is from `eval.cmd`. Uses of `eval.final_cmd` left: 0 of 1 (`eval.final_budget`).
+
+his is filler text standing in for what a real agent would write after doing the work. 
+
+## Candidate directions
+
+- move x toward the target
+
+
+---
+
+Added by the harness: The result R003/P1 was not scored by `eval.final_cmd`: its score 4.0 is from `eval.cmd`. Uses of `eval.final_cmd` left: 0 of 1 (`eval.final_budget`).
+
+final_cmd ran on: ['3']
+.
+----------------------------------------------------------------------
+Ran 1 test in 10.956s
+
+OK
+</file>

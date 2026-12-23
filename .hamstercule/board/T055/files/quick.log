@@ -1,0 +1,45 @@
+J5efa84a3464e: queued, 2 job(s) ahead of it
+J5efa84a3464e: placed on pve1-gpu
+<file job="J5efa84a3464e">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+..
+</file>
+<file job="J5efa84a3464e">
+.....
+</file>
+J5efa84a3464e: running on pve1-gpu
+<file job="J5efa84a3464e">
+...
+</file>
+<file job="J5efa84a3464e">
+...
+</file>
+<file job="J5efa84a3464e">
+........................................
+</file>
+<file job="J5efa84a3464e">
+..........
+</file>
+<file job="J5efa84a3464e">
+......
+</file>
+<file job="J5efa84a3464e">
+...
+</file>
+<file job="J5efa84a3464e">
+.......
+</file>
+<file job="J5efa84a3464e">
+......
+</file>
+<file job="J5efa84a3464e">
+.....
+</file>
+<file job="J5efa84a3464e">
+...............
+</file>
+<file job="J5efa84a3464e">
+....
+109 tests in 40s on 8 workers; slowest: test_a_blind_revisit_is_told_nothing_of_the_rounds 20s, test_a_blind_pair_is_told_nothing_and_the_slot_bes 11s, test_a_control_round_tells_none_of_its_provers 10s, test_the_second_of_a_pair_waits_a_moment_for_anoth 10s, test_damaged_files_do_not_stop_replays 4s
+OK
+</file>

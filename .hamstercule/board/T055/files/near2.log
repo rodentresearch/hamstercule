@@ -1,0 +1,26 @@
+J7bd3e506707d: queued, next to start
+J7bd3e506707d: placed on pve1-gpu
+<file job="J7bd3e506707d">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J7bd3e506707d: running on pve1-gpu
+<file job="J7bd3e506707d">
+...............................................................................................................................................................
+</file>
+<file job="J7bd3e506707d">
+......
+</file>
+<file job="J7bd3e506707d">
+...
+</file>
+<file job="J7bd3e506707d">
+..
+</file>
+<file job="J7bd3e506707d">
+.......
+</file>
+<file job="J7bd3e506707d">
+.
+178 tests in 153s on 8 workers; slowest: test_from_the_password_to_a_finished_run 133s, test_joining_with_an_address_and_a_password_and_wo 97s, test_one_command_serves_a_run_and_works_it_with_lo 46s, test_an_existing_project_is_adopted_and_its_first_ 45s, test_any_agent_program_that_takes_a_prompt_can_wor 40s
+OK
+</file>
