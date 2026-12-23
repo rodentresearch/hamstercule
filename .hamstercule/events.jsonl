@@ -2000,3 +2000,4 @@
 {"t": 1798005546, "event": "compute_done", "job": "J7147589bc113", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798005547, "event": "compute_done", "job": "J22ff83e55584", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798005548, "event": "compute_job", "job": "J3d48600077c1", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T010.do"}
+{"t": 1798005563, "event": "compute_job", "job": "Jf87abbf0f5e9", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T001.do"}
