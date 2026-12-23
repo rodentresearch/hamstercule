@@ -25,6 +25,7 @@ UNIT = "ham-agent@.service"
 # a glob or a `$` would become words or code of its own: a flag outside this set is refused instead.
 SAFE = re.compile(r"[A-Za-z0-9_@%+=:,./~-]+")
 STOP_WAIT = 70          # seconds a background process gets to hand its tasks back (a node waits 30 for its agents)
+STARTUP_WAIT = 5        # seconds a service just started is watched for an exit, before it is said to be working
 
 
 def _run(*cmd) -> tuple:
@@ -121,9 +122,114 @@ def plist_data(proj, args, path) -> dict:
             "StandardOutPath": log, "StandardErrorPath": log}
 
 
+def _exit_word(code) -> str:
+    """How a program ended, in words: `code` is its exit code, or minus the signal that ended it."""
+    return f"killed by signal {-code}" if code < 0 else f"exit code {code}"
+
+
+def _systemd_health(name) -> tuple:
+    """(running, last exit) of the service `name`, as systemd has it. `running` is None when it does not say, or is
+    still starting it; the last exit is None when there was none, or it is not known. A unit that waits to be
+    started again after a crash is `activating` to systemd (sub-state auto-restart): that is not running."""
+    code, out = _run("systemctl", "--user", "show", name, "-p",
+                     "ActiveState,SubState,ExecMainCode,ExecMainStatus")
+    got = dict(line.split("=", 1) for line in out.splitlines() if "=" in line) if code == 0 else {}
+    state, last = got.get("ActiveState", ""), None
+    # ExecMainCode is how the main process ended (waitid's CLD_*): 0 not yet, 1 exited, 2 or 3 killed by a signal
+    if got.get("ExecMainCode") in ("1", "2", "3") and got.get("ExecMainStatus", "").isdigit():
+        last = int(got["ExecMainStatus"]) * (1 if got["ExecMainCode"] == "1" else -1)
+    if state in ("active", "reloading"):
+        return True, last
+    if state in ("inactive", "failed", "deactivating") or got.get("SubState", "").startswith("auto-restart"):
+        return False, last
+    return None, last
+
+
+def _launchd_health(label) -> tuple:
+    """(running, last exit) of the launchd agent `label`, as `_systemd_health`. A plist that is loaded is not an
+    agent that runs: only a pid says so. With neither a pid nor an exit it is still to be started (None)."""
+    code, out = _run("launchctl", "print", f"gui/{os.getuid()}/{label}")
+    if code == 0:
+        got = {}
+        for key, value in re.findall(r"^\s*(state|pid|last exit code|last terminating signal) = (.*)$", out, re.M):
+            got.setdefault(key, value.strip())          # the agent's own come first, then those of nested blocks
+        last = None
+        if m := re.match(r"-?\d+", got.get("last exit code", "")):     # else "(never exited)"
+            last = int(m[0])
+        if not last and (m := re.search(r"(\d+)$", got.get("last terminating signal", ""))):    # "Killed: 9"
+            last = -int(m[1])
+        if got.get("pid", "0").isdigit() and int(got.get("pid", "0")) or got.get("state") == "running":
+            return True, last
+        return (None if last is None else False), last
+    code2, out2 = _run("launchctl", "list", label)
+    if code2 == 0:
+        pid = re.search(r'"PID" = (\d+);', out2)
+        m = re.search(r'"LastExitStatus" = (\d+);', out2)              # as wait() gives it: 512 is exit code 2
+        last = None if m is None else -(int(m[1]) & 127) if int(m[1]) & 127 else int(m[1]) >> 8
+        if pid:
+            return True, last
+        return (False if last else None), last          # 0 is also what one that never ran has
+    return (False if "could not find service" in (out + out2).lower() else None), None
+
+
+def _watch(health) -> tuple:
+    """Watch a service just started for STARTUP_WAIT seconds, or until it has exited: its last (running, exit).
+    One that crashed and was started again within that time counts as exited."""
+    deadline = time.monotonic() + STARTUP_WAIT
+    while True:
+        running, last = health()
+        if last:
+            return False, last
+        if running is False or time.monotonic() >= deadline:
+            return running, last
+        time.sleep(0.25)
+
+
+def _verdict(health, take_away, logs, tail=lambda: "") -> str:
+    """What a service just started came to, in words that claim no more than was seen. One that failed is taken away
+    again, so that it is not started over and over, and is an error with its exit status."""
+    running, last = _watch(health)
+    if running:
+        return "working in the background"
+    if running is None:
+        return f"started in the background, but not seen running within {STARTUP_WAIT} seconds (look at its logs)"
+    if last == 0:
+        return "not running now: it was started in the background and finished at once, with exit code 0"
+    said = tail()
+    take_away()
+    raise HamError("the background agent did not stay up: "
+                   + (f"it ended right after it started ({_exit_word(last)})" if last else "it is not running, and "
+                      "the system gives no exit status")
+                   + ". The service was taken away again, so it does not restart over and over."
+                   + (f"\n  it said: {said}" if said else "") + f"\n  logs: {logs}")
+
+
+def _tail(log, since) -> str:
+    """The end of what was written to `log` after its first `since` bytes."""
+    try:
+        with open(log, "rb") as f:
+            f.seek(since)
+            return f.read().decode(errors="replace").strip()[-600:]
+    except OSError:
+        return ""
+
+
+def _check_sandbox(node):
+    """Refuse a service whose agent would refuse to run: one that needs a sandbox where none can be made exits at
+    once, each time it is started. A clone that joined with --no-sandbox (its node.json) needs none."""
+    from . import drive
+    try:
+        cfg = json.loads((node / "node.json").read_text())
+    except (OSError, ValueError):
+        cfg = {}
+    if not (isinstance(cfg, dict) and cfg.get("sandbox", True) is False):
+        drive.need_sandbox()
+
+
 def start(proj, harness="", parallel=1, idle=None, sandbox=True, binds=()) -> str:
     """Start the clone's standing agent in the background, to keep running. Returns what was done and how to stop.
-    One started another way before (a process, then a service) is stopped first, so there is only ever one."""
+    One started another way before (a process, then a service) is stopped first, so there is only ever one.
+    A service is registered only where its agent can run, and is an error when it exits right after its start."""
     proj = Path(proj).resolve()
     node = proj / ".ham-node"
     if not (node / "node.json").exists():
@@ -131,6 +237,8 @@ def start(proj, harness="", parallel=1, idle=None, sandbox=True, binds=()) -> st
     args = agent_args(harness, parallel, idle, sandbox, binds)
     path = os.environ.get("PATH", "")
     via = how()
+    if sandbox and via in ("systemd", "launchd"):
+        _check_sandbox(node)                    # before anything is stopped, written or registered
     for other, fn in (("systemd", _stop_systemd), ("launchd", _stop_launchd), ("process", _stop_process)):
         if other != via or via == "process":    # a process started before is replaced, not left running
             fn(proj)
@@ -147,25 +255,30 @@ def start(proj, harness="", parallel=1, idle=None, sandbox=True, binds=()) -> st
             code, out = _run("systemctl", "--user", *cmd)
             if code:
                 raise HamError(f"systemctl --user {' '.join(cmd)} failed: {out[-300:]}")
+        logs = f"journalctl --user -u '{name}' -f"
+        said = _verdict(lambda: _systemd_health(name), lambda: _stop_systemd(proj), logs)
         who = user()
         linger = _run("loginctl", "show-user", who, "-p", "Linger")[1].strip() == "Linger=yes"
-        return (f"working in the background as the systemd service {name}"
+        return (f"{said}, as the systemd service {name}"
                 + ("" if linger else f" (it stops when you log out; to keep it running: sudo loginctl enable-linger {who})")
-                + f".\n  logs: journalctl --user -u '{name}' -f\n  stop: ham agent --stop (in {proj})")
+                + f".\n  logs: {logs}\n  stop: ham agent --stop (in {proj})")
     if via == "launchd":
-        plist = _plist(proj)
+        plist, log = _plist(proj), node / "agent.log"
         plist.parent.mkdir(parents=True, exist_ok=True)
         with open(plist, "wb") as f:
             plistlib.dump(plist_data(proj, args, path), f)
         uid = os.getuid()
         _run("launchctl", "bootout", f"gui/{uid}/{_label(proj)}")
+        since = log.stat().st_size if log.exists() else 0
         code, out = _run("launchctl", "bootstrap", f"gui/{uid}", str(plist))
         if code:
             code, out = _run("launchctl", "load", "-w", str(plist))
         if code:
             raise HamError(f"launchctl could not start it: {out[-300:]}")
-        return (f"working in the background (launchd agent {_label(proj)}; it starts again when you log in).\n"
-                f"  logs: {node / 'agent.log'}\n  stop: ham agent --stop (in {proj})")
+        said = _verdict(lambda: _launchd_health(_label(proj)), lambda: _stop_launchd(proj), log,
+                        lambda: _tail(log, since))
+        return (f"{said} (launchd agent {_label(proj)}; it starts again when you log in).\n"
+                f"  logs: {log}\n  stop: ham agent --stop (in {proj})")
     log = node / "agent.log"
     with open(log, "ab") as f:
         p = subprocess.Popen([str(HAM), *args], cwd=proj, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
@@ -268,6 +381,15 @@ def stop(proj, quiet=False) -> str:
     return "; ".join(done)
 
 
+def _state(running, last) -> tuple:
+    """(active, state) for `status`: a service that is loaded but whose agent crashed is not active."""
+    if running:
+        return True, "active"
+    if running is None:
+        return None, "not confirmed"
+    return False, f"crash-looping, last {_exit_word(last)}" if last else "inactive"
+
+
 def _systemd_status(proj) -> dict | None:
     if not ((proj / ".ham-node" / "agent.env").exists() and shutil.which("systemctl") and shutil.which("systemd-escape")):
         return None
@@ -277,16 +399,9 @@ def _systemd_status(proj) -> dict | None:
     except HamError:
         return {"via": "systemd", "name": None, "active": None, "state": "not confirmed",
                 "logs": None, "linger": None, "user": who}
-    code, out = _run("systemctl", "--user", "is-active", name)
-    word = out.splitlines()[0].strip() if out else ""
-    if code == 0 and word in ("active", ""):
-        active, state = True, "active"
-    elif word in ("activating", "reloading"):
-        active, state = True, word
-    elif word in ("inactive", "failed", "deactivating"):
-        active, state = False, word
-    else:
-        active, state = None, "not confirmed"
+    active, state = _state(*_systemd_health(name))
+    if active is False and _run("systemctl", "--user", "is-failed", name)[1].strip() == "failed":
+        state = state.replace("crash-looping", "failed")        # systemd gave up on it: it is not started again
     lcode, lout = _run("loginctl", "show-user", who, "-p", "Linger")
     linger = (lout.strip() == "Linger=yes") if lcode == 0 else None
     return {"via": "systemd", "name": name, "active": active, "state": state,
@@ -298,17 +413,7 @@ def _launchd_status(proj) -> dict | None:
         return None
     label = _label(proj)
     log = str(proj / ".ham-node" / "agent.log")
-    code, out = _run("launchctl", "print", f"gui/{os.getuid()}/{label}")
-    if code == 0:
-        active, state = True, "active"
-    else:
-        code2, out2 = _run("launchctl", "list", label)
-        if code2 == 0:
-            active, state = True, "active"
-        elif "could not find service" in (out + out2).lower():
-            active, state = False, "inactive"
-        else:
-            active, state = None, "not confirmed"
+    active, state = _state(*_launchd_health(label))
     return {"via": "launchd", "name": label, "active": active, "state": state,
             "logs": log, "linger": None, "user": user()}
 

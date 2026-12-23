@@ -1,0 +1,16 @@
+== sandbox works, agent itself fails
+HamError: the background agent did not stay up: it ended right after it started (exit code 1). The service was taken away again, so it does not restart over and over.
+  it said: -node/wt/T002.do/hamstercule/cli.py", line 2881, in _agent_nodes
+    box = n.ready(False if args.no_sandbox else None, args.bind or (), args.egress, args.allow)
+  File "/home/swiftie/test/hamstercule-dev/.ham-node/wt/T002.do/hamstercule/node.py", line 2346, in ready
+    self.sync(wait=15)
+    ~~~~~~~~~^^^^^^^^^
+  File "/home/swiftie/test/hamstercule-dev/.ham-node/wt/T002.do/hamstercule/node.py", line 675, in sync
+    rc, _, err = git_rc(self.proj, "fetch", "-q", "--no-tags", self.cfg["remote"],
+                                                               ~~~~~~~~^^^^^^^^^^
+KeyError: 'remote'
+  logs: /tmp/tmp.mzdYJ6Uz1W/proj/.ham-node/agent.log
+plist left: False | status: not running
+== no sandbox on this host
+HamError: headless agents run inside a bubblewrap sandbox by default, and none can be made here: bubblewrap sandboxes run on Linux only. Install bubblewrap (`sudo apt install bubblewrap`, `sudo dnf install bubblewrap` or `sudo pacman -S bubblewrap`) and let it make user namespaces (`sudo sysctl kernel.unprivileged_userns_clone=1`; on Ubuntu 24.04 and later, an AppArmor profile for /usr/bin/bwrap with `userns,` in it). Or run the agents with no sandbox on purpose: `--no-sandbox` on `ham agent` or `ham up`, or on `ham join`, which keeps it for the clone (`"sandbox": false` in .ham-node/node.json)
+plist left: False | status: not running
