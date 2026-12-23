@@ -29,5 +29,11 @@
    "bytes": 21863
   }
  ],
- "why": "answered by T043 (completed, commit 9f23371), which landed the agy effort clamp and fallback and corrected the stale assertion at tests/test_agents.py:1820"
+ "why": "answered by T043 (completed, commit 9f23371), which landed the agy effort clamp and fallback and corrected the stale assertion at tests/test_agents.py:1820",
+ "used_by": [
+  {
+   "t": 1798018230,
+   "task": "T044"
+  }
+ ]
 }
