@@ -1,0 +1,48 @@
+J758bbcf626c0: queued, next to start
+J758bbcf626c0: placed on pve1-gpu
+J758bbcf626c0: running on pve1-gpu
+<file job="J758bbcf626c0">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+.......
+</file>
+<file job="J758bbcf626c0">
+...
+</file>
+<file job="J758bbcf626c0">
+..
+</file>
+<file job="J758bbcf626c0">
+.
+</file>
+<file job="J758bbcf626c0">
+.................
+</file>
+<file job="J758bbcf626c0">
+...........
+</file>
+<file job="J758bbcf626c0">
+.........
+</file>
+<file job="J758bbcf626c0">
+.......
+</file>
+<file job="J758bbcf626c0">
+.........
+</file>
+<file job="J758bbcf626c0">
+.......
+</file>
+<file job="J758bbcf626c0">
+.......
+</file>
+<file job="J758bbcf626c0">
+.......
+</file>
+<file job="J758bbcf626c0">
+........
+</file>
+<file job="J758bbcf626c0">
+..............
+109 tests in 28s on 4 workers; slowest: test_a_blind_revisit_is_told_nothing_of_the_rounds 6s, test_a_blind_pair_is_told_nothing_and_the_slot_bes 4s, test_a_control_round_tells_none_of_its_provers 4s, test_the_second_of_a_pair_waits_a_moment_for_anoth 3s, test_check_on_github_needs_no_wrap 2s
+OK
+</file>

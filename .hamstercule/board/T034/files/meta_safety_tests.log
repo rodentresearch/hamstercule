@@ -1,0 +1,30 @@
+J43691bcacca5: queued, 2 job(s) ahead of it
+J43691bcacca5: placed on pve1-gpu
+J43691bcacca5: running on pve1-gpu
+<file job="J43691bcacca5">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+test_ids_in_prompts_and_policy_code (tests.test_meta_safety.Memorization.test_ids_in_prompts_and_policy_code) ... ok
+test_the_examples_a_prompt_has_may_move_but_not_multiply (tests.test_meta_safety.Memorization.test_the_examples_a_prompt_has_may_move_but_not_multiply) ... ok
+test_the_holdout_is_not_named_nor_its_names_repeated (tests.test_meta_safety.Memorization.test_the_holdout_is_not_named_nor_its_names_repeated) ... ok
+test_a_rename_a_mode_or_an_undeclared_file_does_not_slip_by (tests.test_meta_safety.Paths.test_a_rename_a_mode_or_an_undeclared_file_does_not_slip_by) ...
+</file>
+<file job="J43691bcacca5">
+ok
+test_an_honest_patch_passes_and_leaves_the_repository_alone (tests.test_meta_safety.Paths.test_an_honest_patch_passes_and_leaves_the_repository_alone) ... ok
+test_symbolic_links_and_paths_out_of_the_repository (tests.test_meta_safety.Paths.test_symbolic_links_and_paths_out_of_the_repository) ... ok
+test_the_denylist_outranks_allow_paths (tests.test_meta_safety.Paths.test_the_denylist_outranks_allow_paths) ... ok
+test_what_cannot_be_judged_is_refused (tests.test_meta_safety.Paths.test_what_cannot_be_judged_is_refused) ... ok
+test_a_prompt_may_use_what_every_prompt_is_given (tests.test_meta_safety.Prompts.test_a_prompt_may_use_what_every_prompt_is_given) ... ok
+test_bloat (tests.test_meta_safety.Prompts.test_bloat) ... ok
+test_fences_stay_around_what_they_held (tests.test_meta_safety.Prompts.test_fences_stay_around_what_they_held) ... ok
+test_placeholders_stay (tests.test_meta_safety.Prompts.test_placeholders_stay) ... ok
+test_the_rules_of_a_frame_and_hidden_text (tests.test_meta_safety.Prompts.test_the_rules_of_a_frame_and_hidden_text) ... ok
+test_a_test_file_is_not_removed_hidden_or_shadowed (tests.test_meta_safety.Weakening.test_a_test_file_is_not_removed_hidden_or_shadowed) ... ok
+test_no_existing_test_is_weakened_even_where_the_run_only_notes_it (tests.test_meta_safety.Weakening.test_no_existing_test_is_weakened_even_where_the_run_only_notes_it) ... ok
+test_tests_may_be_added (tests.test_meta_safety.Weakening.test_tests_may_be_added) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 3.784s
+
+OK
+</file>
