@@ -651,3 +651,4 @@
 {"t": 1797997431, "event": "check_infra", "tasks": ["T007"], "name": "tests", "commit": "0b9175f9b5c77e7f36086486a957c75cd2b16d89", "why": "not run on the cluster", "executor": null, "rerun": true}
 {"t": 1797997431, "event": "check_ran", "name": "tests", "commit": "0b9175f9b5c77e7f36086486a957c75cd2b16d89", "ok": false, "seconds": 0.0, "reused": false}
 {"t": 1797997431, "event": "check_infra", "tasks": ["T007"], "name": "tests", "commit": "0b9175f9b5c77e7f36086486a957c75cd2b16d89", "why": "not run on the cluster", "executor": null, "rerun": false}
+{"t": 1797997435, "event": "compute_job", "job": "J9a19706610f5", "by": "hub", "gpu": false, "heavy": true, "task": null}
