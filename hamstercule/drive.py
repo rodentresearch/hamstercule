@@ -145,6 +145,7 @@ HARNESSES = {h.name: h for h in (
                     "--conversation", "{session}", "{args}"),
             bypass=("--dangerously-skip-permissions",), strip=("--mode",),
             state=("~/.gemini",),
+            read=("~/.config/antigravity",),    # its login on Linux (credential-user-scope), never written
             guarded=("config", "AGENTS.md", "GEMINI.md", "skills", "antigravity-cli/settings.json",
                      "antigravity-cli/skills", "antigravity-cli/keybindings.json", "settings.json", "extensions",
                      "commands", "trustedFolders.json",
