@@ -1,0 +1,25 @@
+J6848492b0b96: queued, 12 job(s) ahead of it
+J6848492b0b96: queued, 11 job(s) ahead of it
+J6848492b0b96: queued, 9 job(s) ahead of it
+J6848492b0b96: queued, 7 job(s) ahead of it
+J6848492b0b96: queued, 4 job(s) ahead of it
+J6848492b0b96: queued, next to start
+J6848492b0b96: placed on pve2-gpu
+J6848492b0b96: running on pve2-gpu
+<file job="J6848492b0b96">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+<file job="J6848492b0b96">
+.....
+</file>
+<file job="J6848492b0b96">
+...............
+</file>
+<file job="J6848492b0b96">
+.
+</file>
+<file job="J6848492b0b96">
+...
+24 tests in 8s on 4 workers; slowest: test_failures 4s, test_a_step_that_hangs_is_ended 3s, test_a_good_patch_passes_and_the_repository_is_as_ 2s, test_one_step_cannot_change_the_next_one_s_files 2s, test_nor_by_several_processes 2s
+OK
+</file>

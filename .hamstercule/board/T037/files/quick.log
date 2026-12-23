@@ -1,0 +1,36 @@
+Jbd4843c859f7: queued, 11 job(s) ahead of it
+Jbd4843c859f7: queued, 10 job(s) ahead of it
+Jbd4843c859f7: queued, 8 job(s) ahead of it
+Jbd4843c859f7: queued, 6 job(s) ahead of it
+Jbd4843c859f7: queued, 3 job(s) ahead of it
+Jbd4843c859f7: placed on pve2-gpu
+Jbd4843c859f7: running on pve2-gpu
+<file job="Jbd4843c859f7">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+<file job="Jbd4843c859f7">
+.............
+</file>
+<file job="Jbd4843c859f7">
+..............
+</file>
+<file job="Jbd4843c859f7">
+.............
+</file>
+<file job="Jbd4843c859f7">
+.............
+</file>
+<file job="Jbd4843c859f7">
+............
+</file>
+<file job="Jbd4843c859f7">
+...........
+</file>
+<file job="Jbd4843c859f7">
+.............
+</file>
+<file job="Jbd4843c859f7">
+....................
+109 tests in 18s on 4 workers; slowest: test_a_blind_revisit_is_told_nothing_of_the_rounds 3s, test_a_control_round_tells_none_of_its_provers 2s, test_a_blind_pair_is_told_nothing_and_the_slot_bes 2s, test_the_second_of_a_pair_waits_a_moment_for_anoth 2s, test_a_revisit_spends_one_slot_on_an_open_directio 1s
+OK
+</file>

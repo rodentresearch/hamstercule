@@ -1,0 +1,34 @@
+Jf0516f28c131: queued, next to start
+Jf0516f28c131: placed on pve2-gpu
+<file job="Jf0516f28c131">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+Jf0516f28c131: running on pve2-gpu
+<file job="Jf0516f28c131">
+{
+ "status": "passed",
+ "ok": true,
+ "reason": "",
+ "base": "25df84a2b7d307d1af946072e3709dcc97e3a65f",
+ "tree": "7df19051f2937f53b742dcfa1d11990ed2321acb",
+ "steps": [
+  {
+   "name": "import",
+   "exit": 0,
+   "timed_out": null,
+   "seconds": 0.7,
+   "stdout": "\n\noptions:\n  -h, --help            show this help message and exit\n  -C DIR                repository root (default: search upward for\n                        .hamstercule/)\nham-meta-replay: imported\n",
+   "stderr": ""
+  },
+  {
+   "name": "security",
+   "exit": 0,
+   "timed_out": null,
+   "seconds": 27.2,
+   "stdout": "",
+   "stderr": "........................\n----------------------------------------------------------------------\nRan 24 tests in 26.488s\n\nOK\n"
+  }
+ ]
+}
+status: ''
+</file>
