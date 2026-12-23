@@ -1,0 +1,29 @@
+Ja4816ad8bdd0: queued, 1 job(s) ahead of it
+Ja4816ad8bdd0: placed on pve1-gpu
+<file job="Ja4816ad8bdd0">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+test_above_zero_is_better_in_both_modes (tests.test_stat_gates.Bootstrap.test_above_zero_is_better_in_both_modes) ... ok
+test_bad_input_is_refused (tests.test_stat_gates.Bootstrap.test_bad_input_is_refused) ... ok
+test_matches_the_exact_interval (tests.test_stat_gates.Bootstrap.test_matches_the_exact_interval) ... ok
+test_pairing_removes_the_spread_between_seeds (tests.test_stat_gates.Bootstrap.test_pairing_removes_the_spread_between_seeds) ... ok
+test_same_seed_same_interval (tests.test_stat_gates.Bootstrap.test_same_seed_same_interval) ... ok
+test_unpaired_takes_unequal_lengths (tests.test_stat_gates.Bootstrap.test_unpaired_takes_unequal_lengths) ... ok
+test_bad_input_is_refused (tests.test_stat_gates.Gates.test_bad_input_is_refused) ... ok
+test_ceilings (tests.test_stat_gates.Gates.test_ceilings) ... ok
+test_every_gate_is_named (tests.test_stat_gates.Gates.test_every_gate_is_named) ... ok
+test_improvement_passes_in_both_modes (tests.test_stat_gates.Gates.test_improvement_passes_in_both_modes) ... ok
+test_lucky_seed_is_rejected_by_the_bootstrap_alone (tests.test_stat_gates.Gates.test_lucky_seed_is_rejected_by_the_bootstrap_alone) ... ok
+test_min_delta_is_strict (tests.test_stat_gates.Gates.test_min_delta_is_strict) ... ok
+test_one_score_a_side_is_no_evidence (tests.test_stat_gates.Gates.test_one_score_a_side_is_no_evidence) ... ok
+test_secondary_score (tests.test_stat_gates.Gates.test_secondary_score) ... ok
+test_bad_input_spends_nothing (tests.test_stat_gates.Holdout.test_bad_input_spends_nothing) ... ok
+test_damaged_record_is_refused (tests.test_stat_gates.Holdout.test_damaged_record_is_refused) ... ok
+test_entries_cannot_be_changed_from_outside (tests.test_stat_gates.Holdout.test_entries_cannot_be_changed_from_outside) ... ok
+test_saved_budget_stays_spent (tests.test_stat_gates.Holdout.test_saved_budget_stays_spent) ... ok
+test_single_use (tests.test_stat_gates.Holdout.test_single_use) ... ok
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.099s
+
+OK
+</file>

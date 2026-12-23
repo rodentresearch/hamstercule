@@ -1,0 +1,38 @@
+Jd28935dea423: queued, 1 job(s) ahead of it
+Jd28935dea423: placed on pve1-gpu
+<file job="Jd28935dea423">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+..........
+</file>
+<file job="Jd28935dea423">
+.
+</file>
+Jd28935dea423: running on pve1-gpu
+<file job="Jd28935dea423">
+.
+</file>
+<file job="Jd28935dea423">
+.
+</file>
+<file job="Jd28935dea423">
+..
+</file>
+<file job="Jd28935dea423">
+...................................
+</file>
+<file job="Jd28935dea423">
+................
+</file>
+<file job="Jd28935dea423">
+.............
+</file>
+<file job="Jd28935dea423">
+..................
+</file>
+<file job="Jd28935dea423">
+............
+----------------------------------------------------------------------
+Ran 109 tests in 22.515s
+
+OK
+</file>
