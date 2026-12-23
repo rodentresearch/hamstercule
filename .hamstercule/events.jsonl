@@ -2806,3 +2806,5 @@
 {"t": 1798016035, "event": "context_scored", "task": "T035.do", "attempt": 1, "arms": {"seed": false, "map": false, "skill": true, "context": true, "refocus": true}, "handed": 2, "used": 0, "chars": 710, "used_chars": 0, "off_task": 0.1034, "longest_off": 1}
 {"t": 1798016035, "event": "submitted", "task": "T035.do", "node": "swiftie-f9cb8e7a", "sha": "bb115675fa3fc0e4ec084881ca7f0a4119078c10"}
 {"t": 1798016035, "event": "compute_job", "job": "J1a3851b8cc9e", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798016316, "event": "compute_done", "job": "J1a3851b8cc9e", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798016316, "event": "check_ran", "name": "tests", "commit": "3e868bd580919bba59667eea0c5637da14d3c138", "ok": true, "seconds": 275, "reused": false}
