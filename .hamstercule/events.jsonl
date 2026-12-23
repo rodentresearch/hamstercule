@@ -2849,3 +2849,4 @@
 {"t": 1798016994, "event": "task_split", "task": "T036", "into": ["T043"], "by": "swiftie-f9cb8e7a"}
 {"t": 1798016994, "event": "steered", "task": "T042", "node": "swiftie-f9cb8e7a", "target": "T036", "action": "split"}
 {"t": 1798016995, "event": "task_open", "task": "T043.do", "cap": "build", "arms": {"seed": false, "map": false, "skill": true, "context": false, "refocus": true}}
+{"t": 1798016995, "event": "leased", "task": "T043.do", "node": "swiftie-f9cb8e7a"}

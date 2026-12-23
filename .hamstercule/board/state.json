@@ -982,16 +982,16 @@
    "self_check": false
   },
   "T043.do": {
-   "state": "open",
+   "state": "leased",
    "attempt": 1,
    "try": 1,
    "for": 1,
    "item": "T043",
-   "node": null,
-   "lease": null,
-   "until": 0,
+   "node": "swiftie-f9cb8e7a",
+   "lease": "9c5f71f6",
+   "until": 1798022394,
    "expiries": 0,
-   "base": null,
+   "base": "2d747bad462a2872418e483620440608e336d8c6",
    "sub": null,
    "opened": 1798016994,
    "errors": [],
@@ -1384,7 +1384,9 @@
     "skill": true,
     "context": false,
     "refocus": true
-   }
+   },
+   "leased_at": 1798016994,
+   "self_check": false
   }
  },
  "triaged": 1798016966
