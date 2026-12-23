@@ -40,11 +40,30 @@
    "approved": "f90199b84955c5ff"
   },
   "T004": {
-   "state": "open",
+   "state": "checking",
    "attempt": 1,
    "why": [],
    "reviews": [],
-   "approved": "0a39aab333853ba4"
+   "approved": "0a39aab333853ba4",
+   "brought": {
+    "by": "swiftie-f9cb8e7a",
+    "sub": "9cadfc426e96da096829ffc6b6db6a8cb23c76e2"
+   },
+   "briefed": [],
+   "used": [],
+   "seeded": {
+    "files": [
+     "install.sh",
+     "deploy/README.md",
+     "INFO.md",
+     "hamstercule/hubs.py",
+     "skills/join/SKILL.md"
+    ],
+    "off": false
+   },
+   "sub": "9cadfc426e96da096829ffc6b6db6a8cb23c76e2",
+   "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
+   "by": "swiftie-f9cb8e7a"
   }
  },
  "blocked": "",
@@ -704,17 +723,17 @@
    "self_check": false
   },
   "T004.do": {
-   "state": "leased",
+   "state": "done",
    "attempt": 1,
    "try": 1,
    "for": 1,
    "item": "T004",
    "node": "swiftie-f9cb8e7a",
    "lease": "ab5104c7",
-   "until": 1798000732,
+   "until": 0,
    "expiries": 0,
    "base": "fd100be05db24edfd2ca5782e3a8fd06746f324b",
-   "sub": null,
+   "sub": "9cadfc426e96da096829ffc6b6db6a8cb23c76e2",
    "opened": 1797995165,
    "errors": [],
    "last_node": null,
@@ -1017,7 +1036,12 @@
     "refocus": true
    },
    "leased_at": 1797995332,
-   "self_check": false
+   "self_check": false,
+   "expired_in_a_row": 0,
+   "given_back": {},
+   "node_not_before": {},
+   "not_before_node": null,
+   "used": []
   }
  }
 }
