@@ -1,0 +1,66 @@
+## throwaway HOME
+probe: Probe(level='full', drop=(), error='')
+...../usr/lib/python3.13/subprocess.py:1140: ResourceWarning: subprocess 1570 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.
+----------------------------------------------------------------------
+Ran 6 tests in 0.777s
+
+OK
+exit 0
+test_completed_answers_and_landed_retries_retire_but_keep_local_evidence (tests.test_team.ServedCode.test_completed_answers_and_landed_retries_retire_but_keep_local_evidence) ... ok
+test_completed_task_branches_retire_only_after_their_landing_reaches_upstream (tests.test_team.ServedCode.test_completed_task_branches_retire_only_after_their_landing_reaches_upstream) ... ok
+test_joining_with_an_address_and_a_password_and_working_through_the_hub_alone (tests.test_team.ServedCode.test_joining_with_an_address_and_a_password_and_working_through_the_hub_alone) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 14.703s
+
+OK
+exit 0
+HOME after:
+/tmp/tmp.VFNDMxqpeY
+## real HOME
+probe: Probe(level='full', drop=(), error='')
+...../usr/lib/python3.13/subprocess.py:1140: ResourceWarning: subprocess 5149 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.
+----------------------------------------------------------------------
+Ran 6 tests in 0.811s
+
+OK
+exit 0
+...
+----------------------------------------------------------------------
+Ran 3 tests in 15.252s
+
+OK
+exit 0
+ls: cannot access '/home/swiftie/hamstercule-runs': No such file or directory
+## bwrap that fails, first on PATH
+probe: Probe(level='', drop=(), error='bubblewrap is installed but cannot make a sandbox here: no sandbox here')
+...../usr/lib/python3.13/subprocess.py:1140: ResourceWarning: subprocess 8718 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.
+----------------------------------------------------------------------
+Ran 6 tests in 0.799s
+
+OK
+exit 0
+## same, test_join_summary as before the change
+F
+======================================================================
+FAIL: test_join_prints_summary_block_from_hub_and_service_without_secrets (tests.zz_old_summary.JoinSummary.test_join_prints_summary_block_from_hub_and_service_without_secrets)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/swiftie/test/hamstercule-dev/.ham-node/wt/T006.do/tests/zz_old_summary.py", line 86, in test_join_prints_summary_block_from_hub_and_service_without_secrets
+    self.assertEqual(rc, 0)
+    ~~~~~~~~~~~~~~~~^^^^^^^
+AssertionError: 1 != 0
+
+----------------------------------------------------------------------
+Ran 1 test in 0.798s
+
+FAILED (failures=1)

@@ -1,0 +1,39 @@
+.F.../usr/lib/python3.13/subprocess.py:1140: ResourceWarning: subprocess 399 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.
+======================================================================
+FAIL: test_default_folder_is_not_here_and_uses_project_harness_when_taken (tests.test_join_choice.JoinChoice.test_default_folder_is_not_here_and_uses_project_harness_when_taken)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/swiftie/test/hamstercule-dev/.ham-node/wt/T006.do/tests/test_join_choice.py", line 150, in test_default_folder_is_not_here_and_uses_project_harness_when_taken
+    self.assertEqual(cloned, [home / "hamstercule-agy-3", home / "hamstercule-agy-4"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [PosixPath('/tmp/tmp.5x3b8ysrvL/hamstercule-runs/hamstercule'[64 chars]gy')] != [PosixPath('/tmp/tmpxbu8fvvy/hamstercule-agy-3'), PosixPath('[32 chars]-4')]
+
+First differing element 0:
+PosixPath('/tmp/tmp.5x3b8ysrvL/hamstercule-runs/hamstercule')
+PosixPath('/tmp/tmpxbu8fvvy/hamstercule-agy-3')
+
+- [PosixPath('/tmp/tmp.5x3b8ysrvL/hamstercule-runs/hamstercule'),
+-  PosixPath('/tmp/tmp.5x3b8ysrvL/hamstercule-runs/hamstercule-agy')]
++ [PosixPath('/tmp/tmpxbu8fvvy/hamstercule-agy-3'),
++  PosixPath('/tmp/tmpxbu8fvvy/hamstercule-agy-4')]
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.826s
+
+FAILED (failures=1)
+..E
+======================================================================
+ERROR: test_joining_with_an_address_and_a_password_and_working_through_the_hub_alone (tests.test_team.ServedCode.test_joining_with_an_address_and_a_password_and_working_through_the_hub_alone)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/swiftie/test/hamstercule-dev/.ham-node/wt/T006.do/tests/test_team.py", line 1349, in test_joining_with_an_address_and_a_password_and_working_through_the_hub_alone
+    proj = next(p for p in home.iterdir() if not p.name.startswith("."))
+StopIteration
+
+----------------------------------------------------------------------
+Ran 3 tests in 3.239s
+
+FAILED (errors=1)
