@@ -349,7 +349,8 @@ def blob_path(ws, sha):
 def put_blob(ws, data) -> str:
     """Store an attachment by the hash of its content: `data` is bytes, or a binary file to read to its end (an
     upload, streamed). Two uploads at once each write a file of their own and move it into place whole, so a
-    reader never sees half of one, whichever finishes first."""
+    reader never sees half of one, whichever finishes first. Each upload counts as `waiting` until a compute job is
+    sent with it (`claim`): the end of another job with the same files does not remove it in between."""
     d = ws.p("library", "blobs")
     d.mkdir(parents=True, exist_ok=True)
     h = hashlib.sha256()
@@ -366,8 +367,16 @@ def put_blob(ws, data) -> str:
         os.chmod(tmp, 0o644)
         sha = h.hexdigest()
         f = blob_path(ws, sha)
-        if not f.exists():
-            os.replace(tmp, f)
+        with ws.lock():
+            if f.exists():
+                os.utime(f)                 # its day of grace starts again
+            else:
+                os.replace(tmp, f)
+            table = uploads(ws)
+            rec = table.setdefault(sha, {"bytes": f.stat().st_size, "owners": {}})
+            rec["waiting"] = rec.get("waiting", 0) + 1
+            rec.pop("spent", None)
+            ws.write_json(ws.p("local", "blobs.json"), table)
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp)
@@ -375,10 +384,13 @@ def put_blob(ws, data) -> str:
 
 
 BLOB_GRACE = 86400     # seconds an upload may wait to be attached to an entry before it is removed
+SPENT_GRACE = 300      # seconds the files of a compute job are kept after it ended, for one sent again with them
 
 
 def uploads(ws) -> dict:
-    """{sha256: {"bytes": n, "owners": {owner: when}}}: who uploaded each attachment, on the hub machine alone."""
+    """{sha256: {"bytes": n, "owners": {owner: when}, "waiting": n, "spent": when}}: who uploaded each attachment,
+    how many of its uploads no compute job was sent with yet, and when the last job that used it ended (`release`).
+    On the hub machine alone."""
     got = ws.read_json(ws.p("local", "blobs.json"), {})
     return got if isinstance(got, dict) else {}
 
@@ -397,20 +409,47 @@ def charge(ws, sha, owner, n, quota, now):
     rec = table.get(sha) or {"bytes": n, "owners": {}}
     if owner not in rec["owners"]:
         if quota and used(ws, owner, table) + n > quota:
-            if not rec["owners"] and sha not in referenced(ws):
+            rec["waiting"] = max(0, rec.get("waiting", 0) - 1)
+            if not rec["owners"] and not rec["waiting"] and sha not in referenced(ws):
                 with contextlib.suppress(FileNotFoundError):
                     blob_path(ws, sha).unlink()
+                table.pop(sha, None)
+            ws.write_json(ws.p("local", "blobs.json"), table)
             raise HamError(f"{owner}'s attachments would take more than team.blob_quota_mb "
-                           f"({quota // (1024 * 1024)} MB) on the hub; attachments no entry uses are removed after a "
-                           "day")
-        rec["owners"][owner] = now
+                           f"({quota // (1024 * 1024)} MB) on the hub; a compute job's files stop counting when the "
+                           "job ends, and uploads no entry or job uses are removed after a day")
+    rec["owners"][owner] = now
     rec["bytes"] = n
     table[sha] = rec
     ws.write_json(ws.p("local", "blobs.json"), table)
 
 
+def claim(ws, sha):
+    """A compute job was sent with this upload: it no longer waits for one. The caller holds the lock."""
+    table = uploads(ws)
+    if sha in table:
+        table[sha]["waiting"] = max(0, table[sha].get("waiting", 0) - 1)
+        table[sha].pop("spent", None)
+        ws.write_json(ws.p("local", "blobs.json"), table)
+
+
+def release(ws, ended, now):
+    """The compute jobs with these files have ended: the files stop counting against their owners now, and go
+    SPENT_GRACE seconds later. Not those that something still uses, or that were uploaded again for a job not sent
+    yet. The caller holds the lock."""
+    table = uploads(ws)
+    fresh = [s for s in ended if s in table and not table[s].get("waiting") and "spent" not in table[s]]
+    fresh = set(fresh) - referenced(ws) if fresh else ()
+    for sha in fresh:
+        table[sha].update(owners={}, spent=now)
+    if fresh:
+        ws.write_json(ws.p("local", "blobs.json"), table)
+    if any(r.get("spent", now) < now - SPENT_GRACE for r in table.values()):
+        collect(ws, now)
+
+
 def referenced(ws) -> set:
-    """Blobs something still uses: library entries' attachments, and compute jobs' files and outputs."""
+    """Blobs something still uses: library entries' attachments, live compute jobs' files, and jobs' outputs."""
     from .compute import Broker
     return ({a.get("sha256") for e in entries(ws) for a in e.get("attachments") or [] if isinstance(a, dict)}
             | Broker(ws).referenced())
@@ -418,18 +457,26 @@ def referenced(ws) -> set:
 
 def collect(ws, now, grace=BLOB_GRACE) -> int:
     """Remove attachments no library entry uses that were uploaded more than `grace` seconds ago: an upload
-    never shared would otherwise stay for good. Returns how many went. The caller holds the lock."""
+    never shared would otherwise stay for good. The files of an ended compute job go after SPENT_GRACE. Returns
+    how many went. The caller holds the lock."""
     d = ws.p("library", "blobs")
     if not d.is_dir():
         return 0
     keep, table, gone = referenced(ws), uploads(ws), 0
     for f in d.iterdir():
-        if f.name.startswith(".") or f.name in keep:
+        if f.name.startswith("."):
             continue
         rec = table.get(f.name) or {}
+        if f.name in keep:
+            rec.pop("spent", None)          # an entry took it up since
+            continue
         when = max((rec.get("owners") or {}).values(), default=None)
         with contextlib.suppress(OSError):
-            if (when if when is not None else f.stat().st_mtime) < now - grace:
+            if "spent" in rec:
+                old = rec["spent"] < now - SPENT_GRACE
+            else:
+                old = (when if when is not None else f.stat().st_mtime) < now - grace
+            if old:
                 f.unlink()
                 table.pop(f.name, None)
                 gone += 1
