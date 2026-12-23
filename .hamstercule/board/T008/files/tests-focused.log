@@ -1,0 +1,21 @@
+J1194df29c1ed: queued, next to start
+J1194df29c1ed: placed on pve1-gpu
+<file job="J1194df29c1ed">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+..
+</file>
+<file job="J1194df29c1ed">
+...
+</file>
+J1194df29c1ed: running on pve1-gpu
+<file job="J1194df29c1ed">
+...
+</file>
+<file job="J1194df29c1ed">
+.........
+</file>
+<file job="J1194df29c1ed">
+......................................................
+71 tests in 20s on 8 workers; slowest: test_a_hostile_marker_is_marked_as_data_wherever_i 18s, test_cli 7s, test_two_provers_of_a_round_do_not_take_the_same_a 7s, test_a_blind_revisit_is_told_nothing_of_the_rounds 6s, test_a_control_round_tells_none_of_its_provers 4s
+OK
+</file>

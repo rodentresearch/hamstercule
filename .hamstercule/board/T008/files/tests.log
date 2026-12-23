@@ -1,0 +1,209 @@
+J1fc779005e9d: queued, next to start
+J1fc779005e9d: placed on pve1-gpu
+<file job="J1fc779005e9d">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+..
+</file>
+J1fc779005e9d: running on pve1-gpu
+<file job="J1fc779005e9d">
+...
+</file>
+<file job="J1fc779005e9d">
+...
+</file>
+<file job="J1fc779005e9d">
+.........
+</file>
+<file job="J1fc779005e9d">
+.........................................................F.......FFFFFF.
+89 tests in 21s on 8 workers; slowest: test_a_hostile_marker_is_marked_as_data_wherever_i 18s, test_cli 7s, test_two_provers_of_a_round_do_not_take_the_same_a 7s, test_a_blind_revisit_is_told_nothing_of_the_rounds 6s, test_a_blind_pair_is_told_nothing_and_the_slot_bes 4s
+
+==== FAILED test_join_choice.JoinChoice.test_default_folder_is_not_here_and_uses_project_harness_when_taken
+---- its errors
+F
+======================================================================
+FAIL: test_default_folder_is_not_here_and_uses_project_harness_when_taken (test_join_choice.JoinChoice.test_default_folder_is_not_here_and_uses_project_harness_when_taken)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_join_choice.py", line 150, in test_default_folder_is_not_here_and_uses_project_harness_when_taken
+    self.assertEqual(cloned, [home / "hamstercule-agy-3", home / "hamstercule-agy-4"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [PosixPath('/tmp/hamstercule-runs/hamstercule'), PosixPath[37 chars]gy')] != [PosixPath('/tmp/tmpjksizp6v/hamstercule-agy-3'), PosixPat[35 chars]-4')]
+
+First differing element 0:
+PosixPath('/tmp/hamstercule-runs/hamstercule')
+PosixPath('/tmp/tmpjksizp6v/hamstercule-agy-3')
+
+- [PosixPath('/tmp/hamstercule-runs/hamstercule'),
++ [PosixPath('/tmp/tmpjksizp6v/hamstercule-agy-3'),
+-  PosixPath('/tmp/hamstercule-runs/hamstercule-agy')]
+?                  ^^  ^^^^^^^^^^^^
+
++  PosixPath('/tmp/tmpjksizp6v/hamstercule-agy-4')]
+?                  ^ +++ ^^^^^                ++
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.056s
+
+FAILED (failures=1)
+
+
+==== FAILED test_install_reuse.InstallReuse.test_a_ham_that_does_not_work_is_replaced
+---- its errors
+FFF
+======================================================================
+FAIL: test_a_ham_that_does_not_work_is_replaced (test_install_reuse.InstallReuse.test_a_ham_that_does_not_work_is_replaced) (target=PosixPath('/tmp/tmp5suc_n4d/broken/bin/ham'))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 84, in test_a_ham_that_does_not_work_is_replaced
+    self.assert_fresh(self.install())
+                      ~~~~~~~~~~~~^^
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+======================================================================
+FAIL: test_a_ham_that_does_not_work_is_replaced (test_install_reuse.InstallReuse.test_a_ham_that_does_not_work_is_replaced) (target=PosixPath('/tmp/tmp5suc_n4d/other/bin/ham'))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 84, in test_a_ham_that_does_not_work_is_replaced
+    self.assert_fresh(self.install())
+                      ~~~~~~~~~~~~^^
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+======================================================================
+FAIL: test_a_ham_that_does_not_work_is_replaced (test_install_reuse.InstallReuse.test_a_ham_that_does_not_work_is_replaced) (target=PosixPath('/tmp/tmp5suc_n4d/gone'))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 84, in test_a_ham_that_does_not_work_is_replaced
+    self.assert_fresh(self.install())
+                      ~~~~~~~~~~~~^^
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.093s
+
+FAILED (failures=3)
+
+
+==== FAILED test_install_reuse.InstallReuse.test_a_working_linked_clone_is_reused
+---- its errors
+F
+======================================================================
+FAIL: test_a_working_linked_clone_is_reused (test_install_reuse.InstallReuse.test_a_working_linked_clone_is_reused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 60, in test_a_working_linked_clone_is_reused
+    said = self.install()
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.043s
+
+FAILED (failures=1)
+
+
+==== FAILED test_install_reuse.InstallReuse.test_a_working_wrapper_file_is_reused
+---- its errors
+F
+======================================================================
+FAIL: test_a_working_wrapper_file_is_reused (test_install_reuse.InstallReuse.test_a_working_wrapper_file_is_reused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 70, in test_a_working_wrapper_file_is_reused
+    self.assertIn("RAN mine: join", self.install())
+                                    ~~~~~~~~~~~~^^
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.043s
+
+FAILED (failures=1)
+
+
+==== FAILED test_install_reuse.InstallReuse.test_ham_home_set_clones_there
+---- its errors
+F
+======================================================================
+FAIL: test_ham_home_set_clones_there (test_install_reuse.InstallReuse.test_ham_home_set_clones_there)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 88, in test_ham_home_set_clones_there
+    self.assert_fresh(self.install(HAM_HOME=str(self.tmp / "own")), self.tmp / "own")
+                      ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.041s
+
+FAILED (failures=1)
+
+
+==== FAILED test_install_reuse.InstallReuse.test_nothing_installed_clones
+---- its errors
+F
+======================================================================
+FAIL: test_nothing_installed_clones (test_install_reuse.InstallReuse.test_nothing_installed_clones)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 75, in test_nothing_installed_clones
+    self.assert_fresh(self.install())
+                      ~~~~~~~~~~~~^^
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.030s
+
+FAILED (failures=1)
+
+
+==== FAILED test_install_reuse.InstallReuse.test_the_default_clone_is_still_updated
+---- its errors
+F
+======================================================================
+FAIL: test_the_default_clone_is_still_updated (test_install_reuse.InstallReuse.test_the_default_clone_is_still_updated)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 91, in test_the_default_clone_is_still_updated
+    self.install()
+    ~~~~~~~~~~~~^^
+  File "/home/ham/.cache/hamstercule/executor/ham-job-J1fc779005e9d-1d8mna3p/files/tests/test_install_reuse.py", line 50, in install
+    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : install.sh: joining needs curl: install it, then run this again
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.029s
+
+FAILED (failures=1)
+
+FAILED (7)
+</file>
