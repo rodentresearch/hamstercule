@@ -1,0 +1,15 @@
+{
+ "id": "T015.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T015/report.md"
+ },
+ "ctx": {
+  "item": "T015",
+  "part": "do",
+  "kind": "do",
+  "title": "Avoid hanging test_compute_cluster on small /tmp tmpfs and give pve-hub.sh units a disk-backed TMPDIR",
+  "difficulty": "easy"
+ }
+}

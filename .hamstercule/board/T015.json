@@ -1,0 +1,20 @@
+{
+ "id": "T015",
+ "title": "Avoid hanging test_compute_cluster on small /tmp tmpfs and give pve-hub.sh units a disk-backed TMPDIR",
+ "body": "On Debian 13 with 2 GB RAM, /tmp is mounted as a 988 MB tmpfs. Because hamstercule/compute.py defaults executors to min_free_gb = 5.0 and tests/test_compute_cluster.py's CLUSTER fixture did not override min_free_gb, all Cluster tests stalled forever waiting for 0.9 GB >= 5.0 GB free disk space (causing test_two_light_jobs_overlap to fail after 15s and follow_job tests to hang until check_timeout).\n\nFix both layers cleanly:\n1. In tests/test_compute_cluster.py, set min_free_gb = 0 on the test executors in CLUSTER (while keeping dedicated low-disk tests testing explicit positive min_free_gb values unchanged).\n2. In deploy/pve-hub.sh, create a per-user disk-backed tmp dir (e.g. $home/tmp owned by $user with mode 0700), add Environment=TMPDIR=$home/tmp to the generated systemd unit, and include $home/tmp in ReadWritePaths.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797996826,
+ "scope": [
+  "tests/test_compute_cluster.py",
+  "deploy/pve-hub.sh"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "CLUSTER in tests/test_compute_cluster.py sets min_free_gb = 0 on test executors so Cluster tests do not stall forever waiting for 5 GB free when /tmp is a small tmpfs (e.g. 988 MB on a 2 GB Debian 13 VM or bwrap --tmpfs /tmp)",
+  "Existing low-disk / min_free_gb unit tests in tests/test_compute_cluster.py continue to test explicit non-zero min_free_gb thresholds accurately",
+  "deploy/pve-hub.sh creates a disk-backed tmp directory for the hub service, sets Environment=TMPDIR=..., and includes it in ReadWritePaths so hub checks do not run inside RAM-backed /tmp tmpfs"
+ ]
+}
