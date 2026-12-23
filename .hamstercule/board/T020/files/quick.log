@@ -1,0 +1,40 @@
+Jf966ec702e69: queued, 1 job(s) ahead of it
+Jf966ec702e69: queued, next to start
+Jf966ec702e69: running on pve1-gpu
+<file job="Jf966ec702e69">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+..........
+</file>
+<file job="Jf966ec702e69">
+...
+</file>
+<file job="Jf966ec702e69">
+..
+</file>
+<file job="Jf966ec702e69">
+..............................
+----------------------------------------------------------------------
+Ran 45 tests in 14.411s
+
+OK
+</file>
+J065833c5ed4d: queued, 3 job(s) ahead of it
+J065833c5ed4d: queued, 2 job(s) ahead of it
+J065833c5ed4d: running on pve1-gpu
+<file job="J065833c5ed4d">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+......................
+</file>
+<file job="J065833c5ed4d">
+................
+</file>
+<file job="J065833c5ed4d">
+.................
+</file>
+<file job="J065833c5ed4d">
+.........
+----------------------------------------------------------------------
+Ran 64 tests in 7.934s
+
+OK
+</file>

@@ -1,0 +1,27 @@
+Jde94b7ffc465: queued, 2 job(s) ahead of it
+Jde94b7ffc465: queued, 1 job(s) ahead of it
+<file job="Jde94b7ffc465">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+test_a_set_of_programs_has_a_fixed_order (tests.test_routing.Fallback.test_a_set_of_programs_has_a_fixed_order) ... ok
+test_absent_program (tests.test_routing.Fallback.test_absent_program) ... ok
+test_cooling_down (tests.test_routing.Fallback.test_cooling_down) ... ok
+test_cooling_down_outweighs_the_family (tests.test_routing.Fallback.test_cooling_down_outweighs_the_family) ... ok
+test_families_agree_with_the_drivers (tests.test_routing.Fallback.test_families_agree_with_the_drivers) ... ok
+test_other_family_for_a_check (tests.test_routing.Fallback.test_other_family_for_a_check) ... ok
+test_stdlib_only (tests.test_routing.Plain.test_stdlib_only) ... ok
+test_toml_and_json_give_the_same_policy_and_keep_it (tests.test_routing.Plain.test_toml_and_json_give_the_same_policy_and_keep_it) ... ok
+test_wildcards (tests.test_routing.Plain.test_wildcards) ... ok
+test_a_models_table_as_defaults (tests.test_routing.Precedence.test_a_models_table_as_defaults) ... ok
+test_defaults_fill_only_what_the_rule_leaves_out (tests.test_routing.Precedence.test_defaults_fill_only_what_the_rule_leaves_out) ... ok
+test_most_specific_wins_whatever_the_order (tests.test_routing.Precedence.test_most_specific_wins_whatever_the_order) ... ok
+test_ties_go_to_the_first_declared (tests.test_routing.Precedence.test_ties_go_to_the_first_declared) ... ok
+test_unsaid_difficulty_matches_no_rule_that_asks_for_one (tests.test_routing.Precedence.test_unsaid_difficulty_matches_no_rule_that_asks_for_one) ... ok
+test_bad_policies (tests.test_routing.Validation.test_bad_policies) ... ok
+test_bad_requests (tests.test_routing.Validation.test_bad_requests) ... ok
+test_bad_rules (tests.test_routing.Validation.test_bad_rules) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 0.007s
+
+OK
+</file>
