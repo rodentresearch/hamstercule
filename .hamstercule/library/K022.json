@@ -1,0 +1,34 @@
+{
+ "id": "K022",
+ "kind": "lesson",
+ "title": "Add opt-in [ablation] config.toml schema and validation in ws.py: failed its check `tests`",
+ "summary": "The check `tests` failed (timed out after 600s) on the change merged onto the integration branch.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T040.do"
+ ],
+ "by": "hub",
+ "owner": "hub",
+ "t": 1798013006,
+ "status": "open",
+ "chars": 144,
+ "supersedes": [],
+ "trust": "provisional",
+ "behind": [
+  "CrippledJevil-72fa751a",
+  "swiftie-f9cb8e7a"
+ ],
+ "origin": {
+  "node": "hub",
+  "owner": "hub",
+  "hub": true,
+  "task": "T040.do",
+  "commit": "b31a332086f73dd18c03aa1adab769e8e19687d7"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
