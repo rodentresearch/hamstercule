@@ -100,6 +100,9 @@ def metric_line(ws):
     line = f"The score comes from the frozen evaluator; {'higher' if mode == 'max' else 'lower'} is better."
     if e["min_delta"]:
         line += f" A new champion must beat the old one by more than {e['min_delta']} (the noise floor)."
+    if e["noise_gate"]:
+        line += (f" A new champion must be better than the old one by more than noise: the {100 * e['noise_confidence']:g}% "
+                 f"interval of its gain, from at least {e['noise_samples']} scores a side, has to lie above 0.")
     if e.get("target") is not None:
         line += f" Target: {e['target']}."
     return line
@@ -595,7 +598,7 @@ def tried(ws, slot, cap=10) -> str:
         lines.append(f"- {key(e)} [{label(e['approach'])}] {e['status']}"
                      + (f", gate {stands(e)[1]}" if stands(e)[1] is not None else "")
                      + (f". Objection ({worst.get('by')}): {clip(worst.get('text'), 180)}" if worst else "")
-                     + (f". {_repeat(e)}" if e.get("repeats") else ""))
+                     + (f". {_repeat(e)}" if e.get("repeats") else "") + (f". {_noise(e)}" if e.get("noise") else ""))
     if len(rec) > cap:
         lines.append(f"- … and {len(rec) - cap} more, in `{ws.p('record.md')}`")
     return "Approaches this run has already tried, and how each ended:\n\n" + "\n".join(lines)
@@ -690,7 +693,7 @@ def _reviewer(ws, st, t, v):
 
 
 def _writer(ws, st, t, v):
-    from .engine import finalists
+    from .engine import finalists, noise_gate
     n = t.ctx["n"]
     prev = ""
     if n > 1:
@@ -699,6 +702,9 @@ def _writer(ws, st, t, v):
     rows = [f"- {f['id']}: {f['score']}" + ("" if f["fresh"] else " (not evaluated again)")
             + (f"; approach \"{label(f['approach'])}\"" if f.get("approach") else "") + _reduced(ws, f["id"])
             for f in finalists(ws, st)]
+    if noise_gate(ws) and rows:
+        rows.append("\nThe champion comes first whatever the others score there, unless it fails (`eval.noise_gate`): one "
+                    "more score each does not show that another is better.")
     return {"selected": st.get("selected") or "none", "previous": prev, "stop_reason": st.get("stop_reason", ""),
             "finalists": "\n".join(rows) or "- (no verified result)"}
 
@@ -749,6 +755,25 @@ def _repeat(e) -> str:
             if x else "")
 
 
+def gain(n) -> str:
+    """What `engine.weigh` found of a candidate: its gain over the champion, the interval, the gates that failed."""
+    return (f"its gain over the champion ({n['champion'][0]}) "
+            + (f"is {n['improvement']:.6g}, with a {100 * n['confidence']:g}% interval of {n['low']:.6g} to {n['high']:.6g}"
+               if "low" in n else "could not be measured")
+            + f" ({n['scores'][0]} scores against {n['scores'][1]}, not paired)"
+            + (f"; failed: {', '.join(n['failed'])}" if n["failed"] else "")
+            + (f": {clip(n['why'], 300)}" if n.get("why") else ""))
+
+
+def _noise(e) -> str:
+    """How an attempt that beat the champion's score did with eval.noise_gate on. '' for any other attempt."""
+    n = e.get("noise")
+    if not n:
+        return ""
+    return (f"Noise gate passed: {gain(n)}." if n["passed"] else
+            f"Not promoted, since it may be noise: {gain(n)}. This is no failed evaluation and no dead end.")
+
+
 def _ablation_lines(e) -> list:
     """What became of a winner's change with [ablation] enabled: the blocks kept and dropped, what each did, and the
     score before and after. Nothing for any other attempt."""
@@ -797,6 +822,8 @@ def record_md(ws) -> str:
                 out.append(f"- Its approach repeats that of {e['near']}")
             if e.get("repeats"):
                 out.append(f"- {_repeat(e)}")
+            if e.get("noise"):
+                out.append(f"- {_noise(e)}")
             if e.get("surprise") and not e.get("held_back"):
                 out.append(f"- Score jump: {e['surprise']}")
             out += _ablation_lines(e)
@@ -916,6 +943,8 @@ def digest(ws, st) -> str:
                 line += f" Its approach repeats that of {e['near']}."
             if e.get("repeats"):
                 line += f" {_repeat(e)}"
+            if e.get("noise"):
+                line += f" {_noise(e)}"
             out.append(line)
             if e["status"] == "in_progress":
                 out.append(f"  - Unfinished work waiting to be collected: {clip(e.get('resume'), 300)}")
@@ -979,6 +1008,8 @@ def round_summary(ws, st, added=()) -> str:
             out.append(f"  - Objection ({worst[0].get('by')}): {clip(worst[0].get('text'), 300)}")
         if e.get("repeats"):
             out.append(f"  - {_repeat(e)}")
+        if e.get("noise"):
+            out.append(f"  - {_noise(e)}")
         out += ["  " + ln for ln in _ablation_lines(e)]
     out += ["", "## Entered in the ledger", ""]
     out += [f"- {e['id']} [{e['kind']}, {e['claim_type']}]: {clip(e['statement'], 240)}" for e in added] or ["Nothing."]

@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
-from . import audits, gate, messages, render
+from . import audits, gate, gates, messages, render
 from .standing import ids_in, named_withheld     # `standing` is a run's standing instructions here
 from .ws import WS, HamError, Workspace, fingerprint
 
@@ -724,16 +724,37 @@ def reserve(ws, st, tid, label, now) -> tuple:
                      f"Its method family ({named}) is new to the run."))
 
 
+def noise_gate(ws) -> bool:
+    """Does a candidate replace the champion only when its gain is more than noise (`weigh`)?"""
+    return ws.cfg["eval"]["noise_gate"] and ws.cfg["problem"]["mode"] in ("max", "min")
+
+
+def named(champ) -> list:
+    """Which champion a candidate was compared with, and whose the scores kept by `champion_scores` are."""
+    return [champ.get(k) for k in ("source", "artifact", "score")]
+
+
+def beats(ws, st, g) -> bool | None:
+    """Would the candidate with this gate.json replace the champion? With eval.noise_gate on: by more than noise, and
+    None until `weigh_in` has compared it with the champion as it is now."""
+    champ, noise = st.get("champion") or {}, g.get("noise") or {}
+    if not g.get("ok") or not gate.better(g["score"], champ.get("score"), ws.cfg["problem"]["mode"],
+                                          ws.cfg["eval"]["min_delta"]):
+        return False
+    if not champ or not noise_gate(ws):
+        return True
+    return noise["passed"] if noise.get("champion") == named(champ) else None
+
+
 def to_verify(ws, st, r) -> list:
     """The complete drafts an agent has to check: those whose candidate would replace the champion, and those
     that make claims without a candidate. A candidate that does not beat the champion keeps the gate's score
     and is left at that: nobody is asked to verify what changes nothing."""
-    mode, delta, champ = ws.cfg["problem"]["mode"], ws.cfg["eval"]["min_delta"], (st.get("champion") or {}).get("score")
     out = []
     for slot in complete_slots(ws, st, r):
         claim = read_claim(ws, st, r, slot) or {}
         g = ws.read_json(rdir(ws, r) / slot / "gate.json") or {}
-        if not isinstance(claim.get("candidate"), dict) or g.get("ok") and gate.better(g["score"], champ, mode, delta):
+        if not isinstance(claim.get("candidate"), dict) or beats(ws, st, g):
             out.append(slot)
     return out
 
@@ -750,10 +771,14 @@ def combination(ws):
 def finalists(ws, st) -> list:
     """The verified candidates the report may present: the champion and the best other accepted drafts that
     passed the gate and beat the baseline, three at most, each with the score of the fresh evaluation the
-    run ends with (None until it has run). Best first by that score."""
+    run ends with (None until it has run). Best first by that score. With eval.noise_gate on, the champion first: one
+    more score a side cannot show that another is better, so another takes its place only when it fails there."""
     mode, base, champ = ws.cfg["problem"]["mode"], st.get("baseline"), (st.get("champion") or {}).get("source")
     acc = [e for e in archive(ws) if e["status"] == "accepted" and (base is None or gate.better(e["gate_score"], base, mode))]
     acc.sort(key=lambda e: key(e) != champ)     # stable: the champion first, then by score
+    stays = noise_gate(ws)
+    if stays and acc and key(acc[0]) != champ:      # a baseline set later is the champion: none of these beat it
+        return []
     out = []
     for e in acc[:3]:
         g = ws.read_json(ws.p("final", f"rescore.{key(e).replace('/', '-')}.json"))
@@ -761,7 +786,8 @@ def finalists(ws, st) -> list:
             art, score = stands(e)
             out.append({"id": key(e), "artifact": art, "score": g["score"] if g else score,
                         "fresh": g is not None, "approach": e.get("approach", "")})
-    return sorted(out, key=lambda f: f["score"], reverse=mode != "min")
+    out.sort(key=lambda f: f["score"], reverse=mode != "min")
+    return sorted(out, key=lambda f: f["id"] != champ) if stays else out
 
 
 def task(ws, st, tid):
@@ -918,8 +944,11 @@ def pending_gates(ws, st, settled_only=False) -> list:
     """What the evaluator has not scored yet: [{path, artifact, source}]. Each result is written once and then
     read from its file. While drafts are written, those are the complete drafts with a candidate; with
     settled_only, only drafts whose prove task is finished for good, because a draft that may still be redone
-    must not be scored: its score would outlive it. At the end of the run, the finalists, once more."""
-    r, todo = st["round"], []
+    must not be scored: its score would outlive it. At the end of the run, the finalists, once more.
+    With eval.noise_gate on, once all have a score: those that beat the champion's and were not compared with the
+    champion as it is now, each with its gate.json (`weigh`, for `weigh_in`)."""
+    from . import replay
+    r, todo, to_weigh = st["round"], [], []
     if st["phase"] == "rescore":
         champ = st.get("champion") or {}
         reduced = {key(e): e for e in ws.record() if (e.get("ablation") or {}).get("adopted")}
@@ -936,9 +965,18 @@ def pending_gates(ws, st, settled_only=False) -> list:
             continue
         claim = read_claim(ws, st, r, s["slot"])
         gpath = rdir(ws, r) / s["slot"] / "gate.json"
-        if claim and claim["status"] == "complete" and isinstance(claim.get("candidate"), dict) and not gpath.exists():
-            todo.append({"path": gpath, "artifact": claim["candidate"]["artifact"], "source": f"{rid(r)}/{s['slot']}"})
-    return todo
+        if claim and claim["status"] == "complete" and isinstance(claim.get("candidate"), dict):
+            g = ws.read_json(gpath) or {}
+            if gpath.exists() and beats(ws, st, g) is not None:
+                continue
+            job = {"path": gpath, "artifact": claim["candidate"]["artifact"], "source": f"{rid(r)}/{s['slot']}"}
+            # its scores may be too few, or of another evaluator, when the settings changed since: then it is scored anew
+            if len(g.get("runs") or []) >= ws.cfg["eval"]["noise_samples"] and \
+                    g.get("evaluator_sha256") == replay.evaluator_digest(ws):
+                to_weigh.append({**job, "weigh": g})
+            else:
+                todo.append(job)
+    return todo or to_weigh
 
 
 def evaluate(ws, job, incumbent) -> dict:
@@ -1127,19 +1165,22 @@ def run_gates(ws, todo):
     if held and champ.get("source") and not heldout_file(ws, champ["source"]).exists():
         # what a candidate's held-out score is compared with: the champion's, scored once (usually the baseline's)
         score_heldout(ws, champ["source"], champ.get("stored") or champ["artifact"])
+    from . import replay
+    judge = replay.evaluator_digest(ws) if noise_gate(ws) else None
 
     def one(job):
         try:
             capture = not job.get("final") and ws.cfg["round"].get("audit_runs_per_day")
             if capture:
                 try:                # bookkeeping for a later replay: its errors never cost a candidate its score
-                    from . import replay
                     digest = replay.artifact_digest(ws, job["artifact"])
                     evaluator = replay.evaluator_digest(ws)
                     capture = digest and not ws.tampered()
                 except Exception:
                     capture = False
             res = evaluate(ws, job, incumbent)
+            if judge and res.get("ok") and not job.get("final") and not ws.tampered():
+                res["evaluator_sha256"] = judge         # `weigh` compares only scores of one evaluator
             if capture:
                 try:                # kept only if what was scored, and what scored it, stood still the whole time
                     if (not ws.tampered() and evaluator == replay.evaluator_digest(ws)
@@ -1165,6 +1206,66 @@ def run_gates(ws, todo):
     raised = [x for x in results if isinstance(x, Exception)]
     if raised:
         raise next((x for x in raised if not isinstance(x, gate.NoVerdict)), raised[0])
+
+
+def champion_scores(ws, champ, evaluator) -> tuple:
+    """The champion's single scores by this evaluator (its digest), at least eval.noise_samples of them, and '' or why
+    there are fewer. It is scored again for those it lacks. Each is kept as it comes in, so that neither a later
+    candidate nor a restart pays for it again. Another champion or evaluator starts anew, from the scores in the
+    champion's own gate.json (or baseline.json) if this evaluator gave them, and to the artifact as it was promoted:
+    [ablation] may have reduced it."""
+    from . import replay
+    path, whose = ws.p("local", "champion-scores.json"), {"champion": named(champ), "evaluator": evaluator}
+    kept = ws.read_json(path) or {}
+    if {k: kept.get(k) for k in whose} != whose:
+        src = str(champ["source"])
+        g = ws.read_json(ws.p("baseline.json") if src == "baseline" else ws.p("rounds", src, "gate.json")) or {}
+        same = g.get("evaluator_sha256") == evaluator and g["artifact"] == gate.artifact_path(ws, champ["artifact"])[0]
+        kept = {**whose, "scores": (g.get("runs") or [g["score"]]) if same else []}
+    while len(kept["scores"]) < ws.cfg["eval"]["noise_samples"]:
+        res = gate.run_eval(ws, champ.get("stored") or champ["artifact"])
+        if ws.tampered() or replay.evaluator_digest(ws) != evaluator:
+            raise gate.NoVerdict("the evaluator changed while the champion was scored again")
+        if not res["ok"]:
+            return kept["scores"], f"the champion failed when it was scored again: {res.get('error')}"
+        kept["scores"].append(res["score"])
+        ws.write_json(path, kept)
+    return kept["scores"], ""
+
+
+def weigh(ws, champ, scores, evaluator) -> dict:
+    """Is a candidate with these single scores better than the champion by more than noise (`gates.evaluate_gates`)?
+    The runs of the two sides are not paired: the evaluator is given no seed."""
+    cfg, mode = ws.cfg["eval"], ws.cfg["problem"]["mode"]
+    known, why = champion_scores(ws, champ, evaluator)
+    out = {"champion": named(champ), "scores": [len(scores), len(known)], "confidence": cfg["noise_confidence"],
+           **({"why": why} if why else {})}
+    how = {"paired": False, "confidence": cfg["noise_confidence"]}
+    try:
+        report = gates.evaluate_gates(scores, known, mode, min_delta=max(0.0, cfg["min_delta"]),
+                                      min_samples=cfg["noise_samples"], **how)
+        ci = gates.bootstrap_delta_ci(scores, known, mode, **how)       # the same interval, with its upper end
+    except ValueError as e:         # the champion has no score at all, or the scores are too large to compare
+        return {**out, "passed": False, "failed": ["bootstrap_ci" if known else "samples"], "why": why or str(e)}
+    return {**out, "passed": report.passed, "failed": report.failed_gates, "improvement": ci.delta, "low": ci.low,
+            "high": ci.high}
+
+
+def weigh_in(ws, todo):
+    """Compare candidates that beat the champion's score with the champion by the single scores of both (`weigh`), and
+    keep what came of it in their gate.json. Called without the workspace lock, as `run_gates` is: the champion may have
+    to be scored again first. A NoVerdict comes out, for the caller to try again later."""
+    ready = getattr(ws, "ready", None)
+    if ready:
+        ready()
+    champ = ws.state()["champion"]
+    for job in todo:
+        g = job["weigh"]
+        noise = weigh(ws, champ, g["runs"], g["evaluator_sha256"])
+        with ws.lock():
+            ws.write_json(job["path"], {**g, "noise": noise})
+            ws.event("weighed", source=job["source"],
+                     **{k: noise.get(k) for k in ("passed", "failed", "improvement", "low", "high")})
 
 
 def exit_verify(ws, st):
@@ -1285,7 +1386,13 @@ def close_round(ws, st, entries, verdicts, best):
     champ = st.get("champion")
     artifact, score = stands(best) if best else (None, None)
     st["improved"] = False
-    if best and gate.better(score, (champ or {}).get("score"), mode, min_delta):
+    weighed = noise_gate(ws) and champ
+    for e in entries if weighed else ():        # for the record: what came of comparing it with this very champion
+        noise = (ws.read_json(rd / e["slot"] / "gate.json") or {}).get("noise") or {}
+        if noise.get("champion") == named(champ):
+            e["noise"] = noise
+    if best and gate.better(score, (champ or {}).get("score"), mode, min_delta) and (
+            not weighed or (best.get("noise") or {}).get("passed")):
         if (champ or {}).get("score") is not None and mode != "satisfy":    # what a later jump is measured against
             st.setdefault("gains", []).append(abs(score - champ["score"]))
         tag = f"{R}-{best['slot']}"
@@ -1584,9 +1691,9 @@ def take_apart(ws, e, path) -> dict:
     `after` is by as much lower, since later candidates are compared with it as the gate scores them.
 
     `adopted` only when what is left still beats the champion and gives up at most ablation.drop_tolerance, also as
-    the mean of eval.confirm runs (confirm_pruned) and on the held-out evaluator (heldout_pruned); `artifact` is then
-    a fresh copy of it, beside the winner's own. Every run of an evaluator counts towards ablation.max_evals. A
-    held-out score is written to local/ only (`heldout_file`)."""
+    the mean of eval.confirm runs (confirm_pruned), by more than noise (eval.noise_gate, which needs those runs) and on
+    the held-out evaluator (heldout_pruned); `artifact` is then a fresh copy of it, beside the winner's own. Every run
+    of an evaluator counts towards ablation.max_evals. A held-out score is written to local/ only (`heldout_file`)."""
     from . import ablation
     cfg, ev, mode = ws.cfg["ablation"], ws.cfg["eval"], ws.cfg["problem"]["mode"]
     saved, src, sat = ws.read_json(path), key(e), mode == "satisfy"
@@ -1606,7 +1713,7 @@ def take_apart(ws, e, path) -> dict:
     if len(plan.ablatable) < cfg["min_blocks"]:
         return {"why": f"its change has {len(plan.ablatable)} block(s) to try, fewer than ablation.min_blocks "
                        f"({cfg['min_blocks']})"}
-    repeats = ev["confirm"] - 1 if cfg["confirm_pruned"] and not sat else 0
+    repeats = ev["confirm"] - 1 if (cfg["confirm_pruned"] or noise_gate(ws)) and not sat else 0
     held = bool(cfg["heldout_pruned"] and ev["heldout_cmd"])
     how = seal([[b.id, b.path, b.kind, b.status, [[x.old_lo, x.old_hi, x.new_lo, x.new_hi] for x in b.edits]]
                 for b in cut.blocks])
@@ -1747,6 +1854,10 @@ def take_apart(ws, e, path) -> dict:
     if not plan.accepts(ablation.Trial("scored", left)):
         return end(f"scored {repeats + 1} times, the reduced change averages {left}, which does not keep the win",
                    sound=False)
+    if noise_gate(ws):
+        noise = weigh(ws, champ, [x - lift for x in (chosen.score, *again["scores"])], saved["evaluator"])
+        if not noise["passed"]:
+            return end(f"the reduced change is not better by more than noise: {render.gain(noise)}", sound=False)
     if held:
         if late():
             return end("the time ran out before the held-out evaluator scored the reduced change")
@@ -2318,8 +2429,8 @@ def step(ws: Workspace, now=None, gates=True) -> dict:
             return out
         if not gates:
             return view(ws, ws.state(), note="candidates are waiting to be scored")
-        (run_ablation if "ablate" in out[0] else run_gates)(ws, out)    # outside the lock; the next pass finds
-                                                                        # what was written and moves on
+        run = run_ablation if "ablate" in out[0] else weigh_in if "weigh" in out[0] else run_gates
+        run(ws, out)            # outside the lock; the next pass finds what was written and moves on
     raise HamError("step() did not settle; state.json is inconsistent")
 
 
@@ -2374,9 +2485,13 @@ def _step_locked(ws, now):
                 st["failed"].append(t.id)
                 st["tasks"].setdefault(t.id, {})["state"] = "failed"
                 ws.event("task_failed", task=t.id, problems=errs[:5])
-        if st["phase"] in ("prove", "rescore", "ablate"):   # score finished drafts while others are being written
-            todo = pending_ablation(ws, st) if st["phase"] == "ablate" else \
-                pending_gates(ws, st, settled_only=bool(blocking or issued))
+        # Finished drafts are scored while others are being written. With eval.noise_gate on they are looked at again until
+        # the round closes: `ham baseline` can set another champion, which they were not compared with.
+        noisy = noise_gate(ws)
+        if st["phase"] in ("prove", "rescore", "ablate") or noisy and st["phase"] == "verify":
+            todo = pending_ablation(ws, st) if st["phase"] == "ablate" else []
+            if not todo and (noisy or st["phase"] != "ablate"):
+                todo = pending_gates(ws, st, settled_only=bool(blocking or issued))
             st["gates_due"] = bool(todo)            # true also when tasks were just issued: whoever scores sees it
             if todo and not issued:
                 ws.save_state(st)
@@ -2449,10 +2564,14 @@ def init(root, name, mode, eval_cmd) -> Workspace:
 def set_baseline(ws, artifact) -> dict:
     """Score a starting point and make it the champion. The evaluator runs without the workspace lock (it can take
     eval.timeout); the state is read again under the lock afterwards, so a hub's changes meanwhile are kept."""
+    from . import replay
     ws.state()                  # no run here: say so before the evaluator runs
+    judge = replay.evaluator_digest(ws) if noise_gate(ws) else None
     res = gate.run_eval(ws, artifact)
     if not res["ok"]:
         raise HamError(f"baseline failed the gate: {res.get('error')}\n{res.get('stdout_tail', '')}{res.get('stderr_tail', '')}")
+    if judge and not ws.tampered():
+        res["evaluator_sha256"] = judge         # then it is the first of the scores `champion_scores` keeps
     with ws.lock():
         st = ws.state()
         champ = st.get("champion")
