@@ -9,6 +9,7 @@ import contextlib
 import dataclasses
 import fcntl
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -3530,25 +3531,28 @@ class Node:
         return self.http("GET", "/v1/recall?" + urlencode(q))["found"]
 
     def read(self, entry_id, fetch=False) -> dict:
-        """A library entry with its full text. With `fetch`, its attachments are saved beside the node's files."""
+        """A library entry with its full text. With `fetch`, its attachments are saved beside the node's files: each
+        gets `saved` (where) or `not_saved` (why not). One that cannot be saved never keeps the entry from being read."""
         e = self.http("GET", f"/v1/library/{quote(str(entry_id), safe='')}")
         if fetch:
             for a in e.get("attachments", []):
-                dest = self.dir / "library" / library.plain_name(entry_id) / library.plain_name(a["name"])
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                blob = quote(str(a["sha256"]), safe="")
-                req = urllib.request.Request(self.cfg["hub"].rstrip("/") + f"/v1/blob/{blob}",
-                                             headers={"Authorization": f"Bearer {self.cfg.get('token', '')}"})
                 try:
+                    dest = self.dir / "library" / library.plain_name(entry_id) / library.plain_name(a["name"])
+                    dest.parent.mkdir(parents=True, exist_ok=True)      # read-only in an agent's sandbox
+                    blob = quote(str(a["sha256"]), safe="")
+                    req = urllib.request.Request(self.cfg["hub"].rstrip("/") + f"/v1/blob/{blob}",
+                                                 headers={"Authorization": f"Bearer {self.cfg.get('token', '')}"})
                     with urllib.request.urlopen(req, timeout=300) as r:
-                        dest.write_bytes(r.read())
+                        data = r.read()
+                    dest.write_bytes(data)
+                    a["saved"] = str(dest)
                 except urllib.error.HTTPError as err:
                     with err:
-                        raise HamError(f"{a['name']} could not be fetched: hub answered {err.code}")
-                except (urllib.error.URLError, OSError) as err:
-                    raise HamError(f"{a['name']} could not be fetched from the hub at {self.cfg['hub']}: "
-                                   f"{getattr(err, 'reason', err)}")
-                a["saved"] = str(dest)
+                        a["not_saved"] = f"hub answered {err.code}"
+                except urllib.error.URLError as err:
+                    a["not_saved"] = f"the hub at {self.cfg['hub']} could not be reached: {err.reason}"
+                except (OSError, http.client.HTTPException, HamError) as err:
+                    a["not_saved"] = str(err) or type(err).__name__
         return e
 
     def message(self, to, text, urgent=False, task=None) -> dict:

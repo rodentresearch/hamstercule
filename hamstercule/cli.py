@@ -2572,7 +2572,8 @@ def cmd_read(args):
         print(f"link: {messages.label(link)}")
     for a in e.get("attachments", []):
         print(f"attachment: {messages.label(a['name'])} ({a['bytes']} bytes)"
-              + (f", saved to {messages.label(a['saved'])}" if a.get("saved") else ""))
+              + (f", saved to {messages.label(a['saved'])}" if a.get("saved") else
+                 f", not saved: {messages.label(a['not_saved'])}" if a.get("not_saved") else ""))
     text, words = e.get("text") or "", f"# {e['title']}\n\n{e['summary']}"
     if args.at or args.chars:
         part = text[args.at:args.at + (args.chars or 8000)]

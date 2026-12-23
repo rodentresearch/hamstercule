@@ -1,4 +1,7 @@
 """Shared runs: one hub, several nodes, a bare git remote, scripted agents. No network."""
+import contextlib
+import errno
+import io
 import json
 import os
 import socket
@@ -23,7 +26,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
 import fake_agent  # noqa: E402
-from hamstercule import board, engine, httpd, hub as hubmod, library, node as nodemod  # noqa: E402
+from hamstercule import board, cli, engine, httpd, hub as hubmod, library, node as nodemod  # noqa: E402
 from hamstercule.ws import HamError, Workspace  # noqa: E402
 from test_rounds import make_repo  # noqa: E402
 
@@ -571,6 +574,39 @@ class Shared(unittest.TestCase):
         self.assertEqual(entry["attachments"][0]["name"], "config")
         self.assertEqual(Path(entry["attachments"][0]["saved"]), alice.dir / "library" / reply["id"] / "config")
         self.assertNotEqual((alice.proj / ".git" / "config").read_bytes(), b"data")
+
+    def test_an_attachment_that_cannot_be_saved_does_not_keep_an_entry_from_being_read(self):
+        t = self.team(names=("alice",), rounds=1)
+        alice = t.nodes["alice"]
+        files = [{"name": n, "sha256": library.put_blob(t.ws, n.encode()), "bytes": 5} for n in ("a.txt", "b.txt")]
+        eid = alice.send("share", {"kind": "note", "title": "n", "summary": "s", "text": "the full text",
+                                   "attachments": files})["id"]
+
+        def read():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main(["-C", str(alice.proj), "read", eid]), 0)
+            self.assertIn("the full text", out.getvalue())
+            return out.getvalue()
+
+        folder = alice.dir / "library" / eid
+        mkdir = Path.mkdir
+
+        def readonly(path, *args, **kw):
+            if alice.dir / "library" in (path, *path.parents):
+                raise OSError(errno.EROFS, os.strerror(errno.EROFS), str(path))
+            return mkdir(path, *args, **kw)
+
+        with unittest.mock.patch.object(Path, "mkdir", readonly):                   # as in an agent's sandbox
+            said = read()
+        for n in ("a.txt", "b.txt"):
+            self.assertRegex(said, rf"attachment: {n} \(5 bytes\), not saved: .*Read-only file system")
+        (folder / "a.txt").mkdir(parents=True)                                      # only one cannot be written
+        said = read()
+        self.assertRegex(said, r"attachment: a.txt \(5 bytes\), not saved: ")
+        self.assertIn(f"attachment: b.txt (5 bytes), saved to {folder / 'b.txt'}\n", said)
+        (t.ws.p("library") / "blobs" / files[1]["sha256"]).unlink()                 # nor one the hub has lost
+        self.assertIn("attachment: b.txt (5 bytes), not saved: hub answered 404", read())
 
     def test_a_refused_envelope_does_not_block_the_ones_after_it(self):
         t = self.team(names=("alice",), rounds=1)
