@@ -1357,3 +1357,4 @@
 {"t": 1798000738, "event": "context_used", "task": "T028.do", "attempt": 1, "shown": ["K010", "K005", "K004", "T003", "T002"], "used": []}
 {"t": 1798000738, "event": "context_scored", "task": "T028.do", "attempt": 1, "arms": {"seed": true, "map": true, "skill": false, "context": false, "refocus": false}, "handed": 0, "used": 0, "chars": 0, "used_chars": 0, "off_task": 0.0303, "longest_off": 1}
 {"t": 1798000738, "event": "submitted", "task": "T028.do", "node": "CrippledJevil-72fa751a", "sha": "22c3de20f43a3506789bea7d2ec12065ff638f5b"}
+{"t": 1798000744, "event": "compute_job", "job": "Jcea2f7fb9489", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T012.do"}
