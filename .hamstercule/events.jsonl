@@ -700,3 +700,6 @@
 {"t": 1797997923, "event": "agent_activity", "task": "T017.do", "node": "swiftie-f9cb8e7a", "calls": 2, "recent": ["Bash: H=/home/swiftie/hamstercule/bin/ham sed -n 232,246p .hamstercule/config.toml mkdir -p .hamste…", "Bash: git diff -- hamstercule; git status --short"], "measure": {"v": 3, "run": "3e0864812eac", "seq": 3, "program": "claude", "elapsed_ms": 215256, "ended": false, "status": "", "calls": 15, "child": 0, "failed": 1, "kinds": {"read": 2, "search": 3, "edit": 1, "run": 0, "other": 0, "unknown": 0, "mixed": 9}, "contains": {"read": 10, "search": 12, "edit": 4, "run": 4}, "first_edit_attempt_ms": 112263, "first_edit_ms": 112763, "before_edit": {"calls": 11, "read": 8, "search": 10, "run": 2}}}
 {"t": 1797997937, "event": "compute_done", "job": "Jd4bd8f4bebb7", "executor": "pve1-gpu", "exit": 1}
 {"t": 1797997938, "event": "compute_done", "job": "J5b7cedecca9c", "executor": "pve1-gpu", "exit": 127}
+{"t": 1797997946, "event": "compute_done", "job": "J82198801f2fc", "executor": "pve2-gpu", "exit": 1}
+{"t": 1797997946, "event": "check_ran", "name": "tests", "commit": "e994e335c5b8e7428834b8842147e87bed81e5bf", "ok": false, "seconds": 110, "reused": false}
+{"t": 1797997947, "event": "compute_job", "job": "J9518d42ec9db", "by": "hub", "gpu": false, "heavy": true, "task": null}
