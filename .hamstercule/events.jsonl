@@ -2212,3 +2212,4 @@
 {"t": 1798007533, "event": "lesson", "id": "K018", "what": "lesson", "title": "Test generated rules by what they allow, not by their text", "summary": "For a sandbox profile, a mount list or an allowlist, write a small evaluator in the test and ask it what can be written, read, moved and connected to.", "node": "swiftie-f9cb8e7a"}
 {"t": 1798007533, "event": "lesson", "id": "K019", "what": "lesson", "title": "On macOS a path refused by Seatbelt is EPERM, not missing, and some programs stop at it", "summary": "In a Seatbelt profile, do not deny reads of the whole home directory, and keep `C/mds/mds.lock` in the per-user cache writable.", "node": "swiftie-f9cb8e7a"}
 {"t": 1798007533, "event": "leased", "task": "T017.do", "node": "swiftie-f9cb8e7a"}
+{"t": 1798007559, "event": "compute_job", "job": "J91bc95453e67", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T017.do"}
