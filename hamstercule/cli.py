@@ -559,7 +559,7 @@ def cmd_up(args):
             return 0
     h = node.use(args.harness, args.agent_cmd)
     box = node.ready(read=getattr(args, "bind", None) or ())
-    print(f"agents: {h.name}, {_in_sandbox(box)}", flush=True)
+    print(f"agents: {node.fleet.describe() if node.fleet else h.name}, {_in_sandbox(box)}", flush=True)
     stop = threading.Event()
     from . import loop as loopmod
 
@@ -585,7 +585,7 @@ def cmd_up(args):
             quiet = idle
     threading.Thread(target=watch, daemon=True).start()
     try:
-        node.serve(parallel=args.agents, out=lambda line: print(line, flush=True), stop=stop)
+        node.serve(parallel=node.most(args.agents), out=lambda line: print(line, flush=True), stop=stop)
     except KeyboardInterrupt:
         stop.set()
         node.shutdown()                             # the agents at work stop too, and their tasks go back
@@ -1780,14 +1780,18 @@ def _offer_background(proj, harness, args) -> tuple[int, bool]:
             print(f"not started in the background: {e}\n{later}")
             return 1, False
     try:
-        nodemod.Node(proj).way_out(None if boxed else False)       # its limit on the network cannot work here
+        n = nodemod.Node(proj)
+        n.settle()                  # the programs a clone that joins again kept in node.json, and as many at once
+        way = lambda h=None: n.way_out(None if boxed else False, h=h)
+        n.fleet.each(way) if n.fleet else way()                    # its limit on the network cannot work here
     except HamError as e:
         print(f"not started in the background: {e}\n{later}")
         return 1, False
     try:
         # The program it joined with, as its node.json says (an --agent-cmd too), and its sandbox, as said here.
-        _keep_copies(nodemod.Node(proj))
-        print(service.start(proj, sandbox=boxed, binds=getattr(args, "bind", None) or ()))
+        _keep_copies(n)
+        print(service.start(proj, sandbox=boxed, binds=getattr(args, "bind", None) or (),
+                            **({"parallel": n.most()} if n.fleet and n.fleet.scaler else {})))
     except HamError as e:
         print(f"could not start it in the background: {e}\n{later}")
         return 1, False
@@ -2695,7 +2699,16 @@ def cmd_agent(args):
         n, given = nodemod.Node(proj), (args.egress, args.allow)
         if not args.no_sandbox and n.sandboxed():
             drive.need_sandbox()        # said here, not only in the background agent's log
-        n.way_out(False if args.no_sandbox else None, *given, drive.harness(args.harness) if args.harness else None)
+        own = n.settle(args.harness, None, args.harnesses, args.autoscale)
+        names = list(n.fleet.programs) if n.fleet else args.harnesses
+        way = lambda h: n.way_out(False if args.no_sandbox else None, *given, h)
+        n.fleet.each(way) if n.fleet else way(own)
+        if args.harnesses is not None or args.autoscale is not None:        # read there too, like the rest below
+            service.agent_args("", n.most(args.parallel), args.idle)        # refused before anything is kept
+            n.keep_fleet(names if args.harnesses is not None else None, args.autoscale)
+            print("kept in node.json: " + "; ".join(
+                ([f"agent programs {', '.join(names)}"] if args.harnesses is not None else [])
+                + ([f"autoscale {'on' if args.autoscale else 'off'}"] if args.autoscale is not None else [])))
         if given != (None, None):       # the service is given no such flag: it reads node.json
             n.keep_egress(*given)
             mode, words = nodemod.egress_settings(n.cfg)
@@ -2703,8 +2716,9 @@ def cmd_agent(args):
                                                          if words else ""))
         _keep_copies(n, args.copies)
         drive.own_copies(n.cfg)         # a wrong one in node.json is said here, not only in the agent's log
-        print(service.start(proj, args.harness or "", args.parallel, args.idle, sandbox=not args.no_sandbox,
-                            binds=args.bind or ()))
+        # --harness with --harnesses is the first of those kept: given alone to the agent, it would leave out the others
+        print(service.start(proj, "" if args.harnesses is not None else args.harness or "", n.most(args.parallel),
+                            args.idle, sandbox=not args.no_sandbox, binds=args.bind or ()))
         return 0
     emit = lambda line: print(line, flush=True)
     dirs = [Path(d) for d in args.projects]
@@ -2740,7 +2754,7 @@ def cmd_agent(args):
     say = (lambda n: (lambda line: emit(f"[{n.proj.name}] {line}"))) if len(nodes) > 1 else (lambda n: emit)
 
     def run(n):
-        counts[str(n.proj)] = n.serve(parallel=args.parallel, out=say(n), stop=stop, pool=pool,
+        counts[str(n.proj)] = n.serve(parallel=n.most(args.parallel), out=say(n), stop=stop, pool=pool,
                                       idle=args.idle * 60 if args.idle else None)
     _term_is_interrupt()
     try:
@@ -2911,7 +2925,7 @@ def _agent_nodes(args, roots, mark, off, emit):
     every node shares one selfupdate.Keep: the code of this process follows the hub's."""
     from . import node as nodemod, selfupdate
     nodes = [nodemod.Node(r) for r in roots]
-    pool = nodemod.Pool(args.parallel)
+    pool = nodemod.Pool(0)                              # its slots below, once each node knows its programs
     pool.active = selfupdate.Active(selfupdate.HERE)    # held while tasks run: no process moves the code under them
     keep = None
     if mark is not None:
@@ -2928,14 +2942,18 @@ def _agent_nodes(args, roots, mark, off, emit):
         pool.successor = pool.handoff.spawn
     for n in nodes:
         n.keep = keep
-        h = n.use(args.harness, args.agent_cmd)
+        h = n.use(args.harness, args.agent_cmd, args.harnesses, args.autoscale)
         box = n.ready(False if args.no_sandbox else None, args.bind or (), args.egress, args.allow, args.copies)
-        emit(f"{n.cfg['name']} ({n.proj.name}): standing by for work from {n.cfg['hub']}, each task done by {h.name}"
-             f", {_in_sandbox(box, args.allow)}"
+        emit(f"{n.cfg['name']} ({n.proj.name}): standing by for work from {n.cfg['hub']}, each task done by "
+             f"{n.fleet.describe() if n.fleet else h.name}, {_in_sandbox(box, args.allow)}"
              + (f", with up to {n.copies} worker copies at once for each task" if n.copies is not None else ""))
+        for name, other in n.fleet.programs.items() if n.fleet else ():     # a closed network's hosts are each its own
+            if other is not n.harness:
+                emit(f"  {name}: {_in_sandbox(n.fleet.box(name), args.allow)}")
+    pool.slots = max(n.most(args.parallel) for n in nodes)
     commit = (keep.commit if keep else selfupdate.head(selfupdate.HERE)) or "not a git clone"
     why = off or (keep.why_unmovable() if keep else "")
-    emit(f"up to {args.parallel} task(s) at once" + (f" across {len(nodes)} projects" if len(nodes) > 1 else "")
+    emit(f"up to {pool.slots} task(s) at once" + (f" across {len(nodes)} projects" if len(nodes) > 1 else "")
          + f" (code {commit[:10]}; " + (f"does not follow: {why})" if why else "follows the hub)"))
     return nodes, pool
 
@@ -3266,7 +3284,7 @@ def cmd_hook(args):
 def cmd_copy(args):
     from .drive import worker_copy
     prompt = _read(args.prompt_file) if args.prompt_file else args.prompt
-    reply = worker_copy(prompt)
+    reply = worker_copy(prompt, args.harness)
     print(reply["output"], end="" if reply["output"].endswith("\n") else "\n")
     print(reply["summary"], file=sys.stderr)
 
@@ -3303,6 +3321,13 @@ def main(argv=None) -> int:
         except HamError as e:
             raise argparse.ArgumentTypeError(str(e)) from None
 
+    def programs(text):
+        from . import drive
+        names = list(dict.fromkeys(drive.harness_name(w) for w in text.split(",") if w.strip()))
+        if not names:
+            raise argparse.ArgumentTypeError("name the agent programs, with commas between them: claude,codex,agy")
+        return names
+
     def days(text):
         try:
             n = float(text)
@@ -3335,6 +3360,8 @@ def main(argv=None) -> int:
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--prompt", help="the part of the task for the copy")
     g.add_argument("--prompt-file", help="read the copy's instructions from a file")
+    p.add_argument("--harness", metavar="PROGRAM", help="the agent program the copy runs with, one of those this node "
+                   "is set up to run (default: the worker's own)")
 
     p = add("adopt", cmd_adopt, "add a run to the project here and start working it: checks found, the board filled "
                                 "from the project itself")
@@ -3628,7 +3655,19 @@ def main(argv=None) -> int:
     p = add("agent", cmd_agent, "a standing agent: take work as it opens and run each task unattended, until stopped")
     p.add_argument("projects", nargs="*", metavar="DIR", help="joined clones of several projects, worked together")
     p.add_argument("--all", metavar="PARENT", help="every joined clone in this folder")
-    p.add_argument("--parallel", type=int, default=2, help="tasks to work on at once")
+    p.add_argument("--parallel", type=int, help="tasks to work on at once (default: 2); with --autoscale, the most it "
+                   "goes up to (default: 8), and never more than \"max_total_workers\" of \"autoscale\" in "
+                   ".ham-node/node.json")
+    p.add_argument("--harnesses", type=programs, metavar="PROGRAM,...",
+                   help="the agent programs this node runs, in order of preference: claude,codex,agy. \"routing\" in "
+                        ".ham-node/node.json says which one does a task; where it does not, the first that can take it "
+                        "does, or with --autoscale the first that is to have one more. One that is out of usage rests "
+                        "while the others go on (default: \"harnesses\" in node.json, where --background keeps it, or "
+                        "the one program of --harness)")
+    p.add_argument("--autoscale", action=argparse.BooleanOptionalAction,
+                   help="take more or fewer tasks at once, and give each more or fewer copies, as the open work, each "
+                        "program's budget (\"harness_budgets\" in node.json) and this machine's free memory and CPUs "
+                        "have it (default: \"autoscale\" in node.json, where --background keeps it, else off)")
     p.add_argument("--copies", type=copies, metavar="N",
                    help="how many `ham copy` subagents each task's worker may run at once on this node, 0 to 32 (0: none); "
                         "only this node's (default: $HAM_COPIES, else \"copies\" in .ham-node/node.json, where "

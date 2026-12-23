@@ -6,6 +6,7 @@ to the hub over HTTP, and its work reaches the hub as pushed git commits.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import fcntl
 import hashlib
 import io
@@ -26,7 +27,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 
-from . import board, drive, egress, instructions, library, messages, render, selfupdate, stream
+from . import autoscale, board, drive, egress, instructions, library, messages, render, routing, selfupdate, stream
 from .gitio import IDENT, NET, git, git_rc, rev
 from .hub import PROTO
 from .ws import WS, HamError, Workspace, fingerprint, fresh, write_private
@@ -111,6 +112,42 @@ class Pool:
         self.handoff = None             # Handoff: the tasks earlier processes of this `ham agent` still run
         self.successor = None           # starts this command again on new code (`ham agent` only): see Handoff
         self.handed = None              # the commit a process started for the free slots runs: none taken here
+        # By agent program, for the nodes that run several or scale themselves (Fleet); a single program's node only
+        # says here what it runs and when that is out of usage.
+        self.using = {}                 # (project, task) -> the program at work on it
+        self.copying = {}               # program -> how many worker copies run with it now
+        self.cooling = {}               # program -> (until when it takes no task, why)
+        self.off = {}                   # program -> why it takes no task here any more
+        self.placing = threading.Lock()     # one task or copy at a time gets its program, and counts from then on
+
+    def cool(self, name, until, why="is out of usage"):
+        """Start nothing with the agent program `name` until `until`: its account is out of usage. No other program
+        waits for it (`pause` is for a process whose tasks all run on the one account)."""
+        with self.lock:
+            if until > self.cooling.get(name, (0.0, ""))[0]:
+                self.cooling[name] = (until, why)
+
+    def rests(self, name) -> float:
+        """Until when the program `name` takes no task; 0 when it may take one now."""
+        with self.lock:
+            until = self.cooling.get(name, (0.0, ""))[0]
+        return until if until > time.time() else 0.0
+
+    def resting(self, name) -> str:
+        """Why the program `name` can take nothing now, in words; '' when it can."""
+        with self.lock:
+            off, (until, why) = self.off.get(name), self.cooling.get(name, (0.0, ""))
+        if off:
+            return f"{name} {off}"
+        return f"{name} {why} until {time.strftime('%H:%M:%S', time.localtime(until))}" if until > time.time() else ""
+
+    def by_program(self) -> dict:
+        """{program: tasks at work with it} in this process and in earlier ones of this `ham agent` (Handoff)."""
+        got = self.handoff.programs() if self.handoff is not None else {}
+        with self.lock:
+            for name in self.using.values():
+                got[name] = got.get(name, 0) + 1
+        return got
 
     def elsewhere(self) -> int:
         """Slots the tasks of earlier processes of this `ham agent` take (Handoff): not this one's to fill."""
@@ -239,13 +276,32 @@ class Handoff:
             n += sum(len(v) for v in tasks.values() if isinstance(v, list))
         return n
 
-    def write(self, held, child=None, commit=None):
-        """Record the tasks at work here (`held`: {(project, task)}) and the process started for the free slots."""
+    def programs(self) -> dict:
+        """{agent program: tasks at work with it} in the other processes; "" for those that do not say."""
+        out = {}
+        for r in self.others():
+            tasks = r.get("tasks") if isinstance(r.get("tasks"), dict) else {}
+            n = sum(len(v) for v in tasks.values() if isinstance(v, list))
+            said = r.get("programs") if isinstance(r.get("programs"), dict) else {}
+            for name, k in said.items():
+                k = max(0, min(k, n)) if type(k) is int else 0
+                out[name] = out.get(name, 0) + k
+                n -= k
+            out[""] = out.get("", 0) + n
+        return {name: k for name, k in out.items() if k}
+
+    def write(self, held, child=None, commit=None, using=None):
+        """Record the tasks at work here (`held`: {(project, task)}) and the process started for the free slots.
+        `using`: the agent program at work on each (Pool.using), of which the record keeps how many run each."""
         old = self.records().get(self.me) or {}
-        tasks = {}
+        tasks, programs = {}, {}
         for proj, tid in held:
             tasks.setdefault(str(proj), []).append(tid)
+            name = (using or {}).get((proj, tid))
+            if name:
+                programs[name] = programs.get(name, 0) + 1
         rec = {"pid": os.getpid(), "start": drive.proc_start(os.getpid()), "tasks": tasks,
+               **({"programs": programs} if programs else {}),
                "child": child if child is not None else old.get("child"), "commit": commit or old.get("commit")}
         self.d.mkdir(mode=0o700, parents=True, exist_ok=True)
         write_plain(self.d / f"{self.me}.json", json.dumps(rec))
@@ -324,6 +380,477 @@ class Handoff:
             clear(self.d / f"{k}.json")
         code = codes.get(chain[-1][0], 0) if chain else 0
         return 128 - code if code < 0 else code
+
+
+PARALLEL = 2            # tasks at once of a node whose member says nothing (`--parallel`)
+# What in node.json gives a node a Fleet, and the keys of the tables among it.
+FLEET = ("harnesses", "routing", "harness_budgets", "autoscale")
+BUDGET = ("min_workers", "max_workers", "quota_mode", "max_copies", "ram_mb_per_worker")
+SCALER, SPARED = ("max_total_workers", "hold_seconds", "workers_per_cpu"), ("reserve_ram_mb", "reserve_cpus")
+NAMED = re.compile(r"[a-z0-9][a-z0-9._-]*")                 # a program or a model family, as routing.py takes one
+
+
+class Fleet:
+    """The agent programs of a node that runs several, or that scales itself, and what its member says of them: in
+    .ham-node/node.json, which belongs to this clone alone (no agent can write it, and no other member's node hears
+    of it), and over that on `ham agent`'s command line. A node whose member says none of it has no Fleet
+    (`Node.fleet` is None) and works as it does without this class: its one program, up to --parallel tasks.
+
+        "harnesses": ["claude", "codex", "agy"]     the programs, in order of preference (`--harnesses`); left out: the
+                                                    node's own, and those its budgets and rules name
+        "routing": {"rules": [...]}                 which tasks go to which program, with what model, effort and
+                                                    copies: routing.py has the form
+        "harness_budgets": {"claude": {"max_workers": 4, "quota_mode": "unlimited", "max_copies": 4}}
+                                                    what each program may take (autoscale.HarnessBudget)
+        "autoscale": true                           tasks at once and copies follow the work that waits, the budgets
+                                                    and this machine's free memory and CPUs (`--autoscale`). A table
+                                                    turns it on too, unless its `enabled` is false, and may set
+                                                    max_total_workers, hold_seconds, workers_per_cpu, reserve_ram_mb
+                                                    and reserve_cpus (autoscale.Autoscaler, HostResources)
+
+    A task gets its program when it is taken (`Look.place`), and each program runs in a sandbox of its own. One that is
+    out of usage rests alone (Pool.cool): what would be its goes to the others meanwhile. The hub knows one model family
+    for a node, that of the first one that takes tasks (Node.lead), and records the work of all of them under it."""
+
+    SLOTS = 8               # tasks at once of a node that scales itself, unless its member says; the hub gives no more
+    LOOK_EVERY = 5          # seconds that a count of the waiting tasks, or a plan made for a copy, is good for
+
+    def __init__(self, programs, policy=None, budgets=None, scaler=None, spared=None, ceiling=None):
+        self.programs = dict(programs)          # name -> drive.Harness, in order of preference
+        self.policy = policy or routing.RoutingPolicy()
+        self.budgets = budgets or {}            # name -> what "harness_budgets" says of it
+        self.scaler, self.spared, self.ceiling = scaler, spared or {}, ceiling      # scaler None: it does not scale
+        self.boxes = None                       # name -> the sandbox its agents run in (Node.ready); None: no sandbox
+        self.copies, self.run_copies = None, 2  # copies for a worker: as the member says (Node.copies), as the run does
+        self.max_leases = 4                     # the most tasks the hub lets one person hold, as the run last said
+        self.pool, self.parallel = Pool(1), 1   # Node.serve's
+        self.queue, self.open, self.asked = {}, [], 0.0     # tasks that wait, by difficulty; those open, as of when
+        self.quits = {}                         # name -> [its runs in a row that quit at once, its rests for that]
+        self.said, self.stuck = {}, False       # last said in the log: each program's workers, and that none can start
+        self.lock = threading.RLock()           # one thread at a time makes a plan: a copy that starts asks for one
+
+    @classmethod
+    def of(cls, cfg, own, names=None, scale=None, only=False) -> Fleet | None:
+        """The Fleet that the settings `cfg` (node.json) and the command line make, or None when they say nothing that
+        takes one. `own`: the node's own agent program. `names`, `scale`: --harnesses and --[no-]autoscale (None: not
+        given). `only`: the member named `own` for this process (`--harness`): it works alone, or first among `names`.
+        What makes no sense is refused here, naming the setting: before any task is taken."""
+        try:
+            return cls._of(cfg, own, names, scale, only)
+        except ValueError as e:                 # as routing.py and autoscale.py refuse a value
+            raise HamError(f"node.json: {e}") from None
+
+    @classmethod
+    def _of(cls, cfg, own, names, scale, only) -> Fleet | None:
+        mine = drive.harness_name(own.name)
+        programs = {mine: own}
+        if cfg.get("agent_cmd"):                # the clone's own command stays known by its name beside another one
+            kept = drive.harness(cfg.get("harness"), cfg["agent_cmd"])
+            programs.setdefault(drive.harness_name(kept.name), kept)
+
+        def known(name, where) -> str:
+            if not isinstance(name, str) or not name.strip():
+                raise HamError(f"{where}: {name!r} is not the name of an agent program")
+            name = drive.harness_name(name)
+            if name not in programs:
+                try:
+                    programs[name] = drive.harness(name)
+                except HamError as e:
+                    raise HamError(f"{where}: {e}") from None
+            return name
+
+        def table(value, where, keys=None) -> dict:
+            if value is not None and not isinstance(value, dict):
+                raise HamError(f"{where} must be a table, not {value!r}")
+            odd = [k for k in value or {} if keys and k not in keys]
+            if odd:
+                raise HamError(f"{where}: unknown key {odd[0]!r}: one of {', '.join(keys)}")
+            return {k: v for k, v in (value or {}).items() if v is not None}
+        rules = []
+        for i, r in enumerate(routing.RoutingPolicy.from_dict(cfg.get("routing")).rules):
+            where = f"node.json: routing.rules[{i}]"
+            rules.append(dataclasses.replace(r, harness=tuple(known(h, where) for h in r.harness),
+                                             models={known(h, where): m for h, m in r.models.items()}))
+        budgets = {}
+        for name, b in table(cfg.get("harness_budgets"), "node.json: harness_budgets").items():
+            where = f"node.json: harness_budgets.{name}"
+            name, b = known(name, where), table(b, where, BUDGET)
+            if name in budgets:                 # under its name and an alias of it
+                raise HamError(f"{where}: {name} has a budget there already")
+            autoscale.HarnessBudget(name, **{"max_workers": 1 << 20, **b})      # refuses what makes no sense
+            budgets[name] = b
+        said = cfg.get("autoscale")
+        how = table(said if not isinstance(said, bool) else None, "node.json: autoscale (true, false, or its settings)",
+                    ("enabled", *SCALER, *SPARED))
+        on = how.pop("enabled", True)
+        if not isinstance(on, bool):
+            raise HamError(f"node.json: autoscale: enabled must be true or false, not {on!r}")
+        scaler = autoscale.Autoscaler(**{k: v for k, v in how.items() if k in SCALER})
+        spared = {k: v for k, v in how.items() if k in SPARED}
+        autoscale.HostResources(0, 1, **spared)             # refuses what makes no sense
+        ceiling = how.get("max_total_workers")
+        if ceiling == 0:
+            raise HamError("node.json: autoscale: max_total_workers must be at least 1")
+        on = scale if scale is not None else on and (said is True or isinstance(said, dict))
+        where = "--harnesses"
+        if names is None and not only and cfg.get("harnesses") is not None:
+            names, where = cfg["harnesses"], "node.json: harnesses"
+            if not isinstance(names, list) or not names:
+                raise HamError(f'{where} must be a list of agent programs, such as ["claude", "codex"], not {names!r}')
+        if names is not None:
+            chosen = [known(n, where) for n in names]
+            if only and mine not in chosen:
+                raise HamError(f"--harnesses {','.join(chosen)} leaves out {mine}, which this command names besides: "
+                               "add it there, or name it only there")
+            chosen = [mine, *chosen] if only else chosen
+        else:                                   # beside its own program, the ones its budgets and rules are about
+            chosen = [mine] if only else [mine, *budgets, *(h for r in rules for h in r.harness)]
+        chosen = list(dict.fromkeys(chosen))
+        if chosen == [mine] and not rules and mine not in budgets and not on:
+            return None
+        if not all(map(NAMED.fullmatch, chosen)):           # a command of the member's own, called what they like
+            raise HamError(f"{mine!r} cannot name an agent program that tasks are routed to: small letters, digits, "
+                           "'.', '_' and '-' can")
+        if all(budgets.get(n, {}).get("max_workers") == 0 for n in chosen):
+            raise HamError(f"node.json: harness_budgets: max_workers is 0 for {' and '.join(chosen)}, so this node "
+                           "could take no task")
+        return cls({n: programs[n] for n in chosen}, routing.RoutingPolicy(tuple(rules)), budgets,
+                   scaler if on else None, spared, ceiling)
+
+    @property
+    def first(self):
+        """The first program that takes tasks, not one its budget keeps for copies. The hub is told of it: which model
+        family this node is of, for checks of other members' work."""
+        takes = [h for n, h in self.programs.items() if self.budgets.get(n, {}).get("max_workers") != 0]
+        return (takes or [*self.programs.values()])[0]
+
+    def most(self, parallel=None) -> int:
+        """How many tasks at once this node takes at most: `parallel` (--parallel) when given, but never more than the
+        "max_total_workers" of its settings, which a member may lower under a service that was given --parallel."""
+        if self.scaler is None:
+            return PARALLEL if parallel is None else parallel
+        return (self.ceiling or self.SLOTS) if parallel is None else min(parallel, self.ceiling or parallel)
+
+    def describe(self) -> str:
+        """The programs, and how they are chosen and counted, for the line a node starts with."""
+        *rest, last = self.programs
+        n, how = len(self.policy.rules), []
+        if n:
+            how.append(f"by {n} routing rule{'s'[:n != 1]}")
+        elif rest and not self.scaler:
+            how.append("in this order of preference")
+        if self.scaler:
+            how.append(f"as many{' of each' if rest else ''} at once as the work, the budgets and this machine allow")
+        return (", ".join(rest) + " or " if rest else "") + last + (f" ({'; '.join(how)})" if how else "")
+
+    def each(self, do) -> dict:
+        """{name: do(program)} of every program. One that `do` refuses takes no task from now on, and it is said why;
+        with none left, this node is refused."""
+        got, why = {}, {}
+        for name, h in self.programs.items():
+            try:
+                got[name] = do(h)
+            except HamError as e:
+                why[name] = str(e)
+        if not got:
+            raise HamError(next(iter(why.values())) if len(why) == 1 else "none of this node's agent programs can run "
+                           "here:" + "".join(f"\n  {name}: {e}" for name, e in why.items()))
+        for name, e in why.items():
+            print(f"WARNING: {name} takes none of this node's tasks: {e}", flush=True)
+        self.programs = {name: self.programs[name] for name in got}
+        return got
+
+    def takers(self, now=False, beside=None) -> list:
+        """The programs that take tasks here, `beside` left out: not one that is logged out, or whose budget gives it
+        none. `now`: nor one that rests."""
+        return [n for n in self.programs if n != beside and n not in self.pool.off and self.cap(n) > 0
+                and not (now and self.pool.rests(n))]
+
+    def quit(self, name) -> int | None:
+        """A run with the program `name` quit at once: the seconds it rests for that, 0 for none. The third in a row
+        rests it, and each after that: 60 s, then twice as long each time, to 30 minutes, as a node of one program.
+        None when it rests already: runs that quit together count once."""
+        with self.lock:
+            if self.pool.rests(name):
+                return None
+            streak = self.quits.setdefault(name, [0, 0])
+            streak[0] += 1
+            if streak[0] < 3:
+                return 0
+            streak[1] += 1
+            wait = min(60 * 2 ** (streak[1] - 1), 1800)
+            self.pool.cool(name, time.time() + wait, "quit at once, several times in a row, and rests")
+        return wait
+
+    def worked(self, name, called=True):
+        """A run with the program `name` did not quit at once: its streak ends, and when it did work (`called`: it made
+        calls, or its task was handed in) its next rest is a short one again."""
+        with self.lock:
+            self.quits[name] = [0, 0 if called else self.quits.get(name, (0, 0))[1]]
+
+    def box(self, name) -> dict | None:
+        """The sandbox of the program `name`; None when this node's agents run in none. Where they do have one, a
+        program without it is an error: it never runs bare for that."""
+        return None if self.boxes is None else self.boxes[name]
+
+    # ---- which program, model, effort and copies a task gets ---------------
+    def cap(self, name) -> int:
+        """How many tasks at once the program `name` may have."""
+        return self.budgets.get(name, {}).get("max_workers", self.parallel)
+
+    def ram(self, name) -> float:
+        return self.budgets.get(name, {}).get("ram_mb_per_worker", autoscale.RAM_MB_PER_WORKER)
+
+    def families(self) -> dict:
+        """{program: the model family it runs on}, for a check another family than its author's should do. The first
+        program's is the one the hub is told (Node.register)."""
+        said = {n: h.family for n, h in self.programs.items()}
+        said[drive.harness_name(self.first.name)] = os.environ.get("HAM_FAMILY") or self.first.family
+        return {n: f.lower() for n, f in said.items() if NAMED.fullmatch(f.lower())}
+
+    def route(self, t, free, rest=()) -> routing.RouteDecision:
+        """What the task `t` gets by its member's rules, and by the run's [models] and the member's own limit on copies
+        where no rule says, of the programs in `free`: those in `rest` can take nothing now."""
+        base = {k: v for k, v in t.items() if (k == "model" or k.endswith("_model") and NAMED.fullmatch(k[:-6]))
+                and isinstance(v, str) and v.strip()}
+        if t.get("effort") in routing.EFFORTS:
+            base["effort"] = t["effort"]
+        if self.copies is not None:
+            base["copies"] = self.copies
+        # What the hub says of the task, as far as routing.py takes it: a word it would refuse matches no rule, and
+        # never leaves a task without a program.
+        of = {k: str(t[k]).lower() for k in (*routing.MATCH_KEYS, "avoid_family") if t.get(k)
+              and NAMED.fullmatch(str(t[k]).lower())}
+        return routing.resolve_route(self.policy, of, [*free, *rest], self.families(), rest,
+                                     avoid_family=of.get("avoid_family"), defaults=base)
+
+    def assign(self, t, route):
+        """Write into the task `t` what its `route` gives it: its program, effort and copies, and for every program
+        here the model it would have (drive.task_model reads its own), since a copy of it may run with any."""
+        models = {n: route.model if n == route.harness else self.route(t, [n]).model for n in self.programs}
+        t.update(harness=route.harness, effort=route.effort or t.get("effort"), copies=route.copies)
+        for n, h in self.programs.items():
+            t["model" if h.name == "claude" else f"{h.name}_model"] = models[n]
+
+    # ---- how many ----------------------------------------------------------
+    def queued(self, node, skip) -> dict:
+        """The tasks that wait for this node, by difficulty: those the hub lists as open for it, and those it holds
+        with nobody at work on them (cut off when it stopped). `skip`: the ones at work. The hub lists all that are
+        open, and lets one person hold `team.max_leases`: room is planned for no more than this node may still get."""
+        if time.time() - self.asked >= self.LOOK_EVERY:
+            got = node.http("GET", "/v1/tasks?wait=0")
+            node.moves_to(got)                          # it names the hub's code too
+            self.open, self.asked = [x for x in got.get("open") or [] if isinstance(x, str)], time.time()
+        with contextlib.suppress(HamError, OSError, ValueError, TypeError, KeyError):   # one that cannot be read comes
+            run = Workspace(node.dir / "state")             # anew with the next tasks, which this must not hold up
+            self.run_copies, self.max_leases = drive.board_copies(run), run.cfg["team"]["max_leases"]
+        held, out = node.leases(), {}
+        more = max(0, self.max_leases - len(held))
+        for tid in [*[t for t in self.open if t not in held][:more], *[t for t in held if t not in skip]]:
+            hard = node.difficulty(tid)
+            out[hard] = out.get(hard, 0) + 1
+        return out
+
+    def room(self, plan) -> tuple:
+        """What is left of this machine by `plan`, beside the tasks and the copies at work now, whichever project's:
+        tasks, agents for its CPUs, and MB of memory."""
+        mb = lambda n: plan.budgets.get(n, {}).get("ram_mb_per_worker", autoscale.RAM_MB_PER_WORKER)
+        active = self.pool.by_program()
+        with self.pool.lock:
+            copying = dict(self.pool.copying)
+        tasks, copies = sum(active.values()), sum(copying.values())
+        return (plan.limits["max_total_workers"] - tasks, plan.limits["cpu_agents"] - tasks - copies,
+                plan.limits["ram_mb"] - sum(k * mb(n) for x in (active, copying) for n, k in x.items()))
+
+    def plan(self, queue=None, fresh=0) -> autoscale.ScalePlan | None:
+        """What autoscale.py decides now; None on a node that does not scale itself. `queue`: the tasks that wait, by
+        difficulty (None: as last counted). A plan made in the last `fresh` seconds will do."""
+        if self.scaler is None:
+            return None
+        with self.lock:
+            now, last, pool = time.time(), self.scaler.last, self.pool
+            if queue is not None:
+                self.queue = queue
+            elif last is not None and 0 <= now - last.now < fresh:
+                return last
+            with pool.lock:
+                off, copying = set(pool.off), {n: k for n, k in pool.copying.items() if k > 0}
+            # A rule's copies are the member's word as much as a budget is: no program is planned fewer for want of one.
+            allowed, budgets = self.run_copies if self.copies is None else self.copies, []
+            allowed = min(autoscale.MAX_COPIES, max([allowed, *(r.copies or 0 for r in self.policy.rules)]))
+            for name in [n for n in self.programs if n not in off]:
+                b = self.budgets.get(name, {})
+                budgets.append(autoscale.HarnessBudget(name, **{
+                    "max_workers": max(self.parallel, b.get("min_workers", 0)), "max_copies": allowed, **b,
+                    "cooldown_until": pool.rests(name)}))
+            self.scaler.max_total_workers = self.parallel
+            return self.scaler.decide(self.queue, pool.by_program(), autoscale.probe_resources(**self.spared), now,
+                                      budgets, copying)
+
+    def look(self, node, skip, out=print) -> Look:
+        """What this node's programs can take now. `skip`: its tasks at work."""
+        plan = self.plan(self.queued(node, skip)) if self.scaler else None
+        if plan:
+            told = {n: k for n, k in plan.target_workers.items() if k or self.said.get(n)}
+            if any(self.said.get(n, 0) != k for n, k in told.items()):
+                out("workers: " + "; ".join(line for n, line in zip(plan.harnesses, plan.explain()) if n in told))
+            self.said = dict(plan.target_workers)
+        got = Look(self, plan)
+        why = got.why() if got.n < 1 and not (got.rests or got.over or any(got.active.values())) else ""
+        if why and not self.stuck:              # nothing is at work, and nothing else would ever say it
+            out(f"no task can start on this node now: {why}")
+        self.stuck = bool(why)
+        return got
+
+
+class Look:
+    """What a node's Fleet can take at one moment (Node.serve looks before it asks the hub for tasks). `n`: how many
+    tasks to ask for. With none, `wait`: the seconds until it is worth looking again; `rests`: every program waits for
+    its account; `over`: none takes a task any more. `place` gives each task that came its program."""
+
+    def __init__(self, fleet, plan=None):
+        self.fleet, self.plan, now = fleet, plan, time.time()
+        self.start = dict(plan.can_start) if plan else {}                   # program -> how many more the plan gives it
+        self.count()
+        free = [n for n in fleet.programs if not self.short(n)]
+        if not free:
+            self.n = 0
+        elif plan is None:
+            self.n = sum(fleet.cap(n) - self.active.get(n, 0) for n in free)
+        else:           # as many as the plan starts, while they fit whichever programs they turn out to need; with
+            fit = int(self.room[2] // max(map(fleet.ram, free)))        # nothing listed one all the same: the hub may
+            self.n = min(max(1, fit), max(sum(self.start.values()), 0 if any(plan.queue.values()) else 1))     # have it
+        ends = [fleet.pool.rests(n) for n in fleet.takers()]        # when those that take tasks may go on again
+        self.over, self.rests = not ends, bool(ends) and all(ends)
+        self.wait = min(60, max(0.1, min(ends) - now)) if self.rests else 2 if plan is None else fleet.LOOK_EVERY
+
+    def count(self):
+        """Count what is at work now, in every project of this process: `active`, each program's tasks, and with a plan
+        `room`, what that leaves of the machine (Fleet.room; else None)."""
+        self.active = self.fleet.pool.by_program()
+        self.room = self.fleet.room(self.plan) if self.plan else None
+
+    def short(self, name) -> str:
+        """Why the program `name` can take no task now, in words; '' when it can."""
+        why, cap = self.fleet.pool.resting(name), self.fleet.cap(name)
+        if why or self.active.get(name, 0) >= cap:
+            return why or f"{name} has the {cap} task{'s'[:cap != 1]} it may have at once"
+        if self.room is None:
+            return ""
+        tasks, agents, mb = self.room
+        if tasks < 1 or agents < 1:
+            return "this node has all the tasks it may have" if tasks < 1 else \
+                "this machine's CPUs carry no more agents"
+        need = self.fleet.ram(name)
+        return f"{name} needs {need:g} MB of memory and {max(0, mb):.0f} are left" if mb < need else ""
+
+    def why(self) -> str:
+        """Why no program can take a task now, those that can left out."""
+        return "; ".join(dict.fromkeys(filter(None, map(self.short, self.fleet.programs))))
+
+    def place(self, node, t) -> str:
+        """Give the task `t` its program, and the model, effort and copies it has with it (Fleet.assign), by the rules
+        and among the programs that can take one now: the plan's first. '' when it has them, else why it has none.
+        A task whose session was cut off when this node stopped goes to the program that can carry it on. It counts as
+        at work with its program from here on (Pool.using), for the nodes of other projects in this process too."""
+        fleet, pool, begun = self.fleet, self.fleet.pool, node.begun(t)
+        with pool.placing:
+            self.count()                # those may have started tasks since the look
+            short = {n: self.short(n) for n in fleet.programs}
+            free = [n for n in short if not short[n]]
+            if not free:
+                return self.why()
+            if self.plan:       # those it gives another task, and as it does the ones without a quota first
+                free.sort(key=lambda n: (self.start.get(n, 0) < 1,
+                                         fleet.budgets.get(n, {}).get("quota_mode") != "unlimited"))
+            route = fleet.route(t, [begun]) if begun in free else fleet.route(t, free, [n for n in short if short[n]])
+            fleet.assign(t, route)
+            name = route.harness
+            with pool.lock:
+                pool.using[(str(getattr(node, "proj", "")), t["id"])] = name
+        self.start[name] = self.start.get(name, 0) - 1
+        if self.plan:
+            with fleet.lock:    # it waits no more: a plan made before they are counted anew would have it twice
+                hard = t.get("difficulty")
+                fleet.queue[hard] = max(0, fleet.queue.get(hard, 0) - 1)
+        why = "" if begun in free else route.fallback_reason or ""
+        for n in short:         # what routing.py calls cooling down is, here, whatever keeps it from a task
+            why = why.replace(f"{n} is cooling down", short[n])
+        t["by"] = ", ".join(filter(None, (name, route.model, t["effort"] and f"effort {t['effort']}"))) \
+            + (f" ({why})" if why else "")
+        return ""
+
+
+class Crew:
+    """Who may do the copies of one worker (`ham copy`) on a node with a Fleet, for drive.WorkerCopies: any of the
+    node's programs, each in its own sandbox, as many at once as the task's route and the program's budget, or the
+    newest plan of a node that scales itself, give when one is asked for."""
+
+    def __init__(self, fleet, t, run_copies=2):
+        self.fleet, self.t, self.run_copies = fleet, t, run_copies      # run_copies: the run's board.copies
+        self.names = [n for n in fleet.programs if n not in fleet.pool.off]
+
+    def program(self, name) -> tuple:
+        fleet = self.fleet
+        if name not in fleet.programs:
+            raise HamError(f"{name} is not set up on this node, which runs {', '.join(fleet.programs)}: name one of "
+                           "those, or leave --harness out for the worker's own")
+        why = fleet.pool.resting(name)
+        if why:
+            raise HamError(f"{why}: {self.instead(name)}")
+        return fleet.programs[name], fleet.box(name)
+
+    def others(self, name) -> list:
+        """The programs beside `name` that can do a copy for this worker now."""
+        return [n for n in self.names if n != name and not self.fleet.pool.resting(n) and self.limit(n)]
+
+    def instead(self, name) -> str:
+        """What a worker is to do when no copy can run with the program `name`."""
+        others = self.others(name)
+        return (f"have the copy done by another program (`--harness {others[0]}`), or do " if others else "do ") \
+            + "this part yourself"
+
+    def limit(self, name) -> int:
+        """How many copies this worker may have at once with the program `name`, as things are now: what its rule or
+        this node's member says, else that program's budget, else the run; and never more than the budget, or the
+        newest plan, gives."""
+        plan, own = self.fleet.plan(fresh=self.fleet.LOOK_EVERY), self.fleet.budgets.get(name, {}).get("max_copies")
+        said = next(n for n in (self.t.get("copies"), own, self.run_copies) if n is not None)
+        most = plan.recommended_copies(name, self.t.get("difficulty")) if plan else said if own is None else own
+        return min(drive.COPIES_MAX, said, most)
+
+    def most(self) -> int:
+        """How many it may have at once, with all programs together: what the one that may have the most has."""
+        return max(map(self.limit, self.names), default=0)
+
+    def started(self, name):
+        """Count a copy that starts with the program `name`. A node that scales itself refuses it when the machine has
+        no room for one more agent: `limit` is for this worker alone, and the others have copies too."""
+        fleet, pool = self.fleet, self.fleet.pool
+        plan = fleet.plan(fresh=fleet.LOOK_EVERY)
+        with pool.placing:
+            if plan:
+                _, agents, mb = fleet.room(plan)
+                if agents < 1 or mb < fleet.ram(name):
+                    what = "CPUs carry" if agents < 1 else "free memory holds"
+                    raise HamError(f"this machine's {what} no more agents "
+                                   "now: wait for a running copy to finish, or do this part yourself")
+            with pool.lock:
+                pool.copying[name] = pool.copying.get(name, 0) + 1
+
+    def ended(self, name, ran=None):
+        """A copy with the program `name` ended. What it says of that program's account goes for its tasks as well."""
+        pool = self.fleet.pool
+        with pool.lock:
+            pool.copying[name] -= 1
+        limited, login = getattr(ran, "limited", None), getattr(ran, "login", None)
+        if limited:
+            pool.cool(name, limited["until"])
+        elif login:
+            with pool.lock:
+                pool.off[name] = f"is not logged in ({login})"
+        if limited or login:
+            print(f"  {self.t['id']}: a copy could not be done: {pool.resting(name)}", flush=True)
 
 
 class Refused(HamError):
@@ -508,6 +1035,7 @@ class Node:
     setup_refused = None            # the setup command it said it will not run (setup_here)
     copies = None                   # how many copies each worker may run at once, as the member says (ready); None: the run's
     box = None                      # the sandbox its headless agents run in (see ready); None: none
+    fleet = None                    # Fleet: it runs several agent programs, or scales itself (see use); None: neither
 
     def __init__(self, proj):
         self.proj = Path(proj).resolve()
@@ -543,14 +1071,71 @@ class Node:
             return self.dir / "host"
         raise AttributeError(name)
 
-    def use(self, name=None, cmd=None):
+    def use(self, name=None, cmd=None, harnesses=None, scale=None):
         """Run tasks with another agent program than the one this clone joined with, and tell the hub, which
-        prefers a check by another model family when one is around."""
-        h = drive.harness(name or (None if cmd else self.cfg.get("harness")), cmd or (None if name else self.cfg.get("agent_cmd")))
+        prefers a check by another model family when one is around. With `harnesses` (--harnesses) or `scale`
+        (--[no-]autoscale), or settings of that kind in node.json, it runs several, or as many at once as the work asks
+        for (Fleet): the hub is told of the first."""
+        h = self.settle(name, cmd, harnesses, scale)
+        if self.fleet is not None:
+            return self.lead()
         if (h.name, h.family) != (self.harness.name, self.harness.family):
             self.harness = h
             self.register(quick=True)
         return h
+
+    def settle(self, name=None, cmd=None, harnesses=None, scale=None):
+        """Settle which program this node runs with, and its Fleet if it has one, as `use` does but telling nobody: for
+        a command that only starts the agent in the background. What cannot work is refused here."""
+        h = drive.harness(name or (None if cmd else self.cfg.get("harness")),
+                          cmd or (None if name else self.cfg.get("agent_cmd")))
+        self.fleet = Fleet.of(self.cfg, h, harnesses, scale, only=bool(name or cmd))
+        return h
+
+    def lead(self):
+        """Have the first program of this node's Fleet be the node's own, the one the hub is told of. A node whose hub
+        is out of reach starts all the same, as one with a single program does."""
+        was, self.harness = self.harness, self.fleet.first
+        if (was.name, was.family) != (self.harness.name, self.harness.family):
+            try:
+                self.register(quick=True)
+            except Refused:                     # its answer: this node's key is no good, for one
+                raise
+            except HamError:                    # what it was to be told waits in the outbox, ahead of what comes next
+                pass
+        return self.harness
+
+    def most(self, parallel=None) -> int:
+        """How many tasks at once this node takes at most: `parallel` (--parallel) when given."""
+        return self.fleet.most(parallel) if self.fleet is not None else PARALLEL if parallel is None else parallel
+
+    def program(self, t=None):
+        """The agent program that does the task `t`: the one it was given, on a node with a Fleet; else the node's."""
+        given = self.fleet.programs.get(t.get("harness")) if self.fleet is not None and t else None
+        return given or getattr(self, "harness", None)
+
+    def called(self, t=None) -> str:
+        """The name of that program, as Pool and Fleet have it."""
+        return drive.harness_name(getattr(self.program(t), "name", None) or "")
+
+    def difficulty(self, tid) -> str | None:
+        """How hard the board says the task `tid` is, in the hub's state as last brought here; None: it does not say."""
+        try:
+            d = json.loads((self.dir / "state" / WS / "board" / f"{tid.split('.')[0]}.json").read_text()) \
+                if TASK.fullmatch(tid) else None
+        except (OSError, ValueError):
+            return None
+        hard = d.get("difficulty") if isinstance(d, dict) else None
+        return hard if isinstance(hard, str) else None
+
+    def begun(self, t) -> str | None:
+        """The program at work on the task `t`, under the same lease, when this node was stopped under it: no other can
+        carry its session on (see resumable)."""
+        rec = self.sessions().get(t["id"])
+        if isinstance(rec, dict) and rec.get("state") == "running" and not rec.get("fresh") \
+                and rec.get("lease") == t.get("lease"):
+            return drive.harness_name(rec.get("harness") or "")
+        return None
 
     def migrate(self):
         """A node made before host/ existed kept everything in var/: its caches move to host/ (downloads one task
@@ -1142,7 +1727,10 @@ class Node:
                 **{k: v for k, v in hint.items() if k.endswith("_model")},
                 "until": lease["until"], "lease": lease["lease"],
                 **({"difficulty": task.ctx["difficulty"]} if task.ctx.get("difficulty") else {}),
-                **({"compute": task.ctx["compute"]} if task.ctx.get("compute") else {})}
+                **({"compute": task.ctx["compute"]} if task.ctx.get("compute") else {}),
+                # what its program is chosen by, beside its role and difficulty (Fleet.route)
+                **({"kind": task.ctx.get("kind"), "avoid_family": (rec or {}).get("avoid_family")}
+                   if self.fleet else {})}
 
     @staticmethod
     def blind(lease, task, rec) -> bool:
@@ -1393,7 +1981,7 @@ class Node:
         so a hand-in never waits on it."""
         try:
             from . import census
-            h = getattr(self, "harness", None)
+            h = getattr(ran, "program", None) or getattr(self, "harness", None)
             log, program = getattr(ran, "log", None), getattr(h, "stream", None)
             if not log or program not in ("claude", "agy") or not Path(log).is_file():
                 return {}
@@ -1415,7 +2003,7 @@ class Node:
         try:
             import types
             from . import census
-            h = getattr(self, "harness", None)
+            h = getattr(ran, "program", None) or getattr(self, "harness", None)
             log, program = getattr(ran, "log", None), getattr(h, "stream", None)
             if program not in ("claude", "agy"):        # a program whose log the census cannot read: nothing to say
                 return {}
@@ -1482,11 +2070,15 @@ class Node:
     def serve(self, parallel=2, agent=None, out=print, stop=None, idle=None, pool=None) -> int:
         """A standing agent: take work the moment it opens, run each task as its own agent, hand it in, keep
         going. It waits on the hub when there is nothing to do and does not quit, so the board is worked without
-        anyone starting a session. With `idle` (seconds) it stops after that long with nothing held."""
+        anyone starting a session. With `idle` (seconds) it stops after that long with nothing held.
+        A node with a Fleet asks only for what its programs can take now (Look), gives each task one of them, and rests
+        a program that is out of usage while the others go on: `parallel` is then the most it takes at once."""
         running, done, guard, fatal = {}, [0], self.mu, threading.Event()
         self.working = running
         stop = stop or threading.Event()
         pool = pool or Pool(parallel)
+        if self.fleet is not None:
+            self.fleet.pool, self.fleet.parallel = pool, parallel
         pkey = str(getattr(self, "proj", ""))      # this node's tasks in the pool's record of what is at work
         freed = threading.Event()   # a work thread ended: its slot is free now (cleared at the top of each pass)
 
@@ -1507,15 +2099,21 @@ class Node:
 
         def empty_pause(t, ran) -> bool:
             """A run that quit at once and was not handed in: the third in a row pauses the node, 60 s and then
-            twice as long each time, to 30 minutes (T218), saying its agent's last output. True when it paused."""
-            with guard:
-                self.empty_runs = getattr(self, "empty_runs", 0) + 1
-                if self.empty_runs < 3:
-                    return False
-                self.empty_pauses = getattr(self, "empty_pauses", 0) + 1
-                wait = min(60 * 2 ** (self.empty_pauses - 1), 1800)
-                self.paused = max(self.paused, time.time() + wait)
-            pool.pause(self.paused)
+            twice as long each time, to 30 minutes (T218), saying its agent's last output. True when it paused.
+            With a Fleet only the program that quit so rests."""
+            if self.fleet is not None:
+                wait = self.fleet.quit(self.called(t))
+                if not wait:
+                    return wait is None         # it rests already: not run again, and that is said already
+            else:
+                with guard:
+                    self.empty_runs = getattr(self, "empty_runs", 0) + 1
+                    if self.empty_runs < 3:
+                        return False
+                    self.empty_pauses = getattr(self, "empty_pauses", 0) + 1
+                    wait = min(60 * 2 ** (self.empty_pauses - 1), 1800)
+                    self.paused = max(self.paused, time.time() + wait)
+                pool.pause(self.paused)
             tail = str(ran)
             log = getattr(ran, "log", None)
             if log:
@@ -1524,9 +2122,15 @@ class Node:
                         f.seek(0, os.SEEK_END)
                         f.seek(max(0, f.tell() - 2000))
                         tail = f.read().decode("utf-8", errors="replace")
-            out(f"{t['id']}: paused {wait} seconds after consecutive runs under ten seconds with zero calls; "
-                f"last output: {tail}")
+            who = self.called(t) + " " if self.fleet else ""
+            out(f"{t['id']}: {who}paused {wait} seconds after consecutive runs under "
+                f"ten seconds with zero calls{go_on(t)}; last output: {tail}")
             return True
+
+        def go_on(t) -> str:
+            """On a node with a Fleet: which programs go on while the one that did the task `t` rests."""
+            others = self.fleet.takers(True, self.called(t)) if self.fleet is not None else []
+            return f"; {' and '.join(others)} {'go' if len(others) > 1 else 'goes'} on" if others else ""
 
         def keep(t, res=None) -> str:
             """Keep what was done on a task that is about to be given back, say where, and give the words for why."""
@@ -1542,14 +2146,19 @@ class Node:
                 ran, measure = None, {}         # the last run, and its measure: a give-back says how it went (T213)
                 told = lambda: {"used": used} if used else {}      # noqa: E731  (nothing when it is not known)
                 while attempt < 2:
-                    attempt += 1
+                    attempt, began = attempt + 1, time.time()
                     ran = (agent or self.headless)(t)
                     now_used = self.context_used(t["id"], ran)     # what its agent used, told with the hand-in
                     used = {k: list(dict.fromkeys((used.get(k) or []) + now_used.get(k, []))) for k in now_used} \
                         if now_used else used
                     act = getattr(self, "activity", {}).get(t["id"])
                     measure = act.measure() if act is not None else {}
+                    if self.fleet is not None and not measure.get("ended"):     # a program that streams nothing, or did
+                        ms = round((time.time() - began) * 1000)                # not start: only its time is known
+                        measure = {"ended": True, "elapsed_ms": ms, "calls": 0} if ms < 10000 else {}
                     if not quit_at_once(measure):   # its agent works: the streak and the pauses start again
+                        if self.fleet is not None:
+                            self.fleet.worked(self.called(t), measure.get("calls", 0) > 0)
                         with guard:
                             self.empty_runs = 0
                             if measure.get("calls", 0) > 0:     # the next pause starts at 60 s (T218)
@@ -1582,32 +2191,46 @@ class Node:
                     loop = getattr(ran, "loop", None)
                     if loop:            # going round in a circle: run again, it would most likely do the same
                         out(f"{t['id']} handed back: its agent was stopped, as {loop}")
-                        self.release(t["id"], why=f"its agent ({self.harness.name}) was stopped as stuck: {loop}",
+                        self.release(t["id"], why=f"its agent ({self.program(t).name}) was stopped as stuck: {loop}",
                                      stuck=True, **told())
                         return
                     limited = getattr(ran, "limited", None)
                     if limited:         # nothing it did counts, and the next task would fail the same way: hand
-                        with guard:         # it on, and wait for the account (every project's tasks use it)
-                            self.paused = max(self.paused, limited["until"])
-                        pool.pause(limited["until"])
-                        out(f"{t['id']} handed back: this node's {self.harness.name} account is out of usage; "
-                            f"{limited['say']}")
-                        self.release(t["id"], why=f"this node's {self.harness.name} account is out of usage",
-                                     **told())
+                        name, say = self.program(t).name, limited["say"]    # it on, and wait for the account (every
+                        pool.cool(self.called(t), limited["until"])         # project's tasks use it)
+                        if self.fleet is None:
+                            with guard:
+                                self.paused = max(self.paused, limited["until"])
+                            pool.pause(limited["until"])
+                        else:           # with a Fleet no other program waits for it
+                            then = time.strftime("%H:%M", time.localtime(limited["until"]))
+                            say = f"{name} takes no task until {then}"
+                        out(f"{t['id']} handed back: this node's {name} account is out of usage; {say}{go_on(t)}")
+                        self.release(t["id"], why=f"this node's {name} account is out of usage", **told())
                         return
                     login = getattr(ran, "login", None)
                     if login:           # every task would end the same: stop, and say what is wrong
-                        out(f"{t['id']} handed back: {self.harness.name} is not logged in where its agents run "
-                            f"({login}). This node takes no more tasks. Log {self.harness.name} in, then start the "
+                        name = self.program(t).name
+                        if self.fleet is not None:
+                            with pool.lock:
+                                pool.off[self.called(t)] = f"is not logged in ({login})"
+                            if self.fleet.takers():     # not every task: the other programs' go on
+                                out(f"{t['id']} handed back: {name} is not logged in where its agents run ({login}). "
+                                    f"It takes none of this node's tasks any more{go_on(t)}. Log {name} in, then start "
+                                    "the node again.")
+                                self.release(t["id"], why=f"{name} is not logged in on this node ({login})")
+                                return
+                        out(f"{t['id']} handed back: {name} is not logged in where its agents run "
+                            f"({login}). This node takes no more tasks. Log {name} in, then start the "
                             "node again.")
-                        stop.set()
-                        self.release(t["id"],
-                                     why=f"this node is stopping: {self.harness.name} is not logged in ({login})")
+                        if self.fleet is None:      # else this node ends by itself (Look.over), and no other project's
+                            stop.set()
+                        self.release(t["id"], why=f"this node is stopping: {name} is not logged in ({login})")
                         return
                     blocked = self.blocked(t)
                     if blocked:         # nothing it wrote was checked, and run again here it would be the same
                         out(f"{t['id']} handed back: its agent {blocked}")
-                        self.release(t["id"], why=f"its agent ({self.harness.name}) {blocked}; it goes to "
+                        self.release(t["id"], why=f"its agent ({self.program(t).name}) {blocked}; it goes to "
                                                   "another node", blocked=True, **told())
                         return
                     denied = list(getattr(ran, "denied", None) or [])
@@ -1640,6 +2263,8 @@ class Node:
                     if res.get("ok"):           # handed in: a short run with no calls did its work (a scripted
                         with guard:             # agent's), so it is not one that quit at once
                             self.empty_runs = self.empty_pauses = 0
+                        if self.fleet is not None:
+                            self.fleet.worked(self.called(t))
                     elif quit_at_once(measure):
                         pause_empty = empty_pause(t, ran)
                     if res.get("ok") or not res.get("problems") or attempt == 2 or denied or pause_empty:
@@ -1657,9 +2282,13 @@ class Node:
                             f"it could not be handed in: {res.get('error') or 'no reason given'}"
                         how = how_it_ran(measure, ran)
                         why = (f"{how}; {what}" if quit_at_once(measure) else f"{what}; {how}" if how else what)
-                        # said, but counted by the hub as a give-back with no explanation, as before (T213)
-                        self.release(t["id"], why=why[:400 - len(kept)] + kept, unexplained=True, **told(),
-                                     quit=measure if quit_at_once(measure) else None)
+                        # said, but counted by the hub as a give-back with no explanation, as before (T213). Not a
+                        # program that quit at once on a node that has others (Fleet): it rests by itself, and the hub
+                        # would pause the whole node for it (T218)
+                        spared = quit_at_once(measure) and self.fleet is not None \
+                            and self.fleet.takers(beside=self.called(t))
+                        self.release(t["id"], why=why[:400 - len(kept)] + kept, unexplained=not spared, **told(),
+                                     quit=measure if quit_at_once(measure) and not spared else None)
             except Unauthorized as e:
                 unauthorized(e)
             except Exception as e:                  # one task going wrong must not stop the others
@@ -1673,6 +2302,7 @@ class Node:
             finally:
                 with pool.lock:
                     pool.held.discard((pkey, t["id"]))
+                    pool.using.pop((pkey, t["id"]), None)
                 pool.give()
                 getattr(self, "activity", {}).pop(t["id"], None)
                 self.stops.pop(t["id"], None)       # a later lease of the task starts with an event of its own
@@ -1735,13 +2365,37 @@ class Node:
                             nap(2)
                         else:
                             stop.wait(0.3)              # other projects free slots any moment
+                        if busy and self.fleet is not None:     # `idle` is counted from when its last task ended
+                            quiet_since = time.time()
                         continue
-                    pause = max(self.paused, pool.paused)
-                    if time.time() < pause:             # out of usage: take nothing until the account resets
-                        stop.wait(min(60, pause - time.time()))
-                        continue
+                    want, look = parallel - len(busy), None
+                    if self.fleet is not None:          # as many as its programs can take: one out of usage none
+                        asked = self.fleet.asked
+                        look = self.fleet.look(self, busy | theirs, out)
+                        if self.fleet.asked != asked:   # the hub said what is open, and which code it runs
+                            reached()
+                            heard(self.hub_code)
+                        if look.over and not busy:
+                            out("no agent program of this node takes a task any more: stopping")
+                            break
+                        if look.n < 1:
+                            if not busy and idle is not None and not look.rests and time.time() - quiet_since >= idle:
+                                break
+                            if self.keep is not None and not self.well:     # an earlier process's tasks fill its
+                                self.http("GET", "/v1/tasks?wait=0")        # programs, and nothing else asks the hub
+                                reached()
+                            nap(look.wait)
+                            if busy:
+                                quiet_since = time.time()
+                            continue
+                        want = min(want, look.n)
+                    else:                               # out of usage: take nothing until the account resets
+                        pause = max(self.paused, pool.paused, pool.rests(self.called()))
+                        if time.time() < pause:
+                            stop.wait(min(60, pause - time.time()))
+                            continue
                     # the slots first, then the hub: a sibling node of this process cannot take them meanwhile
-                    slots = pool.reserve(parallel - len(busy))
+                    slots = pool.reserve(want)
                     if not slots:                       # another project took the room since it was counted
                         stop.wait(0.3)
                         continue
@@ -1760,22 +2414,39 @@ class Node:
                             except HamError:
                                 pass
                         fresh = [t for t in got["tasks"] if t["id"] not in busy and t["id"] not in theirs]
+                        full = ""
+                        if look is not None:
+                            self.fleet.asked = 0.0          # what waits has changed: counted anew at the next look
                         for t in list(fresh):
+                            if not slots and look is not None and self.begun(t):    # cut off when this node stopped:
+                                fresh.remove(t)             # it is carried on when a slot is free, not begun again
+                                continue
                             if not slots:                   # more than it asked for (a lease the hub still counted
                                 self.release(t["id"], why="this node has no free slot for it")  # as held): hand
                                 fresh.remove(t)                                                 # it on
                                 continue
+                            full = look.place(self, t) if look is not None else ""
+                            if full:                        # its programs went to rest since the look
+                                out(f"{t['id']} handed back: {full}")
+                                why = f"no agent program of this node can take it now: {full}"
+                                self.release(t["id"], why=why[:400])
+                                fresh.remove(t)
+                                continue
                             pool.start()                    # its thread gives the slot back when it ends
                             with pool.lock:
                                 pool.held.add((pkey, t["id"]))
+                                pool.using[(pkey, t["id"])] = self.called(t)
                             slots -= 1
                             th = threading.Thread(target=work, args=(t,), daemon=True)
                             with guard:
                                 running[t["id"]] = th
-                            out(f"{t['id']} ({t['role']}) started in {t['worktree']}")
+                            out(f"{t['id']} ({t['role']}) started in {t['worktree']}"
+                                + (f" by {t['by']}" if look is not None else ""))
                             th.start()
                     finally:
                         pool.unreserve(slots)               # the slots no task came for
+                    if full:                                # what it handed back is open again, for others too
+                        nap(self.fleet.LOOK_EVERY)
                     if fresh or busy:
                         quiet_since = time.time()
                     elif idle is not None and time.time() - quiet_since >= idle:
@@ -1809,9 +2480,9 @@ class Node:
         if pool.handed:                     # the new process takes the work: this one ends with its own tasks
             self.handed, self.draining = pool.handed, False
             with pool.lock:
-                held = set(pool.held)
+                held, using = set(pool.held), dict(pool.using)
             if held != getattr(pool, "recorded", None):
-                pool.handoff.write(held)
+                pool.handoff.write(held, using=using)
                 pool.recorded = held
             return 2
         want = pool.want_code
@@ -1943,14 +2614,14 @@ class Node:
         """Start the new code `want` (on the clone now) in a process of its own for the free slots (Handoff), and
         keep only the tasks at work here. '' once it did, else why it could not."""
         with pool.lock:
-            held = set(pool.held)
-        pool.handoff.write(held, commit=want)      # before the new process counts its slots
+            held, using = set(pool.held), dict(pool.using)
+        pool.handoff.write(held, commit=want, using=using)      # before the new process counts its slots
         try:
             child = pool.successor(want)
         except Exception as e:                      # noqa: BLE001  said, and the node drains on as before
             pool.handoff.forget()
             return f"{type(e).__name__}: {e}"
-        pool.handoff.write(held, child=child, commit=want)
+        pool.handoff.write(held, child=child, commit=want, using=using)
         pool.handed, self.handed, self.draining = want, want, False
         if pool.active is not None:                 # its tasks no longer hold the clone: the next move is not theirs
             pool.active.release()
@@ -2088,10 +2759,11 @@ class Node:
         out(f"{t['id']}: its agent was refused {len(denied)} call(s) for lack of permission: {named}")
         if t["id"] not in self.cfg["leases"]:
             return False
-        why = (f"its agent ({self.harness.name}) was refused these calls for lack of permission: {named}. This "
+        name = self.program(t).name
+        why = (f"its agent ({name}) was refused these calls for lack of permission: {named}. This "
                "node's agent program has to allow them, or the task has to be done without them")
         if t.get("role") == "worker":
-            reply = self.question(t["id"], f"The agent ({self.harness.name}) stopped without handing anything in: "
+            reply = self.question(t["id"], f"The agent ({name}) stopped without handing anything in: "
                                            f"it was refused these calls for lack of permission: {named}. They have "
                                            "to be allowed on this node, or the task done without them, before it "
                                            "is run again.")
@@ -2106,31 +2778,40 @@ class Node:
         """Run one task's agent here. What it does goes into the next heartbeat (`activity`); an urgent note on
         its task reaches it while it works if its program reads messages then (`Steer`); and a session this node
         started under the same lease and never saw end, because the node crashed or was killed, is carried on
-        instead of started again."""
+        instead of started again. On a node with a Fleet it runs with the program the task was given (Look.place), in
+        that program's sandbox, and its copies are the Crew's to allow."""
+        h, crew = self.program(t), None
         ws = Workspace(t["worktree"])         # the worktree goes when the task is handed in; its log stays
+        if self.fleet is not None:
+            crew = Crew(self.fleet, t, drive.board_copies(ws))
         stop = self.stops.get(t["id"])
         if stop is None or stop.is_set():   # one set for an earlier lease would end this agent at once
             stop = self.stops[t["id"]] = threading.Event()
         acts = getattr(self, "activity", None)
         act = acts.setdefault(t["id"], stream.Activity(ws.root)) if acts is not None else None
-        steer = Steer(self, t["id"]) if self.harness.stdin and ws.cfg["drive"].get("steer", True) is not False \
+        steer = Steer(self, t["id"]) if h.stdin and ws.cfg["drive"].get("steer", True) is not False \
             and t.get("role") == "worker" else None
-        refocus = self.refocuser(t, ws) if self.harness.stdin else None
+        refocus = self.refocuser(t, ws) if h.stdin else None
         if refocus is not None:
             self.refocusing[t["id"]] = refocus
         watch = self.watcher(t, ws)
         if watch is not None:
             self.watching[t["id"]] = watch
+        if crew is not None and self.begun(t):      # cut off when this node stopped: an agent still at it, maybe
+            rec = self.sessions()[t["id"]]          # another program's, would work on in the same worktree
+            gone(rec.get("pid"), rec.get("start"))
         resume = self.resumable(t, ws)
         if resume:
             print(f"  {t['id']}: carrying on session {resume}, cut off when this node stopped", flush=True)
         def remember(**kw):                 # a record that cannot be written costs a resume, never the run
             with contextlib.suppress(OSError, HamError):
-                self.sessions(t["id"], lease=t.get("lease"), harness=self.harness.name, state="running", **kw)
+                self.sessions(t["id"], lease=t.get("lease"), harness=h.name, state="running", **kw)
         try:
-            ran = drive.run_task(ws, t, logs=self.dir / "logs", stop=stop, h=self.harness, activity=act,
-                                 steer=steer, resume=resume, started=remember, box=self.box,
-                                 **({"copy_limit": self.copies} if self.copies is not None else {}),
+            ran = drive.run_task(ws, t, logs=self.dir / "logs", stop=stop, h=h, activity=act,
+                                 steer=steer, resume=resume, started=remember,
+                                 box=self.box if crew is None else self.fleet.box(self.called(t)),
+                                 **({"copy_limit": crew.most(), "crew": crew} if crew is not None else
+                                    {"copy_limit": self.copies} if self.copies is not None else {}),
                                  **({"refocus": refocus} if refocus is not None else {}),
                                  **({"watch": watch} if watch is not None else {}))
             # The process has exited: its run's final measure (ended) goes to the hub now, before the work is handed
@@ -2216,8 +2897,9 @@ class Node:
             def said(n):
                 with contextlib.suppress(OSError, HamError):
                     self.sessions(t["id"], stopnoted={"lease": lease, "n": n})
-            notes = bool(self.harness.stdin) and ws.cfg["drive"].get("stop_note", True) is not False
-            return drive.CheckWatch(item, name, cmd, behaviours, ws.root, notes, self.harness.name,
+            h = self.program(t)
+            notes = bool(h.stdin) and ws.cfg["drive"].get("stop_note", True) is not False
+            return drive.CheckWatch(item, name, cmd, behaviours, ws.root, notes, h.name,
                                     given=given if isinstance(given, int) else 0, said=said)
         except (OSError, ValueError, TypeError, AttributeError, KeyError, HamError):
             return None
@@ -2247,11 +2929,12 @@ class Node:
         still the one git made, and whose process is gone (or is ended here: two agents in one session would undo
         each other's work). After a stall the hub gives the task a new lease, so it starts afresh; a run stopped
         as stuck is marked to start afresh too."""
-        if ws.cfg["drive"].get("resume", True) is False or not self.harness.resume:
+        h = self.program(t)
+        if ws.cfg["drive"].get("resume", True) is False or not h.resume:
             return None
         rec = self.sessions().get(t["id"])
         if not isinstance(rec, dict) or rec.get("state") != "running" or rec.get("fresh") \
-                or rec.get("lease") != t.get("lease") or rec.get("harness") != self.harness.name:
+                or rec.get("lease") != t.get("lease") or rec.get("harness") != h.name:
             return None
         sid = str(rec.get("session") or "")
         if not SESSION.fullmatch(sid) or not self.genuine(self.dir / "wt" / t["id"]):
@@ -2339,6 +3022,26 @@ class Node:
             write_private(self.dir / "node.json", json.dumps({**who, "copies": count}, indent=1))
             cfg["copies"] = count
 
+    def keep_fleet(self, names=None, scale=None):
+        """Write what `--harnesses` (`names`) and `--[no-]autoscale` (`scale`) say, None for nothing, to node.json. The
+        settings of a table under "autoscale" there stay: it is turned on and off by its `enabled`."""
+        with self.edit() as cfg:
+            who, new = json.loads((self.dir / "node.json").read_text()), {}
+            if names is not None:
+                new["harnesses"] = list(names)
+            if scale is not None:
+                was = who.get("autoscale")
+                new["autoscale"] = {**was, "enabled": scale} if isinstance(was, dict) else scale
+            write_private(self.dir / "node.json", json.dumps({**who, **new}, indent=1))
+            cfg.update(new)
+
+    def runs_here(self, h):
+        """A refusal when the agent program `h` is not installed on this machine, or not to be run by this user."""
+        base, args = drive.flags(Workspace(self.dir / "state"), h)
+        if not shutil.which(base[0]):
+            raise HamError(f"{h.name} is not installed here (no `{base[0]}` on the PATH)")
+        drive.refuse_root(h, drive.trusted(args, h))
+
     def ready(self, sandbox=None, read=(), mode=None, allow=None, copies=None):
         """Get ready to run headless agents: the run's settings as the hub has them now, not as of this node's last
         new lease (an edit on the hub, such as [drive] flags, reaches a restarted node and the tasks it resumes),
@@ -2348,12 +3051,16 @@ class Node:
         node's outbox), and read the clone, Hamstercule's own code, the run's linked data and `read`. With no
         sandbox to be had here, this refuses at once and says how to get one or to opt out: never runs without.
         `mode` and `allow` are this process's `--egress` and `--allow` (see `way_out`), `copies` its `--copies`: with
-        $HAM_COPIES and node.json it settles the node's own limit (drive.own_copies), which nobody else's node sees."""
+        $HAM_COPIES and node.json it settles the node's own limit (drive.own_copies), which nobody else's node sees.
+        On a node with a Fleet each program is looked at by itself, and gets a sandbox of its own (its own hosts, where
+        the network is closed): one that cannot run here is left out, saying why, and the others work. With none left,
+        this refuses. The first one's sandbox is returned."""
         self.copies = drive.own_copies(self.cfg, copies)
-        on = self.sandboxed(sandbox)
+        on, fleet = self.sandboxed(sandbox), self.fleet
         if on:
             drive.need_sandbox()
-        way = self.way_out(sandbox, mode, allow)
+        way = self.way_out(sandbox, mode, allow) if fleet is None else \
+            fleet.each(lambda h: self.way_out(sandbox, mode, allow, h))
         try:
             self.sync(wait=15)
             self.materialise(self.dir / "state", clean=True)
@@ -2362,8 +3069,13 @@ class Node:
         except HamError:                        # the hub out of reach: what this node has
             pass
         self.setup_here()
-        drive.refuse_root(self.harness, drive.trusted(drive.flags(Workspace(self.dir / "state"), self.harness)[1],
-                                                      self.harness))
+        if fleet is None:
+            drive.refuse_root(self.harness, drive.trusted(drive.flags(Workspace(self.dir / "state"), self.harness)[1],
+                                                          self.harness))
+        else:
+            fleet.each(self.runs_here)
+            fleet.boxes, fleet.copies = None, self.copies
+            fleet.run_copies = drive.board_copies(Workspace(self.dir / "state"))
         self.box = None
         if on:
             from .selfupdate import HERE
@@ -2376,20 +3088,30 @@ class Node:
             data = [Path(os.path.realpath(self.proj / x)) for x in links
                     if (self.proj / x).is_symlink() and (self.proj / x).exists()]
             read = [Path(os.path.expanduser(str(r))).resolve() for r in read or ()]
-            self.box = {"read": [self.proj, HERE, *read, *data], "write": [self.var], "host": self.host,
+
+            def box(way):
+                return {"read": [self.proj, HERE, *read, *data], "write": [self.var], "host": self.host,
                         **({"egress": way} if way else {})}
-            self.check_commands()
+            if fleet is None:
+                self.box = box(way)
+                self.check_commands()
+            else:
+                fleet.boxes = {name: box(way[name]) for name in fleet.programs}
+                fleet.each(lambda h: self.check_commands(h, fleet.box(drive.harness_name(h.name))))
+        if fleet is not None:
+            self.box = fleet.box(drive.harness_name(self.lead().name))
         return self.box
 
     PROBE_DAYS = 1      # a passed check holds this long, for one program and one sandbox's code (self-updates restart)
 
-    def check_commands(self):
+    def check_commands(self, h=None, box=None):
         """Refuse to take tasks, now, when this node's agent program cannot run a shell command in its sandbox
         (drive.probe_commands): every task it took would end with nothing checked, and a written answer that says
         so. A passed check is kept in host/ for PROBE_DAYS, for the same program and the same sandbox code, so that
         a restart onto new code does not ask the program again. A command of the member's own is not asked (what it
-        makes of a prompt is its own), nor is any program with HAM_PROBE=0."""
-        h = self.harness
+        makes of a prompt is its own), nor is any program with HAM_PROBE=0. `h`, with its `box`: one of a Fleet's
+        programs, instead of the node's own."""
+        h, box = (self.harness, self.box) if h is None else (h, box)
         if h.custom or os.environ.get("HAM_PROBE", "").strip().lower() in ("0", "false", "no", "off"):
             return
         base, args = drive.flags(Workspace(self.dir / "state"), h)
@@ -2400,7 +3122,7 @@ class Node:
             with contextlib.suppress(OSError):
                 st = os.stat(path)
                 return [st.st_mtime, st.st_size]
-        way = (self.box or {}).get("egress")
+        way = (box or {}).get("egress")
         net = [way["mode"], way["allow"], way["exact"], made(egress.__file__)] if way else []
         key = hashlib.sha256(json.dumps([h.name, os.path.realpath(exe), made(exe), base, args,
                                          made(drive.__file__), *net]).encode()).hexdigest()[:20]
@@ -2414,15 +3136,16 @@ class Node:
         if isinstance(kept.get(key), (int, float)) and now - kept[key] < self.PROBE_DAYS * 86400:
             return
         print(f"checking that {h.name} can run a shell command in this node's sandbox (one short prompt)", flush=True)
-        ok, why = drive.probe_commands(h, base, args, self.box, self.host)
+        ok, why = drive.probe_commands(h, base, args, box, self.host)
         if ok is None:
             print(f"could not check that {h.name} runs commands in the sandbox: {why}; going on", flush=True)
             return
         if not ok:
+            who = "This node" if self.fleet is None else h.name
             shut = ("Its network is closed: a host it needs may be missing from the list (`--allow HOST`; `--egress "
                     "log` refuses none). Or make" if way and way["mode"] == "closed" else "Make")
             raise HamError(f"{h.name} cannot run a shell command in this node's sandbox, so its agents could do no "
-                           f"task here: asked to run one, {why}. This node takes no tasks until it can. {shut} the "
+                           f"task here: asked to run one, {why}. {who} takes no tasks until it can. {shut} the "
                            f"directories {h.name} writes in writable to it (see `Harness.state` and `scratch` in "
                            "hamstercule/drive.py), or run its agents with no sandbox on purpose (`--no-sandbox`)")
         kept = {k: v for k, v in kept.items() if isinstance(v, (int, float)) and now - v < self.PROBE_DAYS * 86400}
@@ -3050,6 +3773,26 @@ def copies_again(path) -> dict:
         return {}
 
 
+def fleet_again(path, name="", out=print) -> dict:
+    """The member's own settings of a Fleet in the node.json at `path`, which is about to be written anew: they stay,
+    said out loud. `name`: the agent program the clone joins with now, when its member named one: the first of its
+    programs, when it is another than it joined with before."""
+    try:
+        who = json.loads(path.read_text())
+        kept = {k: who[k] for k in FLEET if who.get(k) is not None}
+    except (OSError, ValueError, AttributeError):
+        return {}
+    was = who.get("harness") or ("custom" if who.get("agent_cmd") else "")
+    if name and drive.harness_name(name) != drive.harness_name(was) and isinstance(kept.get("harnesses"), list):
+        name = drive.harness_name(name)
+        kept["harnesses"] = [name, *(n for n in kept["harnesses"] if drive.harness_name(n) != name)]
+    if kept:
+        out("kept from this clone's node.json: " + "; ".join(
+            f"harnesses {', '.join(map(str, v))}" if k == "harnesses" and isinstance(v, list) else k
+            for k, v in kept.items()) + f" (change them in {path})")
+    return kept
+
+
 def join(proj, name, remote="origin", hub="", token="", push="", harness="", agent_cmd="", password="", owner="",
          who=None, code=False, sandbox=True, mode=None, allow=None) -> tuple[Node, dict]:
     """Make this clone a node of the run served at `hub`. Git is how the node's code reaches the hub and the
@@ -3067,7 +3810,8 @@ def join(proj, name, remote="origin", hub="", token="", push="", harness="", age
     limit = egress_again(d / "node.json", mode, allow)
     if "egress" in limit and not sandbox:
         raise HamError(NEEDS_SANDBOX.format(mode=limit["egress"]))
-    limit.update(copies_again(d / "node.json"))
+    limit.update(copies_again(d / "node.json"),
+                 **fleet_again(d / "node.json", harness or ("custom" if agent_cmd else "")))
     if password:                    # log in: this agent's own identity, from the one project password
         who = login(hub, password, name, owner)
         name, token = who["agent"], who["key"]

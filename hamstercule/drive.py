@@ -259,6 +259,12 @@ def installed_default() -> str:
     return next((n for n, h in HARNESSES.items() if shutil.which(h.exe)), "claude")
 
 
+def harness_name(name) -> str:
+    """The name an agent program goes by here: in small letters, an alias (`antigravity`) made what it stands for."""
+    name = str(name).strip().lower()
+    return ALIASES.get(name, name)
+
+
 def harness(name=None, cmd=None) -> Harness:
     """The agent program named, or a command of the member's own: `cmd` with `{prompt}` where the prompt goes
     (and optionally `{model}`)."""
@@ -1711,7 +1717,7 @@ class CheckWatch:
 
 def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=None, steer=None,
              resume=None, started=None, deadline=None, copies=True, box=None, refocus=None, watch=None,
-             copy_limit=None) -> str:
+             copy_limit=None, crew=None) -> str:
     """Run one task as a headless agent, with no permission prompts (`trusted`). Its log (what the agent said,
     turns, usage, refused calls) goes to `logs`, or to the workspace's own logs/. `stop` is an event: once it is
     set the agent is ended, because nobody is waiting for its work any more.
@@ -1736,7 +1742,10 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     `watch` (a CheckWatch) is fed the stream of any program that streams, and told when the run ends; its stop
     notes go in as the refocus notes do, to a program that reads messages while it works, and to no other.
     `copy_limit` is how many copies a worker may have running at once, when this node's member set it (own_copies);
-    None: as the run's board.copies says. `copies` False: this run is itself a copy, and starts none."""
+    None: as the run's board.copies says. `copies` False: this run is itself a copy, and starts none.
+    `crew` (node.Crew) is for a node with several agent programs or one that scales itself: the programs a copy may
+    run with, each in a sandbox of its own, and how many at once as things stand when one is asked for (see
+    WorkerCopies). None, as for every other node: a copy runs with the worker's own program, `copy_limit` at once."""
     egress_mode(box)                    # a refusal, before anything is made
     h = h or HARNESSES["claude"]
     cfg = ws.cfg["drive"]
@@ -1766,8 +1775,9 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     helped = copies and task.get("role") == "worker"
     if helped and copy_limit is None:
         copy_limit = board_copies(ws)
-    if helped and copy_limit > COPIES_SAID and task.get("difficulty") in ("medium", "hard"):
-        prompt = prompt.rstrip() + (" " if h.custom else "\n\n") + copies_passage(copy_limit)
+    others = crew.others(harness_name(h.name)) if helped and crew is not None else []
+    if helped and (copy_limit > COPIES_SAID or others and copy_limit) and task.get("difficulty") in ("medium", "hard"):
+        prompt = prompt.rstrip() + (" " if h.custom else "\n\n") + copies_passage(copy_limit, others)
     piped = streaming and h.stdin               # the prompt, and any note after it, go on stdin
     refocus = refocus if piped else None
     if watch is not None and not piped:         # it reads nothing while it works: measured, never told
@@ -1786,7 +1796,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
                            int(cfg.get("loop_window", 5) or 5), root=ws.root) if streaming else None
     try:
         if helped:
-            pool = WorkerCopies(ws, task, h, logs, t0 + limit, box, copy_limit)
+            pool = WorkerCopies(ws, task, h, logs, t0 + limit, box, copy_limit, crew)
             env["HAM_COPY_SOCKET"] = pool.path
         if box is not None:
             way = WayOut(box, task=task["id"], attempt=task["attempt"], program=h.name)
@@ -1921,7 +1931,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     line = f"{task['id']} {note} ({time.time() - t0:.0f}s)"
     done = Done(line, limited, denied, loop=reader.loop if reader is not None else None, session=session,
                 login=login)
-    done.log, done.model = log, reported
+    done.log, done.model, done.program = log, reported, h
     done.shut_out = list(dict.fromkeys((way.shut_out() if way else []) + (pool.shut_out if pool else [])))
     return done
 
@@ -1956,22 +1966,31 @@ def board_copies(ws) -> int:
     return min(COPIES_MAX, max(0, int(ws.cfg.get("board", {}).get("copies", 2))))
 
 
-def copies_passage(limit) -> str:
+def copies_passage(limit, others=()) -> str:
+    """What a worker is told of its copies: how many at once, and the node's other agent programs (`others`) that one
+    can run with."""
     return (f"Copies on this machine: up to {limit} `ham copy` subagents of this task may run at once here. If the task "
             "is large and has independent parts, start one for each part, in parallel, and check and combine their "
-            "work yourself.")
+            "work yourself."
+            + (f" This node also runs {', '.join(others)}: `ham copy --harness {others[0]} --prompt \"...\"` has one "
+               "done by that program instead of yours, for a part it is better at or a second look by another model."
+               if others else ""))
 
 
 class WorkerCopies:
     """One worker's local copy service. The node owns every copy and waits for their cleanup before returning
-    the task. A semaphore is shared by all callers; no task or lease is created on the hub. Each copy runs with
-    the worker's own `box`: in a sandbox like it, or in none when the worker runs in none. `limit`: how many run at
-    once (0: none); None: the run's board.copies."""
+    the task. The count of those running is shared by all callers; no task or lease is created on the hub. Each copy
+    runs with the worker's own `box`: in a sandbox like it, or in none when the worker runs in none. `limit`: how many
+    run at once (0: none); None: the run's board.copies.
+    With a `crew` (node.Crew: a node with several agent programs, or one that scales itself) a request may name another
+    of the node's programs, which runs in its own sandbox with the model the node's routing gives it, and `limit` is
+    only what the worker was told: the crew says how many may run, by program, each time one is asked for."""
 
-    def __init__(self, ws, task, h, logs, deadline, box=None, limit=None):
+    def __init__(self, ws, task, h, logs, deadline, box=None, limit=None, crew=None):
         self.stop = threading.Event()
         self.limit = board_copies(ws) if limit is None else limit
-        self.slots = threading.BoundedSemaphore(self.limit)
+        self.h, self.box, self.crew = h, box, crew
+        self.running, self.guard = {}, threading.Lock()     # program -> how many of its copies run now
         self.directory = tempfile.TemporaryDirectory(prefix="ham-copy-")
         self.path = str(Path(self.directory.name) / "socket")
         self.shut_out = []      # the hosts its copies were refused (WayOut.shut_out)
@@ -1987,10 +2006,9 @@ class WorkerCopies:
                         raise ValueError("give a nonempty part of the task, at most 100000 bytes")
                     if pool.stop.is_set() or time.time() >= deadline:
                         raise ValueError("the worker task has ended")
-                    if not pool.limit:
-                        raise ValueError("worker copies are turned off here (the limit is 0); do this part yourself")
-                    if not pool.slots.acquire(blocking=False):
-                        raise ValueError("worker copy cap reached; wait for a running copy to finish")
+                    name, program, its_box = pool.program(request.get("harness"))
+                    pool.take(name)
+                    done = None
                     try:
                         sub = {**task, "id": task["id"] + ".copy-" + uuid.uuid4().hex,
                                "prompt": ("You are a copy helping the worker that holds this task. Work only on "
@@ -2000,13 +2018,13 @@ class WorkerCopies:
                                           f"{task.get('prompt_file', '(ask the worker for task context)')}.\n\n"
                                           + prompt)}
                         sub.pop("prompt_file", None)
-                        done = run_task(ws, sub, logs=logs, stop=pool.stop, h=h, deadline=deadline, copies=False,
-                                        box=box)    # in the same sandbox as the worker, or none, as it is
+                        done = run_task(ws, sub, logs=logs, stop=pool.stop, h=program, deadline=deadline, copies=False,
+                                        box=its_box)    # the sandbox of its program; none, when the worker has none
                         pool.shut_out += done.shut_out
                         reply = {"summary": str(done),
                                  "output": done.log.read_text(errors="replace") if done.log.exists() else ""}
                     finally:
-                        pool.slots.release()
+                        pool.give(name, done)
                 except (HamError, OSError, ValueError, KeyError, TypeError) as e:
                     reply = {"error": str(e)}
                 with contextlib.suppress(OSError):
@@ -2023,6 +2041,45 @@ class WorkerCopies:
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         self.thread.start()
 
+    def program(self, name=None) -> tuple:
+        """(its name, the program, its sandbox) for a copy that is to run with the agent program called `name` (None:
+        the worker's own). Refused when this node does not run that one."""
+        own = harness_name(self.h.name) if self.h is not None else ""
+        if name is None:
+            name = own
+        elif not isinstance(name, str) or not name.strip():
+            raise ValueError("harness: give the name of an agent program")
+        name = harness_name(name)
+        if self.crew is not None:
+            return name, *self.crew.program(name)
+        if name != own:
+            raise ValueError(f"{name} is not set up on this node, which runs only {own}: leave --harness out, or do "
+                             "this part yourself (its member adds programs with `ham agent --harnesses`)")
+        return name, self.h, self.box
+
+    def take(self, name):
+        """Count a copy that starts with the program `name`, or refuse it: none may run, or no more now."""
+        most, total = (self.limit, self.limit) if self.crew is None else (self.crew.limit(name), self.crew.most())
+        if not most:
+            raise ValueError("worker copies are turned off here (the limit is 0); do this part yourself"
+                             if self.crew is None else f"this node allows this task no copy by {name} now (the "
+                                                       f"limit is 0): {self.crew.instead(name)}")
+        with self.guard:
+            here, all_ = self.running.get(name, 0), sum(self.running.values())
+            if here >= most or all_ >= total:
+                raise ValueError("worker copy cap reached; wait for a running copy to finish"
+                                 + (f" (at most {most} by {name}, {total} in all)" if self.crew is not None else ""))
+            if self.crew is not None:
+                self.crew.started(name)             # refused where the machine has no room for one more
+            self.running[name] = here + 1
+
+    def give(self, name, done=None):
+        """A copy with the program `name` ended (`done`: its Done, None when it never ran)."""
+        with self.guard:
+            self.running[name] -= 1
+        if self.crew is not None:
+            self.crew.ended(name, done)
+
     def close(self):
         self.stop.set()
         self.server.shutdown()
@@ -2031,16 +2088,17 @@ class WorkerCopies:
         self.directory.cleanup()
 
 
-def worker_copy(prompt):
-    """Ask the node running this worker for a copy and return its report. The environment points only at this
-    task's socket, inside a private temporary directory; copies cannot start further copies."""
+def worker_copy(prompt, harness=None):
+    """Ask the node running this worker for a copy and return its report. `harness`: the agent program it is to run
+    with, one of the node's (None: the worker's own). The environment points only at this task's socket, inside a
+    private temporary directory; copies cannot start further copies."""
     path = os.environ.get("HAM_COPY_SOCKET")
     if not path:
         raise HamError("ham copy is available only inside a worker started by a node")
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
             sock.connect(path)
-            sock.sendall(json.dumps({"prompt": prompt}).encode() + b"\n")
+            sock.sendall(json.dumps({"prompt": prompt, **({"harness": harness} if harness else {})}).encode() + b"\n")
             with sock.makefile("rb") as response:
                 reply = json.loads(response.readline())
     except (OSError, ValueError) as e:
@@ -2230,9 +2288,11 @@ class Done(str):
     (`limited`: when to try again, and what to say), which calls it was refused for lack of permission
     (`denied`, as the program named them; empty when it names none), why it was stopped as stuck (`loop`), and
     its session's id (`session`) when its program said one. `shut_out`: the hosts its closed network refused, its
-    copies' too. `model`: the one model its program's report names (reported_model), or None."""
+    copies' too. `model`: the one model its program's report names (reported_model), or None. `program`: the Harness
+    it ran with."""
     shut_out = ()
     model = None
+    program = None
 
     def __new__(cls, line, limited=None, denied=(), loop=None, session=None, login=None):
         s = super().__new__(cls, line)
