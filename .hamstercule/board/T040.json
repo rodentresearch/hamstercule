@@ -1,0 +1,25 @@
+{
+ "id": "T040",
+ "title": "Add opt-in [ablation] config.toml schema and validation in ws.py",
+ "body": "Implement Task A2 from the completed design report K003 (`.hamstercule/board/T013/report.md`, `ham read K003`): add the opt-in `[ablation]` configuration section, defaults, bounds, and enum validation to `hamstercule/ws.py` and document the commented defaults in `hamstercule/templates/config.toml`.\n\nTask T032 (`hamstercule/ablation.py`, Task A1) has already landed; this task prepares the config schema so Task A3 (`engine.py` `\"ablate\"` phase wiring) can follow cleanly.\n\nWhat to do\n1. In `hamstercule/ws.py`:\n   - Add `\"ablation\"` to `DEFAULTS` with `enabled = false` and all keys/defaults specified in K003 §2.2:\n     - `enabled = false`\n     - `surface = \"auto\"`\n     - `granularity = \"semantic\"`\n     - `max_blocks = 8`\n     - `max_evals = 12`\n     - `max_seconds = 1800`\n     - `eval_timeout = 0`\n     - `keep_margin = 0.0`\n     - `drop_tolerance = 0.0`\n     - `prune_harmful = true`\n     - `confirm_pruned = true`\n     - `heldout_pruned = true`\n     - `min_blocks = 2`\n     - `allow_satisfy = false`\n     - `max_ledger_entries = 4`\n   - Add `_BOUNDS` entries for `max_blocks` (int 1..64), `max_evals` (int 1..128), `max_seconds` (int >= 0), `eval_timeout` (int >= 0), `keep_margin` (float >= 0), `drop_tolerance` (float >= 0), `min_blocks` (int 2..64), and `max_ledger_entries` (int 0..16).\n   - Validate in `load_config()` that `ablation.surface in (\"auto\", \"repo\", \"artifact\")` and `ablation.granularity in (\"semantic\", \"hunk\", \"file\")`, raising `HamError` on invalid values, wrong types, booleans passed as numbers, or NaN/inf.\n2. In `hamstercule/templates/config.toml`, add a commented `[ablation]` section documenting each key and its default value in the same style as existing optional sections.\n3. Add unit tests in `tests/test_ablation_config.py` covering defaults (strictly `enabled = false`), valid overrides, out-of-range bounds, NaN/inf/bool rejection, invalid `surface`/`granularity` enums, and unknown keys under `[ablation]`.\n\nMust not change\n- Existing `DEFAULTS`, `_BOUNDS`, and `tests/test_next_config.py` behavior must remain 100% unchanged when `[ablation]` is omitted from `config.toml`.\n- Do not modify `hamstercule/engine.py` or `hamstercule/ablation.py` in this task.\n\nDone when `tests/test_ablation_config.py` and the full `tests` check pass.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T032"
+ ],
+ "posted_by": "CrippledJevil-72fa751a",
+ "posted": 1798010418,
+ "owner": "drewshulman63@gmail.com",
+ "scope": [
+  "hamstercule/ws.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_ablation_config.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "hamstercule/ws.py adds opt-in [ablation] to DEFAULTS (enabled=false) with _BOUNDS and enum validation for surface and granularity raising HamError on invalid values, bools, or NaN/inf",
+  "hamstercule/templates/config.toml documents commented [ablation] defaults matching ws.py DEFAULTS",
+  "Existing config loading and tests/test_next_config.py remain completely unchanged when [ablation] is omitted",
+  "tests/test_ablation_config.py verifies defaults, valid overrides, bounds, enum checks, and invalid-type rejection"
+ ]
+}

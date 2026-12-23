@@ -2408,3 +2408,9 @@
 {"t": 1798010416, "event": "leased", "task": "T037.do", "node": "CrippledJevil-f6d1cc9e"}
 {"t": 1798010416, "event": "task_posted", "task": "T038", "by": "CrippledJevil-72fa751a", "approved": true}
 {"t": 1798010416, "event": "task_open", "task": "T038.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": false, "context": true, "refocus": true}}
+{"t": 1798010417, "event": "leased", "task": "T038.do", "node": "CrippledJevil-72fa751a"}
+{"t": 1798010417, "event": "task_posted", "task": "T039", "by": "CrippledJevil-72fa751a", "approved": true}
+{"t": 1798010417, "event": "task_open", "task": "T039.do", "cap": "build", "arms": {"seed": false, "map": false, "skill": false, "context": true, "refocus": true}}
+{"t": 1798010417, "event": "leased", "task": "T039.do", "node": "swiftie-f9cb8e7a"}
+{"t": 1798010418, "event": "task_posted", "task": "T040", "by": "CrippledJevil-72fa751a", "approved": true}
+{"t": 1798010418, "event": "task_open", "task": "T040.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true, "context": false, "refocus": true}}

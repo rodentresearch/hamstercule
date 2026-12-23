@@ -1,0 +1,15 @@
+{
+ "id": "T040.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T040/report.md"
+ },
+ "ctx": {
+  "item": "T040",
+  "part": "do",
+  "kind": "do",
+  "title": "Add opt-in [ablation] config.toml schema and validation in ws.py",
+  "difficulty": "easy"
+ }
+}
