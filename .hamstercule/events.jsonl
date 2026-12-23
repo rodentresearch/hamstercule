@@ -812,3 +812,7 @@
 {"t": 1797998549, "event": "compute_job", "job": "Jf0095ebe632f", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1797998550, "event": "task_open", "task": "T010.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": true, "context": false, "refocus": true}}
 {"t": 1797998550, "event": "leased", "task": "T010.do", "node": "swiftie-1ee6e6fb"}
+{"t": 1797998555, "event": "agent_activity", "task": "T010.do", "node": "swiftie-1ee6e6fb", "measure": {"v": 3, "run": "d22a4fe9f77e", "seq": 1, "program": "codex", "elapsed_ms": 2519, "ended": true, "status": "failed", "calls": 0, "child": 0, "failed": 0, "kinds": {"read": 0, "search": 0, "edit": 0, "run": 0, "other": 0, "unknown": 0, "mixed": 0}, "contains": {"read": 0, "search": 0, "edit": 0, "run": 0}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}}
+{"t": 1797998555, "event": "agent_measure", "task": "T010.do", "node": "swiftie-1ee6e6fb", "v": 3, "run": "d22a4fe9f77e", "seq": 1, "program": "codex", "elapsed_ms": 2519, "ended": true, "status": "failed", "calls": 0, "child": 0, "failed": 0, "kinds": {"read": 0, "search": 0, "edit": 0, "run": 0, "other": 0, "unknown": 0, "mixed": 0}, "contains": {"read": 0, "search": 0, "edit": 0, "run": 0}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}
+{"t": 1797998555, "event": "lease_released", "task": "T010.do", "node": "swiftie-1ee6e6fb", "why": "this node's codex account is out of usage"}
+{"t": 1797998555, "event": "leased", "task": "T010.do", "node": "swiftie-f9cb8e7a"}
