@@ -2829,3 +2829,4 @@
 {"t": 1798016703, "event": "compute_done", "job": "Jd7e1c3709eaa", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798016846, "event": "compute_done", "job": "J4db58d06dbab", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798016859, "event": "compute_done", "job": "J5339bcf9a895", "executor": "pve1-gpu", "exit": 1}
+{"t": 1798016944, "event": "compute_done", "job": "J5b4aaf58e91b", "executor": "pve2-gpu", "exit": 0}
