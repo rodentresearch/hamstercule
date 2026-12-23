@@ -2686,3 +2686,4 @@
 {"t": 1798013610, "event": "lesson", "id": "K022", "what": "lesson", "title": "Add opt-in [ablation] config.toml schema and validation in ws.py: failed its check `tests`", "summary": "The check `tests` failed (timed out after 600s) on the change merged onto the integration branch.", "node": "hub"}
 {"t": 1798013611, "event": "task_open", "task": "T040.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true, "context": false, "refocus": true}}
 {"t": 1798013611, "event": "leased", "task": "T040.do", "node": "CrippledJevil-f6d1cc9e"}
+{"t": 1798013633, "event": "compute_job", "job": "J67ee2b34f8d1", "by": "CrippledJevil-f6d1cc9e", "gpu": false, "heavy": false, "task": "T040.do"}
