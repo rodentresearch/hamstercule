@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 
+from .render import stands
+
 FAILED = ("rejected", "no_draft", "abandoned")      # statuses of an attempt that came to nothing
 TRACE_MODES = ("head", "tail", "literal", "regex")
 PIECE = 1 << 20     # bytes of one line held at once in a pattern read; a longer line is searched in such pieces
@@ -31,13 +33,14 @@ class Attempt:
     also: tuple[str, ...] = ()          # further results it combined or was given
     direction: str | None = None
     status: str = "unknown"
-    score: float | None = None          # the gate's score, never the claimed one
+    score: float | None = None          # the gate's score, never the claimed one; of a reduced one, what is left scores
     gate_ok: bool | None = None
     champion: bool = False
     approach: str = ""
     summary: str = ""
     draft: str | None = None            # paths as the record has them, for read_trace
-    artifact: str | None = None
+    artifact: str | None = None         # the reduced one, where ablation promoted a smaller change
+    reduced: bool = False
 
     @property
     def parents(self) -> tuple[str, ...]:
@@ -69,15 +72,17 @@ def _attempt(e) -> Attempt | None:
     key = f"R{n:03d}/{slot}" if isinstance(n, int) and not isinstance(n, bool) and slot else _text(e.get("key"))
     if not key:
         return None
-    also, ok = e.get("also"), e.get("gate_ok")
+    also, ok, a = e.get("also"), e.get("gate_ok"), e.get("ablation")
+    reduced = isinstance(a, Mapping) and a.get("adopted") is True and "artifact" in a and "after" in a
+    artifact, score = stands(e) if reduced else (e.get("artifact"), e["gate_score"] if "gate_score" in e else e.get("score"))
     return Attempt(
         key=key, parent=_text(e.get("parent")) or _text(e.get("base")),
         also=tuple(k for x in also if (k := _text(x))) if isinstance(also, (list, tuple)) else (),
         direction=_text(e.get("direction")), status=_text(e.get("status")) or "unknown",
-        score=_score(e["gate_score"] if "gate_score" in e else e.get("score")),
+        score=_score(score),
         gate_ok=ok if isinstance(ok, bool) else None, champion=e.get("champion") is True,
         approach=_text(e.get("approach")) or "", summary=_text(e.get("summary")) or "",
-        draft=_text(e.get("draft")), artifact=_text(e.get("artifact")))
+        draft=_text(e.get("draft")), artifact=_text(artifact), reduced=reduced)
 
 
 def _cell(x, width=80) -> str:
@@ -171,7 +176,8 @@ class LineageGraph:
         for k in (keys,) if isinstance(keys, str) else keys:
             a = self.attempts.get(k)
             row = (k, "", "", "not in the record", "", "") if a is None else (
-                k, ", ".join(a.parents), a.direction or "", a.status + (" (champion)" if a.champion else ""),
+                k, ", ".join(a.parents), a.direction or "", a.status + (" (champion)" if a.champion else "")
+                + (" (reduced)" if a.reduced else ""),
                 "" if a.score is None else a.score, a.approach or a.summary)
             out.append("| " + " | ".join(map(_cell, row)) + " |")
         return "\n".join(out)

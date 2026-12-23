@@ -225,7 +225,9 @@ def status_json(hub) -> dict:
             "directions": list(ws.directions().values()), "ledger": len(ws.ledger()),
             "library": [{**e, "from": library.author(e), "trust": library.tier(e)}
                         for e in library.entries(ws) if e["status"] == "open" and e["id"] not in standing.withheld(ws)][-20:],
-            "attempts": [{k: e.get(k) for k in ("round", "slot", "direction", "status", "gate_score", "node", "champion")}
+            "attempts": [{**{k: e.get(k) for k in ("round", "slot", "direction", "status", "gate_score", "node", "champion")},
+                          **({"gate_score": render.stands(e)[1], "reduced": True}
+                             if (e.get("ablation") or {}).get("adopted") else {})}
                          for e in ws.record()[-30:]],
             "loop": loop_line(ws),
             "cluster": hub.compute.panel() if compute.inventory_path(ws) else [],
@@ -472,7 +474,8 @@ def status_html(hub) -> str:
         cards.append(section("attempts", "Recent attempts", grid(reversed(s["attempts"]), [
             ("round", "round", True), ("slot", "slot"), ("direction", "direction"),
             ("status", lambda e: pill(e.get("status"))), ("gate score", "gate_score", True), ("node", "node"),
-            ("", lambda e: "<span class='pill p-ok'>champion</span>" if e.get("champion") else "")])
+            ("", lambda e: ("<span class='pill p-ok'>champion</span>" if e.get("champion") else "")
+             + (" <span class=pill>reduced</span>" if e.get("reduced") else ""))])
             if s["attempts"] else "<p class=empty>None yet.</p>"))
     if rounds_on or s["directions"]:
         cards.append(section("directions", "Directions", grid(s["directions"], [

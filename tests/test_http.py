@@ -88,6 +88,43 @@ class BadInput(unittest.TestCase):
             self.assertIn("prefers-color-scheme:dark", html_page)
             self.assertIn(f"<script>{scripts[0]}</script>", html_page)
 
+    def test_a_reduced_champion_has_one_score_and_the_log_says_what_was_done(self):
+        from hamstercule import engine, httpd, mcp
+        from hamstercule.hub import log_line
+        ws, base = self.t.ws, {"round": 1, "direction": "D1", "status": "accepted", "gate_ok": True, "node": "alice"}
+        e = {**base, "slot": "P1", "gate_score": 9.25, "artifact": "whole.py", "champion": True}
+        engine.ablated(ws, e, {"adopted": True, "why": "2 could go", "blocks": [
+            {"id": f"B0{n}", "kept": n == 1} for n in (1, 2, 3)], "more": 1, "before": 9.25, "after": 8.75, "evals": 5,
+            "artifact": "reduced.py"})
+        ws.append_jsonl(ws.p("record.jsonl"), e)
+        ws.append_jsonl(ws.p("record.jsonl"), {**base, "slot": "P2", "gate_score": 7.5, "champion": False})
+        with ws.lock():
+            st = ws.state()
+            st["champion"] = {"source": "R001/P1", "score": 8.75, "artifact": "reduced.py"}
+            ws.save_state(st)
+        s = httpd.status_json(self.t.hub)
+        one, two = s["attempts"]
+        self.assertEqual((one["gate_score"], one["reduced"]), (s["champion"]["score"], True))
+        self.assertEqual((two["gate_score"], "reduced" in two), (7.5, False))
+        page = httpd.status_html(self.t.hub)
+        self.assertEqual(page.count("<span class=pill>reduced</span>"), 1)
+        self.assertNotIn("9.25</td>", page)
+        asked = mcp.tool_lineage_query(self.t.hub, "alice", "best")
+        self.assertEqual((asked["attempts"][0]["score"], asked["attempts"][0]["artifact"]), (8.75, "reduced.py"))
+        ws.event("repeat", source="R002/P1", repeats="R001/P2", similarity=0.97)
+        for without, ok in (([], True), (["B02"], False), ("all", True)):
+            ws.event("ablation_trial", source="R001/P1", without=without, ok=ok, score=8.5 if ok else None, seconds=2.0)
+        ws.event("ablation_undone", source="R001/P1", why="it does better whole")
+        engine.ablated(ws, dict(e), {"why": "no champion before it"})
+        log = "\n".join(filter(None, map(log_line, ws.read_jsonl(ws.p("events.jsonl")))))
+        for said in ("R001/P1 was reduced: 2 block(s) of its change kept, 2 dropped (B02, B03); score 9.25 before, 8.75 "
+                     "after: 2 could go", "R002/P1 was not evaluated: its candidate is nearly the same as that of "
+                     "R001/P2 (similarity 0.970)", "R001/P1 taken apart: the whole change scored 8.5 in 2.0s",
+                     "taken apart: without B02 it did not pass the gate in 2.0s", "taken apart: the old champion scored",
+                     "R001/P1 has its whole change back, no longer reduced: it does better whole",
+                     "R001/P1 was not taken apart, its change stays whole: no champion before it"):
+            self.assertIn(said, log)
+
     def test_the_page_an_invite_link_opens(self):
         import base64
         import hashlib

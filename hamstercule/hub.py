@@ -268,6 +268,17 @@ def private_dir(path):
         os.chmod(path, 0o700)
 
 
+def _ids(blocks) -> str:
+    """Blocks of a change by id, the first few: a folder can have thousands."""
+    blocks = blocks or []
+    return ", ".join(map(str, blocks[:8])) + (f" and {len(blocks) - 8} more" if len(blocks) > 8 else "")
+
+
+def _variant(without) -> str:
+    """What an ablation trial scored, by the blocks it left out: "all" is the champion before the change."""
+    return "the old champion" if without == "all" else f"without {_ids(without)} it" if without else "the whole change"
+
+
 def log_line(e) -> str | None:
     """One event as a line of the hub's own log, for whoever runs it. None for what would only be noise there."""
     k, task, who = e.get("event"), e.get("task", ""), e.get("node") or e.get("by") or ""
@@ -303,6 +314,17 @@ def log_line(e) -> str | None:
         "scored": (f"{e.get('source')} scored {e.get('score')}" if e.get("ok") else
                    f"{e.get('source')} did not pass the gate: {e.get('error', '')}"[:300])
                   + (" in the run's last evaluation" if e.get("final") else ""),
+        "repeat": f"{e.get('source')} was not evaluated: its candidate is nearly the same as that of {e.get('repeats')} "
+                  f"(similarity {e.get('similarity') or 0:.3f})",
+        "ablation_trial": f"{e.get('source')} taken apart: " + _variant(e.get("without"))
+                          + (f" scored {e.get('score')}" if e.get("ok") else " did not pass the gate")
+                          + f" in {e.get('seconds', 0)}s",
+        "ablated": f"{e.get('source')} " + (
+            f"was reduced: {e.get('kept')} block(s) of its change kept, {len(e.get('dropped') or [])} dropped "
+            f"({_ids(e.get('dropped'))}); score {e.get('before')} before, {e.get('after')} after" if e.get("adopted") else
+            f"keeps all {e.get('kept')} block(s) of its change") + f": {str(e.get('why', ''))[:300]}",
+        "ablation_skipped": f"{e.get('source')} was not taken apart, its change stays whole: {str(e.get('why', ''))[:300]}",
+        "ablation_undone": f"{e.get('source')} has its whole change back, no longer reduced: {str(e.get('why', ''))[:300]}",
         "score_infra": f"could not score: {str(e.get('why', ''))[:900]} (nothing is held against the candidate; tried "
                        f"again in {e.get('wait')}s, then less often)",
         "phase": f"round {e.get('round')}: {e.get('phase')}",

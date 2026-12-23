@@ -63,6 +63,17 @@ class Graph(unittest.TestCase):
         self.assertEqual(t[3], "| R009/P9 | - | - | not in the record | - | - |")
         self.assertEqual(self.g.summary_table("R002/P1").splitlines(), t[:3])
 
+    def test_a_reduced_attempt_counts_as_what_is_left_of_it(self):
+        cut = {"adopted": True, "artifact": "reduced/s.py", "after": 6}
+        whole = row("R001/P1", score=9, artifact="work/s.py", champion=True)
+        g = LineageGraph.from_records([{**whole, "ablation": cut}, row("R001/P2", score=7)])
+        a = g.get("R001/P1")
+        self.assertEqual((a.score, a.artifact, a.reduced, g.top_k(1)), (6, "reduced/s.py", True, ("R001/P2",)))
+        self.assertIn("| scored (champion) (reduced) | 6 |", g.summary_table("R001/P1"))
+        for kept in (None, "x", {"adopted": True}, {**cut, "adopted": False}):      # kept whole, or a damaged row
+            self.assertEqual(LineageGraph.from_records([{**whole, "ablation": kept}]).get("R001/P1"),
+                             LineageGraph.from_records([whole]).get("R001/P1"))
+
     def test_it_does_not_change(self):
         with self.assertRaises(TypeError):
             self.g.attempts["x"] = None
