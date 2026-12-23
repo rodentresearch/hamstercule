@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
-from hamstercule import cli, integrations, loop, service  # noqa: E402
+from hamstercule import cli, drive, integrations, loop, service  # noqa: E402
 from test_board import BoardTeam, sh  # noqa: E402
 
 CLUSTER_TOML = """
@@ -74,6 +74,7 @@ class JoinSummary(unittest.TestCase):
             try:
                 with unittest.mock.patch.dict(os.environ, {"HAM_BACKGROUND": "process"}, clear=False), \
                      unittest.mock.patch.object(service, "HAM", fake_ham), \
+                     unittest.mock.patch.object(drive, "probe_sandbox", return_value=drive.Probe("full")), \
                      unittest.mock.patch.object(service, "_stop_systemd", lambda _p: None), \
                      unittest.mock.patch.object(service, "_stop_launchd", lambda _p: None), \
                      unittest.mock.patch.object(integrations, "calling_program", return_value=None), \
