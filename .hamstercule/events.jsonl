@@ -4094,3 +4094,5 @@
 {"t": 1798065924, "event": "task_open", "task": "T060.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": false, "context": false, "refocus": false}}
 {"t": 1798065925, "event": "task_open", "task": "T061.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": false, "context": false, "refocus": false}}
 {"t": 1798065925, "event": "task_open", "task": "T062.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": false, "context": false, "refocus": false}}
+{"t": 1798065925, "event": "leased", "task": "T060.do", "node": "swiftie-f9cb8e7a"}
+{"t": 1798065925, "event": "leased", "task": "T062.do", "node": "swiftie-f9cb8e7a"}
