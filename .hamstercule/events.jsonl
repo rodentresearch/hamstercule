@@ -739,3 +739,5 @@
 {"t": 1797998161, "event": "leased", "task": "T018.do", "node": "swiftie-f9cb8e7a"}
 {"t": 1797998178, "event": "compute_job", "job": "J508056155be8", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T018.do"}
 {"t": 1797998180, "event": "compute_done", "job": "J508056155be8", "executor": "pve1-gpu", "exit": 0}
+{"t": 1797998184, "event": "compute_done", "job": "J1b2fba03b72a", "executor": "pve2-gpu", "exit": 1}
+{"t": 1797998185, "event": "check_ran", "name": "tests", "commit": "20deae7c652fb229a2cb18ab25cff73a4bb5dd9e", "ok": false, "seconds": 109, "reused": false}
