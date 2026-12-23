@@ -1,0 +1,11 @@
+{
+ "id": "T025",
+ "title": "Decide for T011: Add opt-in multi-gate statistical promotion and single-use holdout budget module (Hard to Fool)",
+ "body": "",
+ "kind": "steer",
+ "check": null,
+ "deps": [],
+ "posted_by": "hub",
+ "posted": 1797999766,
+ "target": "T011"
+}

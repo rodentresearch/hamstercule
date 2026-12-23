@@ -1,0 +1,14 @@
+{
+ "id": "T025.do",
+ "role": "orchestrator",
+ "attempt": 1,
+ "outputs": {
+  "decision": ".hamstercule/board/T025/decision.json"
+ },
+ "ctx": {
+  "item": "T025",
+  "part": "do",
+  "kind": "steer",
+  "title": "Decide for T011: Add opt-in multi-gate statistical promotion and single-use holdout budget module (Hard to Fool)"
+ }
+}
