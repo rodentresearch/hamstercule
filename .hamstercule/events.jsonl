@@ -2921,3 +2921,6 @@
 {"t": 1798018455, "event": "refocus", "task": "T045.do", "node": "swiftie-f9cb8e7a", "trigger": "off_task", "call": 38}
 {"t": 1798018539, "event": "compute_done", "job": "J70b7e3831b18", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798018539, "event": "check_ran", "name": "tests", "commit": "4e1343224fa40cbd54281aa6cfeb8eca0ea005b2", "ok": true, "seconds": 300, "reused": false}
+{"t": 1798018554, "event": "check_ran", "name": "quick", "commit": "4e1343224fa40cbd54281aa6cfeb8eca0ea005b2", "ok": true, "seconds": 14.5, "reused": false}
+{"t": 1798018554, "event": "checked", "task": "T044", "name": "tests", "ok": true, "seconds": 300, "queued": 9}
+{"t": 1798018554, "event": "compute_job", "job": "Jb0231f280972", "by": "hub", "gpu": false, "heavy": true, "task": null}
