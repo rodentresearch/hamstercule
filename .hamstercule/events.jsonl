@@ -1200,3 +1200,4 @@
 {"t": 1798000187, "event": "task_open", "task": "T011.do", "cap": "build", "arms": {"seed": false, "map": false, "skill": true, "context": false, "refocus": true}}
 {"t": 1798000187, "event": "leased", "task": "T011.do", "node": "CrippledJevil-f6d1cc9e"}
 {"t": 1798000187, "event": "compute_job", "job": "J458bc30b77ee", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798000200, "event": "compute_job", "job": "J045374c2232e", "by": "CrippledJevil-f6d1cc9e", "gpu": false, "heavy": false, "task": "T011.do"}
