@@ -3142,3 +3142,11 @@
 {"t": 1798023924, "event": "compute_job", "job": "J33a7f01d9419", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T045.do"}
 {"t": 1798023924, "event": "compute_job", "job": "J649035a9c510", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T045.do"}
 {"t": 1798023924, "event": "compute_job", "job": "J7d48a58c29ed", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T045.do"}
+{"t": 1798023927, "event": "compute_done", "job": "Jabfe791d4657", "executor": "pve1-gpu", "exit": 127}
+{"t": 1798023928, "event": "compute_done", "job": "J7d48a58c29ed", "executor": "pve1-gpu", "exit": 127}
+{"t": 1798023928, "event": "compute_done", "job": "J33a7f01d9419", "executor": "pve1-gpu", "exit": 127}
+{"t": 1798023928, "event": "compute_done", "job": "J0c3ac8d073fe", "executor": "pve1-gpu", "exit": 127}
+{"t": 1798023928, "event": "compute_done", "job": "J7bfc2110dea0", "executor": "pve2-gpu", "exit": 127}
+{"t": 1798023928, "event": "compute_done", "job": "J649035a9c510", "executor": "pve2-gpu", "exit": 127}
+{"t": 1798023928, "event": "compute_done", "job": "J419ab6ddef03", "executor": "pve2-gpu", "exit": 127}
+{"t": 1798023928, "event": "compute_done", "job": "J3d56ecd1b326", "executor": "pve2-gpu", "exit": 127}
