@@ -1339,3 +1339,5 @@
 {"t": 1798000707, "event": "task_steered", "task": "T012", "by": "T031"}
 {"t": 1798000707, "event": "task_open", "task": "T031.do", "cap": "plan"}
 {"t": 1798000707, "event": "leased", "task": "T031.do", "node": "swiftie-f9cb8e7a"}
+{"t": 1798000708, "event": "compute_job", "job": "Je5e2b142c51d", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T010.do"}
+{"t": 1798000710, "event": "compute_done", "job": "Je5e2b142c51d", "executor": "pve1-gpu", "exit": 0}
