@@ -3179,6 +3179,8 @@ def set_mirror(root, target, create=False, out=print) -> str | None:
                     raise HamError(f"could not make {repo}: {(made.stderr or made.stdout).strip()[-300:]}")
                 out(f"made {repo} on GitHub (private)")
             if url.startswith("https://github.com/"):       # this clone pushes there with gh's own login
+                # A second run finds two values here, which plain `git config` refuses to overwrite.
+                git(root, "config", "--unset-all", "credential.https://github.com.helper", check=False)
                 git(root, "config", "credential.https://github.com.helper", "")
                 git(root, "config", "--add", "credential.https://github.com.helper", "!gh auth git-credential")
         mirror = "github"
