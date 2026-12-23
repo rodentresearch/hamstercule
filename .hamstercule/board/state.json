@@ -116,12 +116,34 @@
    "superseded_by": "T006"
   },
   "T006": {
-   "state": "open",
+   "state": "checking",
    "attempt": 1,
    "why": [],
    "reviews": [],
    "approved": "4e534927915ad5e1",
-   "auto": true
+   "auto": true,
+   "brought": {
+    "by": "swiftie-f9cb8e7a",
+    "sub": "068537e7676348ae3aab0b940935985b73e864ac"
+   },
+   "briefed": [],
+   "used": [
+    "T003",
+    "T002"
+   ],
+   "seeded": {
+    "files": [
+     "tests/test_join_choice.py",
+     "tests/test_team.py",
+     "tests/test_join_summary.py",
+     "hamstercule/service.py",
+     "tests/test_join_dir.py"
+    ],
+    "off": false
+   },
+   "sub": "068537e7676348ae3aab0b940935985b73e864ac",
+   "base": "3e304b4603aba7321b193cda2192ce5cbc7533ac",
+   "by": "swiftie-f9cb8e7a"
   },
   "T007": {
    "state": "open",
@@ -503,17 +525,17 @@
    "self_check": false
   },
   "T006.do": {
-   "state": "leased",
+   "state": "done",
    "attempt": 1,
    "try": 1,
    "for": 1,
    "item": "T006",
    "node": "swiftie-f9cb8e7a",
    "lease": "e5a48bc9",
-   "until": 1798001726,
+   "until": 0,
    "expiries": 0,
    "base": "3e304b4603aba7321b193cda2192ce5cbc7533ac",
-   "sub": null,
+   "sub": "068537e7676348ae3aab0b940935985b73e864ac",
    "opened": 1797996326,
    "errors": [],
    "last_node": null,
@@ -886,7 +908,15 @@
     "refocus": true
    },
    "leased_at": 1797996326,
-   "self_check": false
+   "self_check": false,
+   "expired_in_a_row": 0,
+   "given_back": {},
+   "node_not_before": {},
+   "not_before_node": null,
+   "used": [
+    "T003",
+    "T002"
+   ]
   },
   "T007.do": {
    "state": "leased",
