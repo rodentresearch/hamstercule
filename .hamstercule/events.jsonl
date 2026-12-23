@@ -1049,3 +1049,4 @@
 {"t": 1797999374, "event": "compute_done", "job": "J369b536ca7c6", "executor": "pve1-gpu", "exit": 0}
 {"t": 1797999378, "event": "compute_job", "job": "J5ac538bce7e4", "by": "CrippledJevil-f6d1cc9e", "gpu": false, "heavy": false, "task": "T008.do"}
 {"t": 1797999380, "event": "compute_done", "job": "J5ac538bce7e4", "executor": "pve1-gpu", "exit": 128}
+{"t": 1797999386, "event": "compute_job", "job": "J0a599cdb424b", "by": "CrippledJevil-f6d1cc9e", "gpu": false, "heavy": false, "task": "T008.do"}
