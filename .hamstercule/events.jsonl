@@ -2818,3 +2818,4 @@
 {"t": 1798016419, "event": "refocus", "task": "T036.do", "node": "swiftie-f9cb8e7a", "trigger": "output", "call": 2}
 {"t": 1798016459, "event": "compute_job", "job": "Jef5f337d351f", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T036.do"}
 {"t": 1798016479, "event": "agent_activity", "task": "T036.do", "node": "swiftie-f9cb8e7a", "calls": 1, "recent": ["Bash: cd /home/swiftie/test/hamstercule-dev/.ham-node/wt/T036.do; cat > .hamstercule/edit.py <<'EOF…"], "measure": {"v": 3, "run": "582b5440cc78", "seq": 2, "program": "claude", "elapsed_ms": 138077, "ended": false, "status": "", "calls": 9, "child": 0, "failed": 0, "kinds": {"read": 1, "search": 0, "edit": 0, "run": 0, "other": 0, "unknown": 0, "mixed": 8}, "contains": {"read": 9, "search": 7, "edit": 1, "run": 1}, "first_edit_attempt_ms": 117248, "first_edit_ms": null, "before_edit": null}}
+{"t": 1798016504, "event": "compute_done", "job": "Jef5f337d351f", "executor": "pve2-gpu", "exit": 1}
