@@ -1,0 +1,20 @@
+J288cb32eb75f: queued, next to start
+J288cb32eb75f: placed on pve2-gpu
+<file job="J288cb32eb75f">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+sh: 1: [: INFO.md: unexpected operator
+sh: 1: [: /tmp/tmp.3pa1i1VHAj/idle: unexpected operator
+ln: target '/tmp/tmp.3pa1i1VHAj/python3.13-config': Not a directory
+bwrap: none
+Probe(level='', drop=(), error='bubblewrap (the `bwrap` command) is not installed here')
+...../usr/local/lib/python3.13/subprocess.py:1141: ResourceWarning: subprocess 622 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.
+----------------------------------------------------------------------
+Ran 6 tests in 0.704s
+
+OK
+tests exit 0
+ls: cannot access '/tmp/hamstercule-runs': No such file or directory
+</file>

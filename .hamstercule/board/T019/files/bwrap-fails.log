@@ -1,0 +1,16 @@
+Je2c05cc83556: queued, 1 job(s) ahead of it
+Je2c05cc83556: running on pve2-gpu
+<file job="Je2c05cc83556">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+Probe(level='', drop=(), error='bubblewrap is installed but cannot make a sandbox here: no sandbox here')
+...../usr/local/lib/python3.13/subprocess.py:1141: ResourceWarning: subprocess 225 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.
+----------------------------------------------------------------------
+Ran 6 tests in 0.720s
+
+OK
+tests exit 0
+ls: cannot access '/tmp/hamstercule-runs': No such file or directory
+</file>

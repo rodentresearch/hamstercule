@@ -1,0 +1,41 @@
+J8ad9a19cd7d8: queued, next to start
+J8ad9a19cd7d8: placed on pve1-gpu
+<file job="J8ad9a19cd7d8">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+curl: none  bwrap: /usr/bin/bwrap  HOME=/tmp
+Probe(level='no own /proc', drop=('--proc',), error='')
+ls: cannot access '/tmp/hamstercule-runs': No such file or directory
+test_an_invite_link_is_the_address_and_the_code (tests.test_join_choice.JoinChoice.test_an_invite_link_is_the_address_and_the_code) ... ok
+test_default_folder_is_not_here_and_uses_project_harness_when_taken (tests.test_join_choice.JoinChoice.test_default_folder_is_not_here_and_uses_project_harness_when_taken) ... ok
+test_harness_found_from_environment_variable (tests.test_join_choice.JoinChoice.test_harness_found_from_environment_variable) ... ok
+test_harness_found_from_parent_process_name (tests.test_join_choice.JoinChoice.test_harness_found_from_parent_process_name) ... ok
+test_mismatched_harness_flag_is_overridden_with_line_printed (tests.test_join_choice.JoinChoice.test_mismatched_harness_flag_is_overridden_with_line_printed) ... ok
+test_join_prints_summary_block_from_hub_and_service_without_secrets (tests.test_join_summary.JoinSummary.test_join_prints_summary_block_from_hub_and_service_without_secrets) ... /usr/local/lib/python3.13/subprocess.py:1141: ResourceWarning: subprocess 233 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+</file>
+<file job="J8ad9a19cd7d8">
+ok
+test_a_ham_that_does_not_work_is_replaced (tests.test_install_reuse.InstallReuse.test_a_ham_that_does_not_work_is_replaced) ... ok
+test_a_working_linked_clone_is_reused (tests.test_install_reuse.InstallReuse.test_a_working_linked_clone_is_reused) ... ok
+test_a_working_wrapper_file_is_reused (tests.test_install_reuse.InstallReuse.test_a_working_wrapper_file_is_reused) ... ok
+test_ham_home_set_clones_there (tests.test_install_reuse.InstallReuse.test_ham_home_set_clones_there) ... ok
+test_nothing_installed_clones (tests.test_install_reuse.InstallReuse.test_nothing_installed_clones) ... ok
+test_the_default_clone_is_still_updated (tests.test_install_reuse.InstallReuse.test_the_default_clone_is_still_updated) ... ok
+test_without_join_it_installs_as_before (tests.test_install_reuse.InstallReuse.test_without_join_it_installs_as_before) ... ok
+test_completed_answers_and_landed_retries_retire_but_keep_local_evidence (tests.test_team.ServedCode.test_completed_answers_and_landed_retries_retire_but_keep_local_evidence) ... ok
+test_completed_task_branches_retire_only_after_their_landing_reaches_upstream (tests.test_team.ServedCode.test_completed_task_branches_retire_only_after_their_landing_reaches_upstream) ... ok
+test_joining_with_an_address_and_a_password_and_working_through_the_hub_alone (tests.test_team.ServedCode.test_joining_with_an_address_and_a_password_and_working_through_the_hub_alone) ...
+</file>
+J8ad9a19cd7d8: running on pve1-gpu
+<file job="J8ad9a19cd7d8">
+ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 37.198s
+
+OK
+tests exit 0
+ls: cannot access '/tmp/hamstercule-runs': No such file or directory
+home listing unchanged
+</file>
