@@ -194,7 +194,10 @@
    "hardware": {
     "cpus": 16,
     "gpus": []
-   }
+   },
+   "quick_releases": [],
+   "quit_releases": 0,
+   "release_backoffs": 0
   }
  },
  "serves_code": true,

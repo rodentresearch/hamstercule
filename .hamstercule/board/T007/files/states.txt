@@ -1,0 +1,70 @@
+-- nothing running
+Board: 5 task(s)
+  T001 [checking: queued, next in line] change number one
+  T002 [checking: queued, next in line] change number two
+  T003 [checking: queued, next in line] change number three
+  T004 [checking: queued, next in line] change number four
+  T005 [waiting on T004: T004 is with the hub: queued, next in line] dependent
+-- two prefixes at once
+Board: 5 task(s)
+  T001 [checking: running `tests` since 22:38, 0 s of at most 15 min] change number one
+  T002 [checking: running `tests` since 22:38, 0 s of at most 15 min, together with T001] change number two
+  T003 [checking: queued behind T001, T002] change number three
+  T004 [checking: queued behind T001, T002] change number four
+  T005 [waiting on T004: T004 is with the hub: queued behind T001, T002] dependent
+-- cluster, waiting
+Board: 5 task(s)
+  T001 [checking: `tests` on the cluster waits for a machine since 22:33, 5 min, together with T002] change number one
+  T002 [checking: `tests` on the cluster waits for a machine since 22:33, 5 min, together with T001] change number two
+  T003 [checking: queued behind T001, T002] change number three
+  T004 [checking: queued behind T001, T002] change number four
+  T005 [waiting on T004: T004 is with the hub: queued behind T001, T002] dependent
+-- cluster, started
+Board: 5 task(s)
+  T001 [checking: running `tests` on the cluster since 22:37, 1 min of at most 15 min, together with T002] change number one
+  T002 [checking: running `tests` on the cluster since 22:37, 1 min of at most 15 min, together with T001] change number two
+  T003 [checking: queued behind T001, T002] change number three
+  T004 [checking: queued behind T001, T002] change number four
+  T005 [waiting on T004: T004 is with the hub: queued behind T001, T002] dependent
+-- github
+Board: 5 task(s)
+  T001 [checking: running `tests` on GitHub since 22:17, 21 min, at most 15 min once GitHub starts it, together with T002] change number one
+  T002 [checking: running `tests` on GitHub since 22:17, 21 min, at most 15 min once GitHub starts it, together with T001] change number two
+  T003 [checking: queued behind T001, T002] change number three
+  T004 [checking: queued behind T001, T002] change number four
+  T005 [waiting on T004: T004 is with the hub: queued behind T001, T002] dependent
+-- overdue
+Board: 5 task(s)
+  T001 [checking: running `tests` since 18:52, 27 h 46 min, overdue: at most 15 min, together with T002] change number one
+  T002 [checking: running `tests` since 18:52, 27 h 46 min, overdue: at most 15 min, together with T001] change number two
+  T003 [checking: queued behind T001, T002] change number three
+  T004 [checking: queued behind T001, T002] change number four
+  T005 [waiting on T004: T004 is with the hub: queued behind T001, T002] dependent
+-- base
+Board: 5 task(s)
+  T001 [checking: running `tests` on the branch without this change since 22:38, 0 s of at most 15 min] change number one
+  T002 [checking: queued behind T001] change number two
+  T003 [checking: queued behind T001] change number three
+  T004 [checking: queued behind T001] change number four
+  T005 [waiting on T004: T004 is with the hub: queued behind T001] dependent
+-- trial
+Board: 5 task(s)
+  T001 [checking: queued behind a trial of the check `trial`] change number one
+  T002 [checking: queued behind a trial of the check `trial`] change number two
+  T003 [checking: queued behind a trial of the check `trial`] change number three
+  T004 [checking: queued behind a trial of the check `trial`] change number four
+  T005 [waiting on T004: T004 is with the hub: queued behind a trial of the check `trial`] dependent
+-- hub killed, not restarted
+Board: 5 task(s)
+  T001 [checking: running `tests` since 22:38, 0 s of at most 15 min] change number one
+  T002 [checking: queued behind T001] change number two
+  T003 [checking: queued behind T001] change number three
+  T004 [checking: queued behind T001] change number four
+  T005 [waiting on T004: T004 is with the hub: queued behind T001] dependent
+-- hub restarted
+Board: 5 task(s)
+  T001 [checking: queued, next in line] change number one
+  T002 [checking: queued, next in line] change number two
+  T003 [checking: queued, next in line] change number three
+  T004 [checking: queued, next in line] change number four
+  T005 [waiting on T004: T004 is with the hub: queued, next in line] dependent
