@@ -1491,3 +1491,4 @@
 {"t": 1798001320, "event": "refocus", "task": "T034.do", "node": "swiftie-f9cb8e7a", "trigger": "output", "call": 18}
 {"t": 1798001336, "event": "compute_job", "job": "J6551a99a1b7c", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T012.do", "host": "pve1-gpu"}
 {"t": 1798001336, "event": "compute_job", "job": "J9af4d1e7d2cc", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T012.do", "host": "pve2-gpu"}
+{"t": 1798001345, "event": "compute_done", "job": "J557dd2dcd36d", "executor": "pve2-gpu", "exit": 0}
