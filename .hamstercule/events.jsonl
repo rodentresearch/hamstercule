@@ -1469,3 +1469,8 @@
 {"t": 1798001278, "event": "compute_done", "job": "Jb396961ff442", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798001278, "event": "compute_done", "job": "Jefc556c1c308", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798001280, "event": "compute_done", "job": "J098f3d5b5337", "executor": "pve1-gpu", "exit": 1}
+{"t": 1798001288, "event": "check_ran", "name": "quick", "commit": "55950d766dad50c7e2cce95a875fc4be92546354", "ok": true, "seconds": 11.4, "reused": false}
+{"t": 1798001288, "event": "checked", "task": "T015", "name": "tests", "ok": true, "seconds": 191, "queued": 6}
+{"t": 1798001288, "event": "task_completed", "task": "T015", "by": "swiftie-f9cb8e7a", "commit": "55950d766dad50c7e2cce95a875fc4be92546354"}
+{"t": 1798001288, "event": "seed_scored", "task": "T015", "files": ["deploy/pve-hub.sh", "tests/test_compute_cluster.py", "hamstercule/compute.py", "hamstercule/node.py", "hamstercule/service.py"], "changed": ["deploy/pve-hub.sh", "tests/test_compute_cluster.py"], "recall5": 1.0, "hit": true, "off": true}
+{"t": 1798001288, "event": "compute_job", "job": "J8286643c77c7", "by": "hub", "gpu": false, "heavy": true, "task": null}
