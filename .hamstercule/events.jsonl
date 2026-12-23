@@ -1411,3 +1411,10 @@
 {"t": 1798000949, "event": "checked", "task": "T028", "name": "tests", "ok": true, "seconds": 112, "queued": 6, "batch": ["T020", "T021", "T027", "T028"]}
 {"t": 1798000949, "event": "task_completed", "task": "T028", "by": "CrippledJevil-72fa751a", "commit": "01ec9eb4951352ab90a0fed7276e0c94f398c2b5"}
 {"t": 1798000949, "event": "seed_scored", "task": "T028", "files": ["tests/test_join_dir.py", "hamstercule/service.py", "tests/test_service_health.py", "install.sh", "hamstercule/templates/config.toml"], "changed": [], "recall5": null, "hit": false, "off": false}
+{"t": 1798000959, "event": "check_ran", "name": "quick", "commit": "771f6f95638a458e0eb7333dbccd90606d8b50e9", "ok": true, "seconds": 10.5, "reused": false}
+{"t": 1798000959, "event": "compute_job", "job": "J3fed5bcb7340", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798000960, "event": "compute_job", "job": "J7edbe44cc43b", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T012.do", "host": "pve2-gpu"}
+{"t": 1798000960, "event": "compute_job", "job": "J3a788fe89c40", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T012.do", "host": "pve2-gpu"}
+{"t": 1798000960, "event": "compute_job", "job": "J26d416f60bfa", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T012.do", "host": "pve2-gpu"}
+{"t": 1798000961, "event": "compute_job", "job": "Jd336037425be", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T012.do", "host": "pve1-gpu"}
+{"t": 1798000961, "event": "compute_job", "job": "J1dccdb72bbef", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T012.do", "host": "pve1-gpu"}
