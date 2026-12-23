@@ -2171,3 +2171,4 @@
 {"t": 1798007211, "event": "compute_done", "job": "J246e55bd4e8a", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798007218, "event": "compute_job", "job": "J956cfd24e9e4", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T001.do"}
 {"t": 1798007222, "event": "compute_done", "job": "J3e8a7cc3e34a", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798007224, "event": "compute_job", "job": "Jba859017b120", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
