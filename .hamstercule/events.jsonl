@@ -951,3 +951,4 @@
 {"t": 1797999075, "event": "steered", "task": "T023", "node": "CrippledJevil-f6d1cc9e", "target": "T008", "action": "answer"}
 {"t": 1797999075, "event": "task_open", "task": "T008.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true, "context": false, "refocus": true}}
 {"t": 1797999075, "event": "leased", "task": "T008.do", "node": "CrippledJevil-f6d1cc9e"}
+{"t": 1797999090, "event": "compute_done", "job": "J8b35d3286643", "executor": "pve1-gpu", "exit": 0}
