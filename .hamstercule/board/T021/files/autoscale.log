@@ -1,0 +1,11 @@
+J2659bb9c414d: queued, 1 job(s) ahead of it
+J2659bb9c414d: placed on pve2-gpu
+<file job="J2659bb9c414d">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+........................
+</file>
+<file job="J2659bb9c414d">
+.......
+31 tests in 2s on 4 workers; slowest: test_random_plans_stay_inside_every_cap 0s, test_backs_off_and_recovers 0s, test_its_running_workers_do_not_starve_the_others 0s, test_a_dip_of_the_queue_does_not_raise_them 0s, test_a_task_claimed_before_the_next_plan_has_some 0s
+OK
+</file>

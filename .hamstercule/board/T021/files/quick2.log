@@ -1,0 +1,17 @@
+Jc8a81fb46a9f: queued, next to start
+Jc8a81fb46a9f: placed on pve2-gpu
+Jc8a81fb46a9f: running on pve2-gpu
+<file job="Jc8a81fb46a9f">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+...............................
+</file>
+<file job="Jc8a81fb46a9f">
+.....................
+</file>
+<file job="Jc8a81fb46a9f">
+............
+----------------------------------------------------------------------
+Ran 64 tests in 6.066s
+
+OK
+</file>
