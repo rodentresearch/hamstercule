@@ -62,3 +62,9 @@
 {"t": 1797996316, "event": "lesson", "id": "K001", "what": "lesson", "title": "Add native macOS sandbox-exec sandboxing and OS-aware sandbox errors: failed its check `tests`", "summary": "The check `tests` failed (timed out after 900s) on the change merged onto the integration branch.", "node": "hub"}
 {"t": 1797996316, "event": "task_open", "task": "T001.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": true, "context": true, "refocus": true}}
 {"t": 1797996316, "event": "leased", "task": "T001.do", "node": "swiftie-1ee6e6fb"}
+{"t": 1797996326, "event": "check_ran", "name": "quick", "commit": "3e304b4603aba7321b193cda2192ce5cbc7533ac", "ok": true, "seconds": 9.9, "reused": false}
+{"t": 1797996326, "event": "checked", "task": "T003", "name": "quick", "ok": true, "seconds": 9.9}
+{"t": 1797996326, "event": "task_completed", "task": "T003", "by": "Pommedeterre08314-d1061c99", "commit": "3e304b4603aba7321b193cda2192ce5cbc7533ac"}
+{"t": 1797996326, "event": "seed_scored", "task": "T003", "files": ["hamstercule/drive.py", "hamstercule/templates/config.toml", "INFO.md", "hamstercule/integrations.py", "ONBOARDING.md"], "changed": ["hamstercule/cli.py"], "recall5": 0.0, "hit": false, "off": true}
+{"t": 1797996326, "event": "task_open", "task": "T006.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": false, "context": true, "refocus": true}}
+{"t": 1797996326, "event": "leased", "task": "T006.do", "node": "swiftie-f9cb8e7a"}
