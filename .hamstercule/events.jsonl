@@ -896,3 +896,4 @@
 {"t": 1797998883, "event": "submitted", "task": "T020.do", "node": "CrippledJevil-f6d1cc9e", "sha": "0ed5af14b00f0f703b03684d6597e50f3e540a75"}
 {"t": 1797998884, "event": "compute_done", "job": "J9e7ad1ce0af9", "executor": "pve1-gpu", "exit": 0}
 {"t": 1797998885, "event": "compute_done", "job": "Je49fbf3b08f8", "executor": "pve1-gpu", "exit": 0}
+{"t": 1797998891, "event": "compute_done", "job": "J7d7ff284b8f4", "executor": "pve1-gpu", "exit": 0}
