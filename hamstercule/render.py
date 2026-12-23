@@ -594,7 +594,8 @@ def tried(ws, slot, cap=10) -> str:
         worst = next((o for o in e["objections"] if o.get("severity") in ("fatal", "major")), None)
         lines.append(f"- {key(e)} [{label(e['approach'])}] {e['status']}"
                      + (f", gate {stands(e)[1]}" if stands(e)[1] is not None else "")
-                     + (f". Objection ({worst.get('by')}): {clip(worst.get('text'), 180)}" if worst else ""))
+                     + (f". Objection ({worst.get('by')}): {clip(worst.get('text'), 180)}" if worst else "")
+                     + (f". {_repeat(e)}" if e.get("repeats") else ""))
     if len(rec) > cap:
         lines.append(f"- … and {len(rec) - cap} more, in `{ws.p('record.md')}`")
     return "Approaches this run has already tried, and how each ended:\n\n" + "\n".join(lines)
@@ -740,6 +741,14 @@ def _attempt_line(e):
     return f"{rid(e['round'])}/{e['slot']} **{e['status']}**{score}{star}"
 
 
+def _repeat(e) -> str:
+    """Why an attempt with round.skip_repeats on has no score: the candidate it repeats. '' for any other attempt."""
+    x = e.get("repeats")
+    return (f"Not evaluated: its candidate is nearly the same as that of {x['source']}, which scored {x['score']} "
+            f"(similarity {x['similarity']:.3f}). This is no failure and no dead end; a next attempt has to differ more."
+            if x else "")
+
+
 def _ablation_lines(e) -> list:
     """What became of a winner's change with [ablation] enabled: the blocks kept and dropped, what each did, and the
     score before and after. Nothing for any other attempt."""
@@ -786,6 +795,8 @@ def record_md(ws) -> str:
                     f"- Outcome: {clip(e['summary'], 600) or '(none recorded)'}", f"- Draft: `{e['draft']}`"]
             if e.get("near"):
                 out.append(f"- Its approach repeats that of {e['near']}")
+            if e.get("repeats"):
+                out.append(f"- {_repeat(e)}")
             if e.get("surprise") and not e.get("held_back"):
                 out.append(f"- Score jump: {e['surprise']}")
             out += _ablation_lines(e)
@@ -903,6 +914,8 @@ def digest(ws, st) -> str:
                 line += f" Objection ({worst[0].get('by')}): {clip(worst[0].get('text'), 260)}"
             if e.get("near"):
                 line += f" Its approach repeats that of {e['near']}."
+            if e.get("repeats"):
+                line += f" {_repeat(e)}"
             out.append(line)
             if e["status"] == "in_progress":
                 out.append(f"  - Unfinished work waiting to be collected: {clip(e.get('resume'), 300)}")
@@ -964,6 +977,8 @@ def round_summary(ws, st, added=()) -> str:
         worst = [o for o in e["objections"] if o.get("severity") in ("fatal", "major")]
         if worst:
             out.append(f"  - Objection ({worst[0].get('by')}): {clip(worst[0].get('text'), 300)}")
+        if e.get("repeats"):
+            out.append(f"  - {_repeat(e)}")
         out += ["  " + ln for ln in _ablation_lines(e)]
     out += ["", "## Entered in the ledger", ""]
     out += [f"- {e['id']} [{e['kind']}, {e['claim_type']}]: {clip(e['statement'], 240)}" for e in added] or ["Nothing."]

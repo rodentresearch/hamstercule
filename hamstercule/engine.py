@@ -234,7 +234,7 @@ def check_plan(ws, st, t):
     rec = {render.key(e): e for e in done}
     for i, s in enumerate(slots):
         src = s.get("from") if isinstance(s, dict) else None
-        if src is not None and (src not in rec or rec[src]["status"] in ("accepted", "scored")):
+        if src is not None and (src not in rec or rec[src]["status"] in ("accepted", "scored", "repeat")):
             errs.append(f"slots[{i}].from: names an unfinished or rejected attempt that this slot collects or repairs; "
                         "where the other slots start is the harness's to decide")
     named = [s.get("direction") for s in slots if isinstance(s, dict) and not s.get("from")]
@@ -603,7 +603,8 @@ def starts(ws, st, asked) -> list:
 
     kids = {}
     for c in rec:
-        kids.setdefault(c.get("parent"), []).append(c)
+        if c["status"] != "repeat":     # never scored: it says nothing of what can be built on its parent
+            kids.setdefault(c.get("parent"), []).append(c)
 
     def stuck(k, score):    # three attempts built on it and none scored better: no longer a place to start
         mine = kids.get(k, [])
@@ -998,12 +999,124 @@ def surprise(ws, st, score) -> dict | None:
     return {"gain": gain, "largest": max(gains), "factor": factor} if gain > factor * max(gains) else None
 
 
+REPEAT_BYTES = 512 << 10    # a candidate above this is not compared: its profile takes too much time and space
+REPEAT_SECONDS = 30         # nor one whose profile takes longer than this
+PROFILE = """import hashlib, json, sys
+sys.path.insert(0, sys.argv[1])
+from hamstercule import novelty
+p = novelty.profile(sys.stdin.buffer.read().decode())
+short = lambda c: None if c is None else {hashlib.sha256(repr(k).encode()).hexdigest()[:20]: n for k, n in c.items()}
+json.dump({"raw": short(p.raw), "normal": short(p.normal), "tree": short(p.tree), "fingerprint": p.fingerprint}, sys.stdout)
+"""
+
+
+def novelty_file(ws, source) -> Path:
+    """What round.skip_repeats keeps of a candidate it had evaluated: {"v", "evaluate", "profile"}. `profile` is None for
+    one that cannot be compared; `evaluate` says that this was decided, so that a restart does not decide it again."""
+    return ws.p("local", "novelty", f"{source.replace('/', '-')}.json")
+
+
+def profiled(ws, artifact) -> dict | None:
+    """The `novelty.Profile` of a candidate as JSON, each piece as its digest. None for one that cannot be compared: a
+    folder, a link, a file that is not text or too large. Made in a process of its own, since an agent wrote the text."""
+    rel, why = gate.artifact_path(ws, artifact)
+    if why or (ws.root / rel).is_symlink() or not (ws.root / rel).is_file():
+        return None
+    try:
+        with open(ws.root / rel, "rb") as f:
+            data = f.read(REPEAT_BYTES + 1)
+        if not data or len(data) > REPEAT_BYTES or b"\0" in data:
+            return None
+        p = subprocess.run([sys.executable, "-I", "-c", PROFILE, str(Path(__file__).resolve().parents[1])],
+                           input=data, capture_output=True, timeout=REPEAT_SECONDS)
+        got = json.loads(p.stdout) if p.returncode == 0 else None
+        return got if got and got["raw"] else None      # nothing but comments: nothing to compare
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def scored_before(ws, todo, v) -> dict:
+    """The candidates of this run that have a score, {source: (its profile, its score)}, without those that cannot be
+    compared. One scored while round.skip_repeats was off gets its profile now, if its file is still what was scored."""
+    rec, st = ws.record(), ws.state()
+    found = {key(e): (e["artifact"], e["gate_score"], e.get("t") or 0) for e in rec if e.get("gate_ok") and e.get("artifact")}
+    for s in slots(ws, st["round"]):
+        g = ws.read_json(rdir(ws, st["round"]) / s["slot"] / "gate.json") or {}
+        if g.get("ok"):
+            found.setdefault(f"{rid(st['round'])}/{s['slot']}", (g["artifact"], g["score"], None))
+    uses = [str(ws.abs(a)) for a in [*(a for a, _, _ in found.values()), *(j["artifact"] for j in todo)]]
+    out = {}
+    for src, (artifact, score, t) in found.items():
+        path = novelty_file(ws, src)
+        kept = _kept(path)
+        if kept.get("v") != v:
+            at = ws.abs(artifact)
+            try:                # written to since, or a path that several candidates share: not what was scored
+                same = uses.count(str(at)) == 1 and (t is None or at.stat().st_mtime <= t + 1)
+            except OSError:
+                same = False
+            kept = {"v": v, "evaluate": True, "profile": profiled(ws, artifact) if same else None}
+            ws.write_json(path, kept)
+        if kept.get("profile"):
+            out[src] = kept["profile"], score
+    return out
+
+
+def _kept(path) -> dict:
+    try:                        # not ws.read_json: these are large, and it would hold every one in memory
+        got = json.loads(path.read_text())
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def without_repeats(ws, todo) -> list:
+    """The candidates among `todo` to evaluate now (round.skip_repeats). A near copy of one that has a score gets a
+    gate.json that names it, and no score. One that only resembles a candidate before it in `todo` is left for the
+    next step, when that one has its score, or has failed and is nothing to repeat: so of two alike one is evaluated.
+    What was decided stays: gate.json is written once, and `novelty_file` says which were to be evaluated."""
+    from . import novelty
+    v = hashlib.sha256(Path(novelty.__file__).read_bytes()).hexdigest()[:16]     # another version's profiles do not compare
+    limit = ws.cfg["round"]["repeat_similarity"]
+    as_profile = lambda p: novelty.Profile(p["raw"], p["normal"], p["tree"], p["fingerprint"])
+    before = scored_before(ws, todo, v)
+    known, now, go = {src: as_profile(p) for src, (p, _) in before.items()}, {}, []
+    for job in todo:
+        src, path = job["source"], novelty_file(ws, job["source"])
+        kept = _kept(path)
+        if not kept.get("evaluate"):
+            kept = {"v": v, "evaluate": True, "profile": profiled(ws, job["artifact"])}
+            mine = kept["profile"] and as_profile(kept["profile"])
+            if mine:
+                twin = novelty.check_novelty(mine, known, limit)
+                if twin.nearest_id is not None and not twin.novel:
+                    said = {"source": twin.nearest_id, "similarity": twin.similarity, "score": before[twin.nearest_id][1]}
+                    with ws.lock():
+                        if not job["path"].exists() and not _kept(path).get("evaluate"):
+                            ws.write_json(job["path"], {"ok": None, "score": None, "artifact": job["artifact"], "repeats": said})
+                            ws.event("repeat", source=src, repeats=said["source"], similarity=said["similarity"])
+                    continue
+                if now and not novelty.check_novelty(mine, now, limit).novel:
+                    continue
+            with ws.lock():
+                if job["path"].exists():        # decided meanwhile by another process
+                    continue
+                ws.write_json(path, kept)
+        go.append(job)
+        if kept.get("profile") and kept.get("v") == v:
+            now[src] = as_profile(kept["profile"])
+    return go
+
+
 def run_gates(ws, todo):
     """Score candidates with the frozen evaluator, and with the held-out one when there is one. Called without the
     workspace lock: this can take minutes. The results are written together, under the lock, once all are in. One
     evaluator that crashes does not lose the others' results: theirs are written, and its error is raised after. So is
     a NoVerdict (the machinery failed, not the candidate), unless there is a real crash to raise, which it would hide.
-    A hub's workspace has `ready`, which raises NoVerdict before anything is scored when no candidate could be finished."""
+    A hub's workspace has `ready`, which raises NoVerdict before anything is scored when no candidate could be finished.
+    With round.skip_repeats on, near copies of scored candidates are taken out first (`without_repeats`)."""
+    if todo and not todo[0].get("final") and ws.cfg["round"]["skip_repeats"]:
+        todo = without_repeats(ws, todo)
     if not todo:
         return
     ready = getattr(ws, "ready", None)
@@ -1090,6 +1203,9 @@ def exit_verify(ws, st):
             continue
         if cand:
             g = ws.read_json(d / "gate.json", {"ok": False, "error": "the gate did not run"})
+            if g.get("repeats"):        # never evaluated: neither a failure nor a score
+                e.update(status="repeat", repeats=g["repeats"])
+                continue
             e.update(gate_ok=bool(g.get("ok")), gate_score=g.get("score"))
             if g.get("artifact_sha256"):
                 e.update(artifact_sha256=g["artifact_sha256"], evaluator_sha256=g["evaluator_sha256"])
