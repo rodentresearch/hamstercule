@@ -918,3 +918,4 @@
 {"t": 1797998925, "event": "leased", "task": "T011.do", "node": "CrippledJevil-72fa751a"}
 {"t": 1797998925, "event": "compute_done", "job": "J757f2e8b5bf1", "executor": "pve1-gpu", "exit": 0}
 {"t": 1797998936, "event": "compute_done", "job": "Jef8c49f5e3ad", "executor": "pve1-gpu", "exit": 0}
+{"t": 1797998951, "event": "progress", "node": "swiftie-f9cb8e7a", "owner": "justanotherinternetguy@github", "task": "T009.do", "role": "worker", "title": "Add opt-in pre-eval novelty and near-duplicate rejection module (ShinkaEvolve)", "text": "Module and 28 tests pass on the cluster, unchanged from attempt 2. The 8 failures in check tests are also on ham/main and are T019's to fix: T009 can only pass tests after T019 lands.", "milestone": true}
