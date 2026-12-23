@@ -1122,6 +1122,14 @@
    "main_at": "8cbba593430112a4b3b5099407e04145c0a5be52",
    "landed": "dadbcf6e967edcd27422fbccf7888df981049002",
    "done": 1798045543
+  },
+  "T050": {
+   "state": "open",
+   "attempt": 1,
+   "why": [],
+   "reviews": [],
+   "approved": "ab8f8ffc74021ae3",
+   "auto": true
   }
  },
  "blocked": "",
@@ -1537,8 +1545,34 @@
    "not_before": 1798043050,
    "not_before_node": null,
    "ceiling": 1798055317
+  },
+  "T050.do": {
+   "state": "leased",
+   "attempt": 1,
+   "try": 1,
+   "for": 1,
+   "item": "T050",
+   "node": "swiftie-f9cb8e7a",
+   "lease": "48c5e9cd",
+   "until": 1798051476,
+   "expiries": 0,
+   "base": "b9f6f4e8922cab98d03280fd2348e021815a742d",
+   "sub": null,
+   "opened": 1798047875,
+   "errors": [],
+   "last_node": null,
+   "role": "steward",
+   "cap": "plan",
+   "judges": [],
+   "files": [
+    ".hamstercule/board/T050/plan.json"
+   ],
+   "prefixes": [],
+   "code": false,
+   "minutes": 30,
+   "leased_at": 1798047876,
+   "self_check": false
   }
  },
- "triaged": 1798016966,
- "triage_every": 30
+ "triaged": 1798047875
 }

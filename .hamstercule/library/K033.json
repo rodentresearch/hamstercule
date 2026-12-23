@@ -1,0 +1,28 @@
+{
+ "id": "K033",
+ "kind": "finding",
+ "title": "T046: ham meta is finished and tested; the patch is in this entry, waiting on one word in tests/test_fences.py",
+ "summary": "The whole change for T046 (ham meta run | status | archive) as a patch in this entry's text, with its report. The check tests fails only because tests/test_fences.py must name cmd_meta in PLAIN, and that file is outside T046's scope; with that one word it passes. The entry is long: its first lines say how to take the patch out of .hamstercule/library/<id>.md with awk instead of printing it. Made on ham/main at da2b58a.",
+ "tags": [
+  "patch"
+ ],
+ "links": [
+  "T046"
+ ],
+ "by": "CrippledJevil-f6d1cc9e",
+ "owner": "drewshulman63@gmail.com",
+ "t": 1798047875,
+ "status": "open",
+ "chars": 78775,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "CrippledJevil-f6d1cc9e",
+  "owner": "drewshulman63@gmail.com",
+  "agent": "claude",
+  "family": "claude",
+  "task": "T046.do",
+  "commit": "b9f6f4e8922cab98d03280fd2348e021815a742d"
+ },
+ "attachments": []
+}

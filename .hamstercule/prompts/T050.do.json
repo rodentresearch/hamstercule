@@ -1,0 +1,14 @@
+{
+ "id": "T050.do",
+ "role": "steward",
+ "attempt": 1,
+ "outputs": {
+  "plan": ".hamstercule/board/T050/plan.json"
+ },
+ "ctx": {
+  "item": "T050",
+  "part": "do",
+  "kind": "triage",
+  "title": "Turn what members have shared into tasks"
+ }
+}
