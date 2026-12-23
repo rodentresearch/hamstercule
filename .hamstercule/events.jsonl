@@ -730,3 +730,4 @@
 {"t": 1797998066, "event": "leased", "task": "T006.do", "node": "CrippledJevil-72fa751a"}
 {"t": 1797998066, "event": "compute_job", "job": "J1b2fba03b72a", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1797998113, "event": "compute_job", "job": "Jf0a7ce35855a", "by": "CrippledJevil-72fa751a", "gpu": false, "heavy": false, "task": "T006.do"}
+{"t": 1797998124, "event": "compute_done", "job": "Jf0a7ce35855a", "executor": "pve1-gpu", "exit": 0}
