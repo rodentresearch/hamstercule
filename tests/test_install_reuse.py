@@ -24,7 +24,11 @@ class InstallReuse(unittest.TestCase):
         self.link = self.home / ".local" / "bin" / "ham"
         self.link.parent.mkdir(parents=True)
         self.default = self.home / "hamstercule"
-        self.env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "GIT_CONFIG_GLOBAL": os.devnull,
+        stubs = self.tmp / "stubs"          # `join` needs a curl to exist, and for this hub never runs it
+        stubs.mkdir()
+        (stubs / "curl").write_text("#!/bin/sh\nexit 1\n")
+        (stubs / "curl").chmod(0o755)
+        self.env = {"PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.home), "GIT_CONFIG_GLOBAL": os.devnull,
                     "GIT_CONFIG_NOSYSTEM": "1", "HAM_REPO": str(self.clone("upstream"))}
 
     def git(self, where, *args):

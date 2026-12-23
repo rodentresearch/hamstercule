@@ -1331,22 +1331,27 @@ class ServedCode(unittest.TestCase):
                 sh(home, "-c", "user.email=b@x", "-c", "user.name=b", "commit", "-qm", "dotfiles")
             if name == "alice":                 # alice with the run's password, kept out of the process list
                 said = ham(home, "join", url, "--name", name, "--owner", name, "--no-setup",
-                           env={**os.environ, "HAM_PASSWORD": password})
+                           env={**os.environ, "HOME": str(home), "HAM_PASSWORD": password})
             else:                               # bob with an invite of his own, and the line it comes with
                 sent = ham(ws.root, "hub", "invite", "bob")
                 line = next(ln.strip() for ln in sent.splitlines() if "--invite" in ln)
                 self.assertIn(f"install.sh | sh -s -- join {url} --invite ", line)
                 code = line.split()[-1]
+                stubs = tmp / "stubs"           # install.sh needs a curl to exist, and for this hub never runs it
+                stubs.mkdir()
+                (stubs / "curl").write_text("#!/bin/sh\nexit 1\n")
+                (stubs / "curl").chmod(0o755)
                 p = subprocess.run(["sh", str(HERE.parent / "install.sh"), "join", url, "--invite", code, "--name",
                                     name, "--no-setup", "--no-background"], cwd=home, capture_output=True, text=True,
-                                   timeout=300, env={**os.environ, "HAM_BIN_DIR": str(tmp / "bin")})
+                                   timeout=300, env={**os.environ, "HOME": str(home), "HAM_BIN_DIR": str(tmp / "bin"),
+                                                     "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}"})
                 said = p.stdout + p.stderr
                 self.assertEqual(p.returncode, 0, said)
                 self.assertIn("Step 3 of 3: joining the run", said)
                 self.assertIn("ham agent --background", said)          # how to start, since it was told not to
                 self.assertEqual(json.loads(ham(ws.root, "hub", "people", "--json"))[-1]["state"], "joined")
             self.assertIn("getting the project from the hub", said)
-            proj = next(p for p in home.iterdir() if not p.name.startswith("."))
+            proj = next((home / "hamstercule-runs").iterdir())     # a temporary folder: not in it
             if name == "bob":                   # it is left alone, and the project gets a folder of its own
                 self.assertIn("shares no history with this run's project", said)
                 self.assertFalse((home / ".ham-node").exists())
