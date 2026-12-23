@@ -1039,3 +1039,4 @@
 {"t": 1797999293, "event": "context_used", "task": "T010.do", "attempt": 3, "shown": ["K009", "K004", "K005", "T002", "T003"], "used": []}
 {"t": 1797999293, "event": "lease_released", "task": "T010.do", "node": "CrippledJevil-72fa751a", "why": "its agent quit at once (2.6 s, no tool calls); its last output: {\"conversation_id\": \"\", \"status\": \"ERROR\", \"response\": \"\", \"error\": \"invalid model selection (--model \\\"\\\" --effort \\\"max\\\"): gemini-4-neon has no \\\"max\\\" effort (available: low, medium, high, xhigh)\"; its output was not valid: missing file: .hamstercule/board/T010/r; what its agent did is kept on the node as refs/ham/unsent/T010.do.3", "unexplained": true, "quit": true, "elapsed_ms": 2555, "calls": 0}
 {"t": 1797999293, "event": "leased", "task": "T010.do", "node": "swiftie-f9cb8e7a"}
+{"t": 1797999327, "event": "compute_done", "job": "Jdd24a7b887c0", "executor": "pve1-gpu", "exit": 1}
