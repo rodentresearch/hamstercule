@@ -568,3 +568,6 @@
 {"t": 1797997382, "event": "check_ran", "name": "tests", "commit": "a8f0a6cc6cf0a296dc8800c525a9e5fe3f114936", "ok": false, "seconds": 0.0, "reused": false}
 {"t": 1797997382, "event": "check_infra", "tasks": ["T001", "T006", "T008", "T009", "T010", "T011", "T012"], "name": "tests", "commit": "a8f0a6cc6cf0a296dc8800c525a9e5fe3f114936", "why": "not run on the cluster", "executor": null, "rerun": false}
 {"t": 1797997392, "event": "check_ran", "name": "quick", "commit": "a8f0a6cc6cf0a296dc8800c525a9e5fe3f114936", "ok": true, "seconds": 10.5, "reused": false}
+{"t": 1797997394, "event": "context_used", "task": "T015.do", "attempt": 1, "shown": ["K001"], "used": []}
+{"t": 1797997394, "event": "context_scored", "task": "T015.do", "attempt": 1, "arms": {"seed": false, "map": false, "skill": false, "context": false, "refocus": true}, "handed": 0, "used": 0, "chars": 0, "used_chars": 0, "off_task": 0.1111, "longest_off": 1}
+{"t": 1797997394, "event": "submitted", "task": "T015.do", "node": "swiftie-f9cb8e7a", "sha": "4d69ae4ffa635c841777f7a31e2997d51b28f8dd"}
