@@ -3910,3 +3910,4 @@
 {"t": 1798059592, "event": "compute_done", "job": "Jcec4191b3db9", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798059595, "event": "compute_done", "job": "J217a4df91de8", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798059602, "event": "compute_done", "job": "Jb18e17ad5ac6", "executor": "pve1-gpu", "exit": 7}
+{"t": 1798059607, "event": "compute_done", "job": "Je1b26c93ddb7", "executor": "pve2-gpu", "exit": 1}
