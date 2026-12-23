@@ -22,6 +22,7 @@ from hamstercule import compute, executor  # noqa: E402
 from hamstercule.ws import HamError  # noqa: E402
 from test_board import BoardTeam, sh  # noqa: E402
 
+# min_free_gb = 0: real executors work under /tmp here, which may be a tmpfs smaller than the default asks to be free.
 CLUSTER = """
 [hosts.pve1]
 ram_gb = 31
@@ -33,6 +34,7 @@ ram_gb = 31
 
 [executors.pve1-cpu]
 host = "pve1"
+min_free_gb = 0
 agent = "{cpu1}"
 cpus = 12
 cpu_speed = 1.0
@@ -42,6 +44,7 @@ hub = true
 
 [executors.pve1-gpu]
 host = "pve1"
+min_free_gb = 0
 agent = "{gpu1}"
 cpus = 6
 ram_gb = 12
@@ -49,6 +52,7 @@ gpus = [{{ name = "RTX 3080", vram_gb = 10, arch = "sm_86", temp_limit_c = 83 }}
 
 [executors.pve2-cpu]
 host = "pve2"
+min_free_gb = 0
 agent = "{cpu2}"
 cpus = 20
 cpu_speed = 1.8
@@ -57,11 +61,13 @@ slots = 2
 
 [executors.pve2-gpu]
 host = "pve2"
+min_free_gb = 0
 agent = "{gpu2}"
 cpus = 6
 ram_gb = 12
 gpus = [{{ name = "RTX 5070", vram_gb = 12, arch = "sm_120", temp_limit_c = 83 }}]
 """
+LOW_DISK = CLUSTER.replace("min_free_gb = 0", "min_free_gb = 5")      # for the tests of a full disk
 NAMES = {"cpu1": "pve1-cpu", "gpu1": "pve1-gpu", "cpu2": "pve2-cpu", "gpu2": "pve2-gpu"}
 
 
@@ -83,6 +89,18 @@ class Placement(unittest.TestCase):
     def job(self, n, **kw):
         return {"id": f"J{n:012x}", "state": "queued", "t": n, "gpu": False, "heavy": False, "vram_gb": 0.0,
                 "ram_gb": 4.0, "arch": "", "priority": "train", **kw}
+
+    def test_isolation_survives_shared_placement(self):
+        inv = self.inv()
+        live = {n: {"t": 1000, "runtime": "podman"} for n in NAMES.values()}
+        job = compute.slim(self.job(1, container=True, isolated=True))
+        jobs = {job["id"]: job}
+        self.assertFalse(compute.place(jobs, inv, live, 1000))
+        live["pve2-cpu"]["isolated"] = True
+        self.assertEqual(compute.place(jobs, inv, live, 1000), [(job["id"], "pve2-cpu", None)])
+        for x in live.values():
+            x["isolated"] = True
+        self.assertFalse(compute.place({"raw": self.job(2)}, inv, live, 1000))
 
     def test_each_job_goes_where_the_rules_say(self):
         inv, now = self.inv(), 1000
@@ -484,7 +502,7 @@ class Cluster(unittest.TestCase):
         t = BoardTeam(tmpdir(self), names=("alice",))
         self.addCleanup(t.close)
         ws = t.hub.ws
-        ws.p("local", "cluster.toml").write_text(CLUSTER.format(**{k: k for k in NAMES}))
+        ws.p("local", "cluster.toml").write_text(LOW_DISK.format(**{k: k for k in NAMES}))
         broker = compute.Broker(ws)
         where = "/home/ham/.cache/hamstercule/executor"
         full = {"disk": {"path": where, "free_gb": 1.0, "total_gb": 40.0, "used_pct": 97.5}}
@@ -609,7 +627,7 @@ class Cluster(unittest.TestCase):
         # the broker: a full image store keeps the job off that executor, and the hub keeps the field
         t = BoardTeam(tmpdir(self), names=("alice",))
         self.addCleanup(t.close)
-        t.hub.ws.p("local", "cluster.toml").write_text(CLUSTER.format(**{k: k for k in NAMES}))
+        t.hub.ws.p("local", "cluster.toml").write_text(LOW_DISK.format(**{k: k for k in NAMES}))
         broker = compute.Broker(t.hub.ws)
         started = lambda name, seen: [j["id"] for j in broker.beat(name, seen)["start"]]
         a = broker.submit("alice", {"cmd": "true", "tar": "0" * 64, "ram_gb": 1})["id"]
@@ -636,12 +654,14 @@ ram_gb = 64
 
 [executors.cpu]
 host = "box"
+min_free_gb = 0
 key_sha256 = "{cpu}"
 cpus = 16
 slots = {slots}
 
 [executors.gpu]
 host = "box"
+min_free_gb = 0
 key_sha256 = "{gpu}"
 cpus = 8
 ram_gb = 8

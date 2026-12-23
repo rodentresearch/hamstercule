@@ -19,9 +19,10 @@ import re
 import statistics
 import time
 from collections import Counter
+from fractions import Fraction
 from pathlib import Path
 
-from . import board, feed, gitio, stream
+from . import board, feed, gitio, monitor, standing, stream
 from .engine import family, superseded
 from .hub import MEASURE_KINDS, measure
 
@@ -1360,6 +1361,71 @@ def newcomers_lines(x) -> list:
             + f", {x['waiting_now']} waiting now; {x['people_vouched_for']} people vouched for."]
 
 
+RESEARCH_ROWS = 10      # groups `text` lists; --json has them all
+
+
+def _finite(x) -> float | None:
+    """A score as a finite float; None for anything else, an integer too large for a float included."""
+    try:
+        x = float(x) if _num(x) else math.nan
+    except OverflowError:
+        return None
+    return x if math.isfinite(x) else None
+
+
+def research_summary(records) -> list:
+    """Attempts per (node, family, model), as the records name them ("unknown" where they do not), sorted: how many
+    the gate measured, and how far the claimed scores were from the measured ones. Counts only, no trust score.
+    A mean gap too large for a float is given as the largest float, so that the output stays valid JSON."""
+    groups = {}
+    for e in records or []:
+        if not isinstance(e, dict):
+            continue
+        who = tuple(v.strip() if isinstance(v := e.get(k), str) and v.strip() else "unknown"
+                    for k in ("node", "family", "model"))
+        c, gaps = groups.setdefault(who, (Counter(), []))
+        score = _finite(e.get("gate_score")) if e.get("gate_ok") is True else None
+        claimed = _finite(e.get("claimed_score"))
+        c["attempts"] += 1
+        c["measured"] += score is not None
+        c["champions"] += e.get("champion") is True
+        c["rejected"] += e.get("status") == "rejected"
+        c["sampled"] += e.get("audit_sample") is True
+        if score is not None and claimed is not None:
+            gaps.append(abs(Fraction(claimed) - Fraction(score)))       # exact: a float difference can overflow
+    out = []
+    for (node, fam, model), (c, gaps) in sorted(groups.items(), key=lambda kv: kv[0]):
+        gap = min(sum(gaps) / len(gaps), Fraction(math.nextafter(math.inf, 0))) if gaps else None
+        out.append({"node": node, "family": fam, "model": model,
+                    **{k: c[k] for k in ("attempts", "measured", "champions", "rejected", "sampled")},
+                    "comparable": len(gaps), "mean_abs_gap": None if gap is None else float(gap)})
+    return out
+
+
+def research_lines(rows) -> list:
+    """The 'Research attempts' lines of `text`, at most RESEARCH_ROWS groups; none without attempts."""
+    if not rows:
+        return []
+    name = lambda s: "".join(ch if ch.isprintable() else " " for ch in s[:40])     # noqa: E731
+    out = ["Research attempts by node / family / model (gap: mean |claimed - measured score|):"]
+    for r in rows[:RESEARCH_ROWS]:
+        gap = "n/a" if r["mean_abs_gap"] is None else f"{r['mean_abs_gap']:.4g}"
+        out.append(f"  {name(r['node'])} / {name(r['family'])} / {name(r['model'])}: {r['attempts']} attempts, "
+                   f"{r['measured']} measured, {r['champions']} champions, {r['rejected']} rejected, "
+                   f"{r['sampled']} sampled; gap {gap} (n={r['comparable']})")
+    if len(rows) > RESEARCH_ROWS:
+        out.append(f"  and {len(rows) - RESEARCH_ROWS} more (--json lists all)")
+    return out
+
+
+def activity_lines(rows) -> list:
+    """The 'Activity alerts' lines of `text`: monitor.alerts, for a person to look at. None without alerts."""
+    if not rows:
+        return []
+    safe = lambda s: standing.visible(str(s), "")       # noqa: E731
+    return ["Activity alerts (last hour):"] + [f"  {safe(r['source'])}: {safe(r['reason'])}" for r in rows]
+
+
 def compute(ws) -> dict:
     ev = [e for e in ws.read_jsonl(ws.p("events.jsonl")) if isinstance(e, dict) and isinstance(e.get("event"), str)]
     n = Counter(e["event"] for e in ev)
@@ -1459,6 +1525,10 @@ def compute(ws) -> dict:
                      "champions_that_started_away": sum(1 for e in wins if apart(e)),
                      "share_of_champions_that_started_away": rate(sum(1 for e in wins if apart(e)), len(wins))}
 
+    from . import signals
+    out["research"] = research_summary(rec)
+    out["comparisons"] = signals.report(ws, rec)
+
     # ---- ledger
     led = ws.ledger()
     gone = superseded(led)
@@ -1489,6 +1559,7 @@ def compute(ws) -> dict:
     out["agents"]["baseline"] = baseline(ws, out["agents"])
     out["context_focus"] = context_focus(ev, bool(out["agents"].get("ab_window_ended")))
     out["give_backs"] = give_backs(ev, time.time())
+    out["activity"] = monitor.alerts(ev, int(time.time()))
     out["termination_lag"] = termination_lag(ev)
     out["weakened_tests"] = weakened_tests(ev)
     out["newcomers"] = newcomers(ev)
@@ -1528,6 +1599,12 @@ def text(m) -> str:
         f"{led['superseded']} superseded, {led['verified_as_a_self_check']} verified as a self-check "
         f"({pct(led['self_check_share'])}).",
     ]
+    lines += research_lines(m.get("research"))
+    for group in m.get("comparisons", {}).get("groups", []):
+        if group["rounds"]:
+            lines.append(f"  {group['family']!r} / {group['model']!r} over {group['rounds']} comparable rounds: "
+                         f"{group['wins']} wins, {group['losses']} losses, {group['ties']} ties"
+                         + (" (review suggested)" if group["underperforming"] else ""))
     if b["by_difficulty"]:
         lines.append("By difficulty:")
     for k, c in b["by_difficulty"].items():
@@ -1548,6 +1625,7 @@ def text(m) -> str:
     lines += termination_lag_lines(m.get("termination_lag"))
     lines += weakened_lines(m.get("weakened_tests"))
     lines += newcomers_lines(m.get("newcomers"))
+    lines += activity_lines(m.get("activity"))
     lines.append("Not measured here:")
     lines += [f"  - {x}" for x in m["not_measured"]]
     return "\n".join(lines)

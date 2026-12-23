@@ -42,6 +42,9 @@ Process considerations:
   well as several on a direction whose way is clear; more slots pay off where it is hard: the way is unclear,
   attempts keep failing, or the run is still spreading out to learn what a good result is.
 
+- Treat a failed implementation as evidence about that attempt. Keep a wider direction open when
+  the evidence leaves alternatives untested.
+
 - An attempt marked in_progress has work waiting to be collected, and a rejected draft whose objection is
   specific can be repaired. Give such a slot `"from": "R003/P2"`: it then starts from that attempt. That is
   the only case in which you say where a slot starts.

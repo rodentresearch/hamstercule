@@ -710,6 +710,54 @@ class Board(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(t.board()["items"][a]["state"], "completed")
 
+    def test_the_board_says_what_is_being_checked_and_what_is_queued_behind_it(self):
+        t = self.team(board={"batch": 1})
+        a, b = t.post("add mul", check="tests"), t.post("add notes", check="tests")
+        c = t.post("explain", kind="research", deps=[b])
+        t.hub.inline = False                                    # as under `ham hub serve`
+        t.go({"worker": {a: {"append": {"calc.py": MUL}}, b: {"write": {"NOTES.md": "x\n"}}}},
+             until=lambda st: all(st["items"][i]["state"] == "checking" for i in (a, b)))
+        ham = lambda *args: subprocess.run([str(HERE.parent / "bin" / "ham"), "-C", *map(str, args)],
+                                           capture_output=True, text=True, check=True).stdout
+        self.assertIn(f"{b} [checking: queued behind {a}]", ham(t.ws.root, "task", "list"))
+        started, go = threading.Event(), threading.Event()
+
+        def slow(hub, name, commit):
+            started.set()
+            go.wait(60)
+            return {"name": name, "cmd": "x", "commit": commit, "ok": True}
+        t.hub.check_runner = slow
+        th = threading.Thread(target=t.hub.work, args=(t.clock,))
+        th.start()
+        self.addCleanup(th.join)
+        self.addCleanup(go.set)
+        self.assertTrue(started.wait(30))
+        t.hub.publish()
+        for place in (t.ws.root, t.nodes["alice"].proj):        # the hub machine, and a member's clone
+            for words in (["task", "list"], ["status"]):
+                said = ham(place, *words)
+                self.assertRegex(said, rf"{a} \[checking: running `tests` since \d\d:\d\d, \d+ s of at most ")
+                self.assertIn(f"{b} [checking: queued behind {a}]", said)
+                self.assertIn(f"{c} [waiting on {b}: {b} is with the hub: queued behind {a}]", said)
+            self.assertIn("running `tests` since", ham(place, "task", "show", a))
+        from hamstercule import httpd
+        page = httpd.status_html(t.hub)
+        self.assertIn("checking: running</span>", page)
+        self.assertIn(f"queued behind {a}", page)
+        st = t.board()
+        self.assertEqual(st["items"][a]["state"], "checking")   # the stored state keeps its name
+        (entry,) = st["checks"].values()
+        late = board.progress(t.ws, st, entry["since"] + entry["limit"] + 60)
+        self.assertEqual((late[a][0], late[b][0]), ("overdue", "queued"))
+        entry.update(where="cluster")                           # a job that waits for a machine is not late
+        self.assertIn("waits for a machine", board.progress(t.ws, st, entry["since"] + 9999)[a][1])
+        board.forget_checks(t.ws)                               # a hub that starts again after it was killed
+        self.assertNotIn("running", board.text(t.ws, t.board()))
+        go.set()
+        th.join()
+        self.assertNotIn("checks", t.board())
+        self.assertEqual({t.board()["items"][i]["state"] for i in (a, b)}, {"completed"})
+
     def test_a_heartbeat_lets_the_hub_notice_a_silent_node_in_minutes(self):
         t = self.team()
         a = t.post("add mul", check="tests")

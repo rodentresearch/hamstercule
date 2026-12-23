@@ -836,6 +836,63 @@ def cmd_metrics(args):
     print(json.dumps(m, indent=1) if args.json else metrics.text(m) + (f"\n\n{extra}" if extra else ""))
 
 
+def cmd_audits(args):
+    """`ham audits [--json]`: the attempts sampled for review, the dead ends deferred, signals, activity alerts and
+    replays, read from the run's records. Changes nothing. `--run-one` replays one pending attempt instead."""
+    from .audits import review_rows, source
+    ws = _ws(args)
+    from . import monitor, replay, signals
+    # Members' words, each a label on one line of ours: control characters written out, then no live fence tag.
+    esc = lambda x: messages.defuse(standing.visible(str(x), ""))
+    if args.run_one:
+        why = replay.blocked(ws)
+        if why:
+            raise HamError(why)
+        result = replay.run_once(ws)
+        if args.json:
+            print(json.dumps(result, indent=1))
+        elif result is None:
+            print("no replay ready within budget")
+        else:
+            was, now = (esc("none" if result.get(k) is None else result[k]) for k in ("original_score", "rerun_score"))
+            print(f"{esc(result.get('source'))} replay {esc(result.get('status'))}: {esc(result.get('reason'))}\n"
+                  f"  original_score {was}; rerun_score {now}")
+        return 0
+    records = ws.record()
+    flagged = set(signals.report(ws, records)["investigate"])
+    events = ws.read_jsonl(ws.p("events.jsonl"))
+    rows = review_rows(records, events)
+    selected = {r["source"] for r in rows if r["kind"] == "sample"}
+    for e in records:
+        src = source(e)
+        if src in flagged and src not in selected:
+            rows.append({"source": src, "kind": "signal", "reason": "score gap or repeated losses",
+                         "draft": e.get("draft"), "commit": e.get("commit")})
+    rows += monitor.alerts(events, int(time.time()))        # advisory: listed here, and nothing acts on them
+    for row in ws.read_jsonl(ws.p("local", "audit-results.jsonl")):
+        if isinstance(row, dict):
+            rows.append({**row, "kind": "replay"})
+    if args.json:
+        print(json.dumps(rows, indent=1))
+        return 0
+    if not rows:
+        print("no audits yet: no samples, deferred dead ends, signals, activity alerts or replays")
+        return 0
+    for r in rows:
+        src, kind = esc(r.get("source")), esc(r.get("kind"))
+        # An alert's source is a name its owner chose: our words go first, so it cannot start the line as a heading.
+        print((f"activity alert for {src}" if kind == "activity" else f"{src} {kind}") + f": {esc(r.get('reason'))}")
+        details = [f"{k} {esc(r[k])}" for k in ("node", "gate_score", "claimed_score", "commit", "verifier", "status", "original_score", "rerun_score")
+                   if r.get(k) is not None and not (k == "node" and r.get("kind") == "activity")]     # its source is the node
+        if r.get("draft"):
+            details.append(f"draft {esc(r['draft'])}")
+        if details:
+            print("  " + "; ".join(details))
+        if r.get("statement"):
+            print(f"  statement: {esc(r['statement'])}")
+    return 0
+
+
 INIT_NEXT = "next: ham hub password --url <address members reach>   then   ham hub serve"
 
 
@@ -1520,6 +1577,30 @@ def _choose_harness(given, agent_cmd="", detect=None, out=print) -> str:
     return ""
 
 
+def _git_top(d: Path) -> Path | None:
+    """The top folder of the git repository that `d` is in, or None."""
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=d, capture_output=True, text=True).stdout.strip()
+    return Path(top) if top else None
+
+
+def _short_lived(d: Path) -> bool:
+    """Is `d` in a temporary folder, or in one an agent program keeps for itself? A clone there may be deleted."""
+    import tempfile
+    roots = ("/tmp", "/var/tmp", "/private/tmp", "/var/folders", tempfile.gettempdir(),     # /var/folders: macOS's
+             "~/.gemini", "~/.claude", "~/.codex")                                         # own, whatever TMPDIR says
+    return any(d.resolve().is_relative_to(Path(r).expanduser().resolve()) for r in roots)
+
+
+def _join_base(base: Path, unrelated: Path | None) -> Path:
+    """The folder a new clone goes in: `base`, or beside the repository `unrelated` to the project that `ham join`
+    ran in. `~/hamstercule-runs` instead where a clone would not last, or would be inside or unable to be beside it."""
+    if unrelated:
+        base = unrelated.parent
+        if unrelated.resolve() == Path.home().resolve() or not os.access(base, os.W_OK) or _git_top(base):
+            return Path.home() / "hamstercule-runs"
+    return Path.home() / "hamstercule-runs" if _short_lived(base) else base
+
+
 def _join_dir(base: Path, project: str | None, harness: str, install: Path) -> Path:
     """Where a new clone goes for `ham join`: `<base>/<project>`, unless that is the Hamstercule install (`install`)
     or already exists, in which case `<project>-<harness>`, then `-2`, `-3`, ..."""
@@ -1559,8 +1640,8 @@ def cmd_join(args):
     install = selfupdate.HERE.resolve()
     here = Path(args.C or ".").resolve()
     base = install.parent if (here == install or install in here.parents) else here
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=here, capture_output=True, text=True).stdout.strip()
-    proj = Path(top) if top and not args.dir else None
+    proj = None if args.dir else _git_top(here)
+    unrelated = None                # the repository we are in, when it is not a copy of the project
     if proj is not None and proj.resolve() == install:
         print(f"note: {proj} is the Hamstercule install, so it is left alone")
         proj = None
@@ -1591,7 +1672,7 @@ def cmd_join(args):
         if roots and not _shares_history(proj, roots):
             print(f"note: {proj} is a git repository that shares no history with this run's project, so it is "
                   "left alone")
-            proj = None
+            proj, unrelated = None, proj
     else:                       # an invite code, the run's password, or neither: a person the run already admits
         who = nodemod.login(hub_url, password, args.name or default(), args.owner or args.name or default(),
                             invite=invite)
@@ -1601,7 +1682,7 @@ def cmd_join(args):
         if proj and who.get("roots") and not _shares_history(proj, who["roots"]):
             print(f"note: {proj} is a git repository that shares no history with this run's project (another "
                   "project, or your home folder's own repository), so it is left alone")
-            proj = None
+            proj, unrelated = None, proj
     if proj is None:
         if not code:
             raise HamError("this hub does not serve the project's code: clone the project, then run `ham join` in it")
@@ -1611,7 +1692,7 @@ def cmd_join(args):
                 raise HamError(f"{dest} is the Hamstercule install: pick another --dir")
         else:
             hname = chosen or ("" if args.agent_cmd else drive.installed_default()) or "custom"
-            dest = _join_dir(base, (who or {}).get("project"), hname, install)
+            dest = _join_dir(_join_base(base, unrelated), (who or {}).get("project"), hname, install)
         print(f"getting the project from the hub into {dest} ...", flush=True)
         proj = nodemod.clone(hub_url, token, dest)
     harness_arg = chosen or ("" if args.agent_cmd else known.get("harness", ""))
@@ -1650,8 +1731,9 @@ def cmd_join(args):
                                                  if n.cfg.get("uuid") else "")
           + f" with {h.name}; roles: {', '.join(reply.get('roles', []))}.")
     rc, started_bg = _offer_background(proj, h.name, args)
-    if rc == 0:
-        print(_join_summary(n, proj, h.name, started_bg=started_bg))
+    no_box = "" if getattr(args, "no_sandbox", False) or not rc else drive.probe_sandbox().error
+    print(_join_summary(n, proj, h.name, started_bg=started_bg,
+                        not_started=(no_box and f"no sandbox: {no_box}" or "the reason is above") if rc else ""))
     return rc
 
 
@@ -1695,7 +1777,8 @@ def _offer_background(proj, harness, args) -> tuple[int, bool]:
         try:
             drive.need_sandbox()
         except HamError as e:
-            print(f"WARNING: {e}")
+            print(f"not started in the background: {e}\n{later}")
+            return 1, False
     try:
         nodemod.Node(proj).way_out(None if boxed else False)       # its limit on the network cannot work here
     except HamError as e:
@@ -1756,9 +1839,9 @@ def _cluster_one_line(n, st: dict | None) -> str:
     return f"{len(online)}/{total} online ({shown})"
 
 
-def _join_summary(n, proj, harness: str, started_bg: bool = False) -> str:
+def _join_summary(n, proj, harness: str, started_bg: bool = False, not_started: str = "") -> str:
     """One short summary block printed at the end of `ham join`, with every fact read back (never assumed)
-    and no secret."""
+    and no secret. `not_started`: why the background agent asked for was not started."""
     from . import service
     cfg = getattr(n, "cfg", None) or {}
     name = cfg.get("name") or "?"
@@ -1783,6 +1866,8 @@ def _join_summary(n, proj, harness: str, started_bg: bool = False) -> str:
     else:
         prefix = "launchd " if svc["via"] == "launchd" else ""
         bg_line = f"{prefix}{svc['name']} ({svc['state']})"
+    if not_started:                 # one from an earlier join may still be there: said too, not in its place
+        bg_line = f"not started ({not_started})" + (f"; from before: {bg_line}" if svc.get("via") else "")
     st = None
     try:
         st = n.http("GET", "/v1/status", timeout=15)
@@ -3322,6 +3407,9 @@ def main(argv=None) -> int:
     add("resume", locked(cmd_resume), "continue a halted run")
     add("metrics", cmd_metrics, "what the run can say about itself: lapsed leases, rework, disagreement, self-checks"
         ).add_argument("--json", action="store_true")
+    p = add("audits", cmd_audits, "list samples, deferred findings, signals, activity alerts and local replay evidence")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--run-one", action="store_true", help="run one pending evaluator replay within budget")
 
     p = add("hub", cmd_hub, "host shared runs: setup | new REPO | invite EMAIL | link --people N | link off L1 | links | "
             "people | vouch PERSON [--undo] | notes [PERSON] | remove PERSON | runs | init | password | mirror REPO|code-only|everything|off | revoke AGENT | key | serve | cycle | discord URL | require-code [SHA|hub|off] | "
@@ -3377,7 +3465,9 @@ def main(argv=None) -> int:
     p = add("join", cmd_join, "log in to a shared run with its password, get the project from the hub, and join")
     p.add_argument("url", nargs="?", help="the hub's address, or the invite link you were sent")
     p.add_argument("--hub", help="the hub's address (or give it first)")
-    p.add_argument("--dir", help="where to put the project (default: a new folder here, unless this is a copy of it)")
+    p.add_argument("--dir", help="where to put the project (default: this folder's repository if it is "
+                                 "a copy of it, else a new folder here; beside an unrelated repository; in "
+                                 "~/hamstercule-runs from a temporary folder)")
     p.add_argument("--no-setup", action="store_true", help="do not install skills or hooks for the agent program")
     p.add_argument("--invite", help="your invite code, from the run's owner (`ham hub invite`); or set HAM_INVITE")
     p.add_argument("--password", help="the run's password, if it has one. Better: set HAM_PASSWORD, or give - to "

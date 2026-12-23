@@ -89,25 +89,28 @@ class JoinChoice(unittest.TestCase):
 
     def test_default_folder_is_not_here_and_uses_project_harness_when_taken(self):
         with tempfile.TemporaryDirectory() as d:
-            home = Path(d).resolve()
-            install = home / "hamstercule"
-            self.assertEqual(cli._join_dir(home, "hamstercule", "agy", install), home / "hamstercule-agy")
+            # The home folder, and in it the folder that new clones go to when joining from a temporary one, as here.
+            home = Path(d).resolve() / "home"
+            runs = home / "hamstercule-runs"
+            runs.mkdir(parents=True)
+            install = runs / "hamstercule"
+            self.assertEqual(cli._join_dir(runs, "hamstercule", "agy", install), runs / "hamstercule-agy")
 
             install.mkdir()
-            self.assertEqual(cli._join_dir(home, "hamstercule", "agy", install), home / "hamstercule-agy")
-            (home / "hamstercule-agy").mkdir()
-            self.assertEqual(cli._join_dir(home, "hamstercule", "agy", install), home / "hamstercule-agy-2")
-            (home / "hamstercule-agy-2").mkdir()
-            self.assertEqual(cli._join_dir(home, "hamstercule", "agy", install), home / "hamstercule-agy-3")
+            self.assertEqual(cli._join_dir(runs, "hamstercule", "agy", install), runs / "hamstercule-agy")
+            (runs / "hamstercule-agy").mkdir()
+            self.assertEqual(cli._join_dir(runs, "hamstercule", "agy", install), runs / "hamstercule-agy-2")
+            (runs / "hamstercule-agy-2").mkdir()
+            self.assertEqual(cli._join_dir(runs, "hamstercule", "agy", install), runs / "hamstercule-agy-3")
 
             # Another project uses its plain name first, then <project>-<harness> when already taken.
-            self.assertEqual(cli._join_dir(home, "alpha", "codex", install), home / "alpha")
-            (home / "alpha").mkdir()
-            self.assertEqual(cli._join_dir(home, "alpha", "codex", install), home / "alpha-codex")
+            self.assertEqual(cli._join_dir(runs, "alpha", "codex", install), runs / "alpha")
+            (runs / "alpha").mkdir()
+            self.assertEqual(cli._join_dir(runs, "alpha", "codex", install), runs / "alpha-codex")
 
-            # End-to-end through cmd_join from `home` and from inside `install` (a git repo): never uses `install`,
-            # while an existing unjoined project clone outside `install` is still reused.
-            for repo in (install, home / "existing"):
+            # End-to-end through cmd_join from `home` (a temporary folder) and from inside `install` (a git repo): never
+            # uses `install`, while an existing unjoined project clone outside `install` is still reused.
+            for repo in (install, runs / "existing"):
                 repo.mkdir(exist_ok=True)
                 subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
                 subprocess.run(["git", "config", "user.email", "t@t"], cwd=repo, check=True)
@@ -115,7 +118,7 @@ class JoinChoice(unittest.TestCase):
                 (repo / "f").write_text("x\n")
                 subprocess.run(["git", "add", "f"], cwd=repo, check=True)
                 subprocess.run(["git", "commit", "-qm", "init"], cwd=repo, check=True)
-            root_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=home / "existing",
+            root_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=runs / "existing",
                                       capture_output=True, text=True, check=True).stdout.strip()
 
             cloned, joined = [], []
@@ -136,7 +139,8 @@ class JoinChoice(unittest.TestCase):
             who = {"agent": "alice-1", "key": "k", "uuid": "u", "owner": "alice", "code": True,
                    "project": "hamstercule", "verified": True, "roots": [root_sha]}
             buf = io.StringIO()
-            with unittest.mock.patch.object(selfupdate, "HERE", install), \
+            with unittest.mock.patch.dict(os.environ, {"HOME": str(home)}), \
+                 unittest.mock.patch.object(selfupdate, "HERE", install), \
                  unittest.mock.patch.object(integrations, "calling_program",
                                             return_value=("agy", "environment variable ANTIGRAVITY_AGENT")), \
                  unittest.mock.patch.object(nodemod, "login", return_value=who), \
@@ -145,13 +149,13 @@ class JoinChoice(unittest.TestCase):
                  contextlib.redirect_stdout(buf):
                 cli.cmd_join(_join_args(C=str(home)))
                 cli.cmd_join(_join_args(C=str(install)))
-                cli.cmd_join(_join_args(C=str(home / "existing")))
+                cli.cmd_join(_join_args(C=str(runs / "existing")))
 
-            self.assertEqual(cloned, [home / "hamstercule-agy-3", home / "hamstercule-agy-4"])
+            self.assertEqual(cloned, [runs / "hamstercule-agy-3", runs / "hamstercule-agy-4"])
             self.assertEqual(joined, [
-                (home / "hamstercule-agy-3", "agy"),
-                (home / "hamstercule-agy-4", "agy"),
-                (home / "existing", "agy"),
+                (runs / "hamstercule-agy-3", "agy"),
+                (runs / "hamstercule-agy-4", "agy"),
+                (runs / "existing", "agy"),
             ])
             self.assertIn("agent program: agy (found from environment variable ANTIGRAVITY_AGENT)", buf.getvalue())
 

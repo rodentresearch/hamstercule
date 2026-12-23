@@ -66,6 +66,7 @@ a better candidate, file it with `candidate` set to `null`. Either way:
 - A negative result is a result. If the claim is false or the approach fails, establish *that* with the same
   care, and say what was searched. A well-supported dead end enters the ledger and saves every later round.
 - Claim what you measured, in the scope you measured it. Do not pad.
+- Say which part failed under which conditions. Distinguish observations from inferences.
 - Establishing part of the direction is a complete draft. If you have a valid candidate or a claim that stands on
   its own, file it as `complete`, list only the claims you established, and put what remains open under "Open
   issues". Use `partial` only when nothing in the draft is ready to be verified yet.

@@ -447,6 +447,7 @@ class Hub:
             if t is not threading.current_thread():
                 t.join(max(0.0, deadline - time.monotonic()))
         self.flush()
+        board.forget_checks(self.ws)            # one still running ends with this process: no verdict
         try:
             return self.publish()
         finally:
@@ -1077,6 +1078,7 @@ class Hub:
         x = (turn.board["items"].get(item) or {}) if item else {}
         open_ = [f"the reasons the last attempt was sent back: {'; '.join(map(str, x['why'][:4]))}"] if x.get("why") else []
         point = [f"`ham task show {item}` and the notes above" if item else "`record.md` and `ledger.md` in the workspace"]
+        point = [] if rec.get("blind") else point       # a blind slot is pointed at no other attempt
         lease = lease or rec.get("lease")
         if rec.get("last_node") in standing.strangers(self.ws):     # its note line and its file names are its words
             beat = {**(beat or {}), "note": "", "files": []}
@@ -1231,7 +1233,8 @@ class Hub:
                 # to another owner who is around and could take it. The same goes for a check of work that a
                 # model of this node's own family wrote, when a node of another family is around.
                 group = self.twin(tid, rec)
-                wrote = ({family(turn.tasks[j].get("node")) for j in rec.get("judges", []) if j in turn.tasks}
+                # So does the second of a blind pair (engine.independent), after the family that has the first.
+                wrote = ({family(turn.tasks[j].get("node")) for j in [*rec.get("judges", []), rec.get("pair")] if j in turn.tasks}
                          | {rec.get("avoid_family")}) - {None}
                 better = [lambda n: self.owner(turn.team, n) != mine] if group in twins else []
                 # A node on stale code (behind the hub, dirty even on the hub's own commit, failed to update, or
@@ -1513,6 +1516,11 @@ class Hub:
             rec["used"] = used
         self.context_scored(tid, attempt, rec, body)
         if task.role == "prover":       # published so that a verifier on another machine can start from it
+            for label, value in (("family", turn.team["members"][node].get("family")), ("model", body.get("model"))):
+                if isinstance(value, str) and value.isprintable() and 0 < len(value) <= 100:
+                    rec[label] = value
+            if rec.get("model"):
+                rec["model_source"] = "reported" if body.get("model_source") == "reported" else "label"
             git(self.root, "update-ref", f"refs/heads/ham/draft/{tid[:4]}-{task.ctx['slot']['slot']}", sha)
         self.ws.event("submitted", task=tid, node=node, sha=sha)
         return {"ok": True}
@@ -2093,6 +2101,9 @@ class Hub:
             sub = (turn.tasks.get(rec["judges"][0]) or {}).get("sub")
             if sub:
                 return sub
+        mate = turn.tasks.get(rec["pair"]) if rec.get("pair") else None
+        if mate and mate.get("base"):       # a blind pair starts from the same code, whatever landed in between
+            return mate["base"]
         # Everything else starts from the one line of code, the integration branch: it has every change the
         # board landed and the champion's code. While the champion's code is not on it yet (it conflicted, and
         # someone is merging it by hand), a round's tasks start from the champion: a round builds on its best
@@ -2575,6 +2586,7 @@ class Hub:
             with self.ws.lock():
                 st = board.load(self.ws)
                 standing.hold_tasks(self, st, now)
+                board.follow_jobs(self, st)
                 board.step(self.ws, st, now)
                 try:        # before anything a triage made is saved, and so could be handed out
                     standing.trace(self, st)
@@ -2784,8 +2796,9 @@ class Hub:
         for name, cmd in want.items():
             cfg = {k: dict(v) for k, v in self.ws.cfg.items()}
             cfg["board"]["checks"] = {name: cmd}
-            got[name] = board.run_check(types.SimpleNamespace(root=self.root, ws=types.SimpleNamespace(cfg=cfg),
-                                                              team=self.team, stop=self.stop), name, main)
+            with board.under_way(self, name):   # nothing else is checked meanwhile: the board says why
+                got[name] = board.run_check(types.SimpleNamespace(root=self.root, ws=types.SimpleNamespace(cfg=cfg),
+                                                                  team=self.team, stop=self.stop), name, main)
             if board.infra(got[name]):          # GitHub could not run it: no answer yet, asked again next time
                 got.pop(name)
         if not got:
@@ -2817,6 +2830,7 @@ class Hub:
             self.serving.close()
             self.serving = None
             raise HamError("this workspace is already being served by another `ham hub serve`")
+        board.forget_checks(self.ws)            # the hub before this one may have been killed in the middle of one
 
     def served_elsewhere(self) -> bool:
         if self.serving:
@@ -3165,6 +3179,8 @@ def set_mirror(root, target, create=False, out=print) -> str | None:
                     raise HamError(f"could not make {repo}: {(made.stderr or made.stdout).strip()[-300:]}")
                 out(f"made {repo} on GitHub (private)")
             if url.startswith("https://github.com/"):       # this clone pushes there with gh's own login
+                # A second run finds two values here, which plain `git config` refuses to overwrite.
+                git(root, "config", "--unset-all", "credential.https://github.com.helper", check=False)
                 git(root, "config", "credential.https://github.com.helper", "")
                 git(root, "config", "--add", "credential.https://github.com.helper", "!gh auth git-credential")
         mirror = "github"

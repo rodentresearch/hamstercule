@@ -2313,6 +2313,7 @@ def run_remote(hub, spec, tar, cmd, priority) -> dict:
         job = hub.compute.submit("hub", {"cmd": cmd, "tar": sha, "gpu": spec["compute"] == "gpu",
                                          "vram_gb": spec.get("vram_gb") or 1, "heavy": spec["compute"] == "cpu-heavy",
                                          "timeout": spec["timeout"]}, priority=priority)
+        job_sent(hub, job["id"])
     except HamError as e:
         said = f"not run on the cluster: {e}"
         return {"ok": False, "exit": None, "tail": said, "error": said}
@@ -2366,6 +2367,9 @@ def run_check(hub, name, commit) -> dict:
         wall = round(time.time() - t0, 1)
         ran = got.pop("ran", None)          # the job record's run time; its queue time is `queued`, apart from it
         return {**res, **got, "seconds": wall if ran is None else ran}
+    why = gate.unwrapped(ws.cfg)
+    if why:                                 # infra: the change waits for the config, and is not sent back for it
+        return {**res, "ok": False, "exit": None, "tail": why, "error": why}
     if wrap and "{cmd}" not in wrap:
         return {**res, "ok": False, "tail": "[runner] wrap has no {cmd} placeholder"}
     tmp = Path(tempfile.mkdtemp(prefix="ham-check-"))
@@ -2558,7 +2562,7 @@ def sent_back(item, by="", most=10) -> str:
 # it, or GitHub Actions did not run it (compute.py, run_remote and actions.py write these). A check the executor
 # itself timed out is not here: a change can hang.
 INFRA = ("no longer runs it", "went silent", "it ran past its time", "the job is gone", "not run on the cluster",
-         "not run on GitHub Actions", "has not been heard from")
+         "not run on GitHub Actions", "has not been heard from", gate.NO_WRAP)      # the last: the hub's own config
 
 
 def infra(check) -> str:
@@ -2601,9 +2605,68 @@ def ran(hub, name, commit, res, reused=False) -> None:
     hub.ws.event("check_ran", name=name, commit=commit, ok=res.get("ok"), seconds=res.get("seconds"), reused=reused)
 
 
-def run_once(hub, name, commit) -> dict:
-    """One run of the check runner, with its event."""
-    res = hub.check_runner(hub, name, commit)
+_RUNNING = threading.local()    # .key: the entry of st["checks"] this thread's check has, while it runs
+
+
+@contextlib.contextmanager
+def under_way(hub, name, tasks=(), base=False):
+    """While a check runs, the board's state says so, in `checks`: its name, the tasks whose changes it is run for,
+    where it runs, since when and for how long at most. It is in the published state, not in local/, so members see
+    it too. `base`: it runs on the branch without the change, to compare. What a hub that was killed left there is
+    forgotten when the next one starts (`forget_checks`)."""
+    ws, key = hub.ws, os.urandom(6).hex()
+    spec = check_spec(ws, name)
+    entry = {"name": name, "tasks": list(tasks), "where": place(hub, spec), "since": int(time.time()),
+             "limit": spec["timeout"], **({"base": True} if base else {})}
+    with ws.lock():
+        st = load(ws)
+        st.setdefault("checks", {})[key] = entry
+        save(ws, st)
+    _RUNNING.key = key
+    try:
+        yield
+    finally:
+        _RUNNING.key = None
+        with ws.lock():
+            st = load(ws)
+            if st.get("checks", {}).pop(key, None):
+                if not st["checks"]:
+                    del st["checks"]
+                save(ws, st)
+
+
+def job_sent(hub, job):
+    """This thread's check is a job of the cluster now: `follow_jobs` looks there for when it starts."""
+    key = getattr(_RUNNING, "key", None)
+    if key:
+        with hub.ws.lock():
+            st = load(hub.ws)
+            if key in st.get("checks", {}):
+                st["checks"][key]["job"] = job
+                save(hub.ws, st)
+
+
+def follow_jobs(hub, st):
+    """Note when the checks sent to the cluster began to run there: until then they wait for a machine, and their
+    time limit does not count. The caller holds the lock and saves `st`."""
+    sent = [c for c in st.get("checks", {}).values() if c.get("job")]
+    jobs = hub.compute.load()["jobs"] if sent else {}
+    for c in sent:
+        c["started"] = (jobs.get(c["job"]) or {}).get("started")
+
+
+def forget_checks(ws):
+    """No check is running: what the state says of one was left by a hub that was stopped in the middle of it."""
+    with ws.lock():
+        st = load(ws)
+        if st.pop("checks", None):
+            save(ws, st)
+
+
+def run_once(hub, name, commit, tasks=(), base=False) -> dict:
+    """One run of the check runner, with its event, and shown on the board while it lasts."""
+    with under_way(hub, name, tasks, base):
+        res = hub.check_runner(hub, name, commit)
     ran(hub, name, commit, res)
     return res
 
@@ -2631,13 +2694,13 @@ def checked(hub, name, commit, tasks=()) -> dict:
 def run_checked(hub, name, commit, tasks) -> dict:
     """Run a check; one that failed for its machinery (infra) is run once more on the same tree. Two such failures
     in a row are no verdict: the result has ok None and `infra`, and the changes wait for the next landing pass."""
-    res = run_once(hub, name, commit)
+    res = run_once(hub, name, commit, tasks)
     why = infra(res)
     if not why:
         return res
     hub.ws.event("check_infra", tasks=list(tasks), name=name, commit=commit, why=why,
                  executor=res.get("executor"), rerun=True)
-    again = run_once(hub, name, commit)
+    again = run_once(hub, name, commit, tasks)
     twice = infra(again)
     if not twice:
         return {**again, "reran": why}
@@ -2650,7 +2713,7 @@ _BASE: dict = {}        # (repository, check, command, commit) -> what that chec
 _BASE_RUN: set = set()  # the checks run on a base in this landing pass (work clears it): one each, no more
 
 
-def base_result(hub, name, base) -> dict:
+def base_result(hub, name, base, tasks=()) -> dict:
     """What check `name` comes to on `base`, the tree a failing change was merged onto, or {} when that is not
     known and this landing pass has already run `name` on a base once. A tree that landed through that very check
     passed it, and is not run again; a run whose machinery failed is not kept."""
@@ -2664,7 +2727,7 @@ def base_result(hub, name, base) -> dict:
             return {}
         else:
             _BASE_RUN.add(name)
-            got = run_once(hub, name, base)
+            got = run_once(hub, name, base, tasks, base=True)
             if got.get("ok") is None or infra(got):
                 return {}
             _BASE[key] = {k: got.get(k) for k in ("ok", "exit")}
@@ -2679,7 +2742,7 @@ def blamed(hub, d, check, base, item_id, now=None) -> list:
     why = failed_check(d, check)
     if check.get("exit") is None or not base:
         return why
-    was = base_result(hub, check.get("name") or d.get("check"), base)
+    was = base_result(hub, check.get("name") or d.get("check"), base, (item_id,))
     if was.get("ok") is not False or was.get("exit") != check.get("exit"):
         return why
     note = (f"the check `{check.get('name') or d.get('check')}` fails the same way on the integration branch without "
@@ -3159,6 +3222,7 @@ def work(hub, now) -> bool:
     size = max(1, int(ws.cfg["board"].get("batch", 8)))
     state = {"size": size, "also": []}      # what this pass carries from one landing to the next (see `batch`)
     last, still, held = None, 0, set()      # held: a check's machinery failed on it; the next call tries again
+    forget_checks(ws)                       # one caller at a time (hub.work), and it has started none yet
     _BASE_RUN.clear()                       # a new landing pass: each check may be run on a base once
     with _RESULTS_LOCK:
         _FAILED.clear()                     # and a check that failed before is run again
@@ -3300,8 +3364,90 @@ def replay(hub, now) -> bool:
 
 # --------------------------------------------------------------------------- views
 
+def span(seconds) -> str:
+    s = max(0, int(seconds))
+    return f"{s} s" if s < 60 else f"{s // 60} min" if s < 7200 else f"{s // 3600} h {s % 3600 // 60} min"
+
+
+def some(names, most=6) -> str:
+    return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
+def running_text(c, item_id, now) -> tuple[str, bool]:
+    """One entry of st["checks"] in words, for a change it is run for, and whether it is past its time limit."""
+    where = {"cluster": " on the cluster", "github": " on GitHub"}.get(c.get("where"), "")
+    what = f"`{messages.label(c['name'], code=True)}`{where}" + (" on the branch without this change" if c.get("base") else "")
+    mates = [t for t in c["tasks"] if t != item_id]
+    after = f", together with {some(mates)}" if mates else ""
+    clock = lambda t: time.strftime("%H:%M", time.localtime(t))
+    if c.get("where") == "cluster" and not c.get("started"):
+        return f"{what} waits for a machine since {clock(c['since'])}, {span(now - c['since'])}{after}", False
+    since, limit = c.get("started") or c["since"], c["limit"]
+    if c.get("where") == "github":          # the hub is not told when GitHub finds a machine: the wait is in the time
+        from . import actions
+        late = now - since > limit + actions.QUEUE
+        most = f"at most {span(limit)} once GitHub starts it"
+    else:
+        late, most = now - since > limit, f"at most {span(limit)}"
+    took = f"{span(now - since)}, overdue: {most}" if late else f"{span(now - since)} of {most}" \
+        if c.get("where") != "github" else f"{span(now - since)}, {most}"
+    return f"running {what} since {clock(since)}, {took}{after}", late
+
+
+def line_up(ws, st) -> list:
+    """The changes that wait for the hub, in groups, in the order `work` takes them: an accepted one that is to land
+    first, then those that go through the merge queue, a batch together, then the rest one at a time. A forecast:
+    `batch` may take more at once, or fewer after a failure. Those that wait for the run's owner are not in it."""
+    waiting = [(i, x) for i, x in sorted(st["items"].items()) if x["state"] in newcomers.WAITING and not is_held(x)]
+    size = max(1, int(ws.cfg["board"].get("batch", 8)))
+    landing = [i for i, x in waiting if x["state"] == "integrating"]
+    queue = [i for i, x in waiting if x["state"] == "checking" and not alone(x)
+             and ((descriptor(ws, i) or {}).get("check") or required(ws))]
+    if size == 1 or len(queue) < 2:
+        queue = []
+    return [[i] for i in landing] + [queue[n:n + size] for n in range(0, len(queue), size)] \
+        + [[i] for i, _ in waiting if i not in landing and i not in queue]
+
+
+def progress(ws, st, now=None) -> dict:
+    """Where each handed-in change is with the hub: {item: (stage, words)}. The stage is `running`, `overdue` (its
+    check is past its time limit) or `queued`."""
+    now, out = time.time() if now is None else now, {}
+    checks = sorted(st.get("checks", {}).values(), key=lambda c: (c["since"], len(c["tasks"]), c["name"]))
+    for i in sorted({t for c in checks for t in c["tasks"]}):
+        mine = {}                           # a batch's prefixes run one check side by side: said once, by the oldest
+        for c in checks:
+            if i in c["tasks"]:
+                mine.setdefault((c["name"], bool(c.get("base"))), c)
+        said = [running_text(c, i, now) for c in mine.values()]
+        out[i] = ("overdue" if any(late for _, late in said) else "running", "; ".join(text for text, _ in said))
+    ahead = sorted(out) + [f"a trial of the check `{messages.label(c['name'], code=True)}`" for c in checks if not c["tasks"]]
+    for group in line_up(ws, st):
+        group = [i for i in group if i not in out]
+        for i in group:
+            passed = "passed, " if st["items"][i]["state"] == "integrating" else ""
+            again = ", to try again a check that could not be run" if st["items"][i].get("infra") else ""
+            out[i] = ("queued", passed + ("queued: the board is blocked" if st.get("blocked") else
+                                          f"queued behind {some(ahead)}" if ahead else "queued, next in line") + again)
+        ahead = ahead + group
+    return {i: v for i, v in out.items()        # one canceled while its check runs is behind nothing and shown as it is
+            if (st["items"].get(i) or {}).get("state") in newcomers.WAITING}
+
+
+def waits_text(st, waits, where) -> str:
+    """What the hub is doing with the tasks another one waits for, in words: "" when it has none of them."""
+    said = []
+    for i in waits:
+        if i in where:
+            stage, words = where[i]
+            said.append(f"{i} is {'being checked' if stage != 'queued' else 'with the hub'}: {words}")
+        elif is_held(st["items"].get(i) or {}):
+            said.append(f"{i} waits for the run's owner")
+    return "; ".join(said)
+
+
 def rows(ws, st) -> list:
-    out = []
+    out, where = [], progress(ws, st)
     holders = {r.get("item"): r["node"] for r in st["tasks"].values() if r["state"] == "leased"}
     resting = {r.get("item"): r["not_before"] for r in st["tasks"].values()     # its lease ran out a moment ago
                if r["state"] == "open" and r.get("not_before", 0) > time.time()}
@@ -3318,10 +3464,12 @@ def rows(ws, st) -> list:
             state = "deferred until " + time.strftime("%Y-%m-%d %H:%M", time.localtime(item["defer_until"]))
         elif state == "open":
             state = "waiting on " + ", ".join(waits) if waits else "rework" if item["attempt"] and item["why"] else "open"
+        stage, doing = where.get(item_id) or ("", waits_text(st, waits, where) if item["state"] == "open" and waits else "")
         if d.get("kind") in HOUSEKEEPING and state == "completed":
             continue                                    # housekeeping: its result is the tasks it made
         clash = sorted({o for k in st.get("clashes", {}) if item_id in k.split("|") for o in k.split("|")} - {item_id})
         out.append({"id": item_id, "kind": d.get("kind"), "title": d.get("title"), "state": state,
+                    "stage": stage, "progress": doing,      # what the hub does with it now: `state` stays as it is
                     "attempt": item["attempt"], "by": item.get("by"), "holder": holder, "posted_by": d.get("posted_by"),
                     "outcome": item.get("outcome") if item["state"] == "completed" else None,
                     "ended": (item.get("done") or d.get("posted")) if item["state"] in SETTLED else None,
@@ -3332,7 +3480,7 @@ def rows(ws, st) -> list:
                     "weakened": item.get("weakened", []), "held": is_held(item),
                     "check_flagged": item.get("flagged") if item["state"] == "input-required" else None,
                     "replaced_by": item.get("superseded_by"), "replaces": d.get("supersedes"),
-                    "flags": "; ".join(f for f in (d.get("difficulty"),
+                    "flags": "; ".join(f for f in (doing, d.get("difficulty"),
                                                    "the agent says its check is wrong: " + item["flagged"]
                                                    if item.get("flagged") and item["state"] == "input-required" else "",
                                                    "replaced by " + item["superseded_by"]
@@ -3371,10 +3519,12 @@ def text(ws, st) -> str:
         state = {"open": "working", "rework": "working again"}.get(r["state"], r["state"]) \
             if r["holder"] else r["state"]
         state += f": {r['outcome']}" if r.get("outcome") else ""        # completed: no change
+        state += f": {r['progress']}" if r["progress"] else ""
+        flags = r["flags"].removeprefix(r["progress"]).removeprefix("; ")   # said once, in the brackets
         lines.append(f"  {r['id']} [{state}] {messages.label(r['title'])}"
                      + (f" (held by {r['holder']})" if r["holder"] else "")
                      + (f" (done by {r['by']})" if r["state"] == "completed" and r["by"] else "")
-                     + (f" ({messages.label(r['flags'])})" if r["flags"] else "")
+                     + (f" ({messages.label(flags)})" if flags else "")
                      # whose task it is, which need not be whose agent is at work on it
                      + (f" (for {messages.label(r['owner'])})" if r["owner"] and r["state"] not in SETTLED else ""))
     phase = (ws.read_json(ws.p("state.json")) or {}).get("phase", "")

@@ -7,6 +7,7 @@ import fcntl
 import glob
 import hashlib
 import json
+import math
 import os
 import pickle
 import re
@@ -33,7 +34,9 @@ DEFAULTS = {
     "round": {"provers": 3, "solo_verifiers": 1,
               "lenses": ["reproduction and validity", "methodology, leakage and scope"],
               "max_ledger_entries": 4, "retries": 1, "link": [],
-              "prove_deadline_minutes": 0, "explore": 1, "spread": 4, "control": ""},
+              "prove_deadline_minutes": 0, "explore": 1, "spread": 4, "control": "",
+              "independent_dead_ends": False, "audit_percent": 0, "audit_runs_per_day": 0, "audit_tolerance": 0.0,
+              "blind_pair_percent": 0, "revisit_percent": 0, "gap_limit": 0.0, "min_comparisons": 5},
     "budget": {"rounds": 6, "calls": 150, "stall_rounds": 2, "survey": ["internal", "external"]},
     "limits": {"prover_minutes": 45, "verifier_minutes": 20},
     "models": {
@@ -59,8 +62,8 @@ DEFAULTS = {
               "seed_files": 5, "seed_symbols": 3, "seed_ab": False, "codemap": True, "codemap_ab": False,
               "context_skill": True, "context_skill_ab": False, "context": False, "context_ab": False,
               "feed": False, "feed_ab": False},
-    "runner": {"wrap": ""},
-    "compute": {"dockerfile": "", "image": "", "host_wait_minutes": 5},
+    "runner": {"wrap": "", "require_wrap": False},
+    "compute": {"dockerfile": "", "image": "", "host_wait_minutes": 5, "node_seconds_per_day": 0, "node_jobs": 0},
     "autonomy": {"mode": "full", "review_online_window_seconds": 180, "plan_tries": 3},
     "loop": {"tracks": 3, "max_loops": 5, "max_build": 6},
     "scout": {"every_hours": 24, "after_tasks": 10, "topics": [], "x_accounts": [], "subreddits": [], "max_finds": 5,
@@ -74,6 +77,21 @@ DEFAULTS = {
 
 class HamError(Exception):
     pass
+
+
+# section.key -> (a whole number?, least, greatest or None): the numbers a config.toml may give. 0 is "off" or
+# "unlimited" wherever the key says so; booleans are never numbers.
+_BOUNDS = {
+    ("round", "audit_percent"): (True, 0, 100),
+    ("round", "audit_runs_per_day"): (True, 0, None),
+    ("round", "audit_tolerance"): (False, 0, None),
+    ("round", "blind_pair_percent"): (True, 0, 100),
+    ("round", "revisit_percent"): (True, 0, 100),
+    ("round", "gap_limit"): (False, 0, None),
+    ("round", "min_comparisons"): (True, 2, None),
+    ("compute", "node_seconds_per_day"): (True, 0, None),
+    ("compute", "node_jobs"): (True, 0, None),
+}
 
 
 def fresh(tmp: Path, data: bytes, mode: int = 0o644):
@@ -174,6 +192,14 @@ def load_config(path: Path) -> dict:
         raise HamError(f"{path}: problem.mode must be max, min, satisfy or none")
     if cfg["round"]["control"] not in ("", "independent", "random"):
         raise HamError(f'{path}: round.control must be "", "independent" or "random"')
+    for (section, key), (whole, least, most) in _BOUNDS.items():
+        v = cfg[section][key]
+        ok = (_kind(v) == "a number" and (isinstance(v, int) or (not whole and math.isfinite(v)))
+              and v >= least and (most is None or v <= most))
+        if not ok:
+            rng = f"from {least} to {most}" if most is not None else f"of at least {least}"
+            raise HamError(f"{path}: {section}.{key} must be a {'whole number' if whole else 'finite number'} {rng}, "
+                           f"not {v!r}")
     return cfg
 
 
@@ -575,10 +601,12 @@ class Workspace:
         return self.read_json(self.p("directions.json"), {})
 
     def record(self) -> list:
-        """Attempts, one per (round, slot); a later line for the same key replaces an earlier one."""
+        """Attempts, one per (round, slot); a later line for the same key replaces an earlier one. A damaged line
+        that is JSON but no attempt is skipped."""
         seen = {}
         for e in self.read_jsonl(self.p("record.jsonl")):
-            seen[(e.get("round"), e.get("slot"))] = e
+            if isinstance(e, dict):
+                seen[(e.get("round"), e.get("slot"))] = e
         return list(seen.values())
 
     def ledger(self) -> list:
