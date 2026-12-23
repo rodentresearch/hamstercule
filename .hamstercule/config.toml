@@ -196,11 +196,11 @@ self_update = false
 #                              # passes lands. More is faster when changes queue, for more runs in all (4: about 1.7
 #                              # times). At most 1 where a check runs on the hub, 4 on GitHub, the free slots on the
 #                              # cluster
-# hot = []                     # code every input passes through: entry points, parsers, validators, shared error
+hot = ["hamstercule/selfupdate.py", "hamstercule/executor.py", "hamstercule/gate.py", "hamstercule/board.py", "hamstercule/hub.py", "hamstercule/compute.py", "hamstercule/replay.py", "hamstercule/standing.py", "deploy/**", ".github/workflows/**"]                     # code every input passes through: entry points, parsers, validators, shared error
 #                              # handling (folders, files or globs). A change touching it is checked on its own,
 #                              # never in a batch, and runs hot_check as well as its own check
-# hot_check = ""               # a check from [board.checks] every hot change runs too, e.g. the full test suite
-# required_check = ""          # a check from [board.checks] every change to tracked files must pass, whatever check
+hot_check = "tests"               # a check from [board.checks] every hot change runs too, e.g. the full test suite
+required_check = "quick"          # a check from [board.checks] every change to tracked files must pass, whatever check
 #                              # its task names (or none): it runs as well as the task's own. The hub's own `do`
 #                              # tasks (loops, the orchestrator's splits) name it. Named but not defined, nothing lands
 # guarded = ["**/conftest.py", "**/pytest.ini", "**/tox.ini", "**/noxfile.py", "**/setup.cfg", "**/jest.config.*",
@@ -234,7 +234,9 @@ self_update = false
 #                              # milestones) is scored for its task, and what concerns it waits in `ham feed` (feed.py)
 # feed_ab = false              # true: as `feed`, but hidden from half of the do tasks (T001, T002, T004, T007 ...:
 #                              # arm `feed`), so that `ham metrics` can compare the two
-# [board.checks]
+[board.checks]
+quick = "python3 -m unittest tests/test_next_config.py tests/test_next_blind.py tests/test_next_monitor.py tests/test_next_replay.py tests/test_next_wrap.py tests/test_next_release.py"
+tests = "python3 tests/run.py -j 2"
 # tests = "python3 -m pytest -q"
 # train = { cmd = "python3 train.py --smoke", compute = "gpu", vram_gb = 6, timeout = 600 }   # on the cluster
 
@@ -267,12 +269,13 @@ max_build = 6               # tasks proposed by one track's blueprint, at most
 # retire_margin = 3            # a lesson whose hurt count is this much above its helped count is no longer given
 
 [runner]
+wrap = "bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /bin /bin --ro-bind /sbin /sbin --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --bind {dir} {dir} --bind {tmp} {tmp} --chdir {dir} --setenv HOME {tmp} --setenv TMPDIR {tmp} -- sh -c {cmd}"
 # The hub runs each check, and the evaluator on a candidate, as it is, in a scratch checkout (the repository root
 # for the evaluator), with the hub's own environment. Every member's agent is trusted. A wrap puts a command line
 # around them instead (a container, a remote shell): {cmd} is the command, {dir} where it runs, {tmp} a scratch
 # directory.
 # wrap = "docker run --rm -v {dir}:{dir} -w {dir} python:3.12 sh -c {cmd}"
-# require_wrap = false         # true: checks and the evaluator do not run on the hub's machine without a wrap that has
+require_wrap = true         # true: checks and the evaluator do not run on the hub's machine without a wrap that has
 #                              # {cmd}; they wait for one. Cluster jobs then need a project container and an executor
 #                              # started with HAM_ISOLATED_JOBS=1, and team.setup_cmd runs on a member's machine only
 #                              # with HAM_ALLOW_SETUP=1 there. Checks on GitHub go on as before. Nothing tests that the
