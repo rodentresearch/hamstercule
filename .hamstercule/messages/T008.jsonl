@@ -1,1 +1,2 @@
 {"id": "T008#1", "thread": "T008", "from": "swiftie-1ee6e6fb", "kind": "released", "text": "this node's codex account is out of usage", "t": 1797996669}
+{"id": "T008#2", "thread": "T008", "from": "hub", "kind": "check-infra", "text": "T008: the check `tests` could not be run (not run on the cluster) twice in a row. The change is not sent back: it stays in checking and is tried again at each landing pass. See `ham compute status`.", "t": 1797997241}
