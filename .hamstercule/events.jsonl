@@ -53,3 +53,4 @@
 {"t": 1797995455, "event": "joined", "node": "CrippledJevil-72fa751a", "owner": "drewshulman63@gmail.com", "uuid": "72fa751a-419b-45ee-9baa-27f3a23080eb", "verified": true}
 {"t": 1797995583, "event": "submitted", "task": "T003.do", "node": "Pommedeterre08314-d1061c99", "sha": "81d8283e6394eec6213e9380180a15e11c924cb7"}
 {"t": 1797995698, "event": "joined", "node": "CrippledJevil-f6d1cc9e", "owner": "drewshulman63@gmail.com", "uuid": "f6d1cc9e-e150-4074-a63c-89d09ed2f7d2", "verified": true}
+{"t": 1797996042, "event": "task_posted", "task": "T005", "by": "Pommedeterre08314-d1061c99", "approved": true}

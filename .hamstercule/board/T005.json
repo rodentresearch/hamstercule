@@ -1,0 +1,24 @@
+{
+ "id": "T005",
+ "title": "Tests for ham join match its new clone location and no-sandbox behaviour",
+ "body": "T003 changed where `ham join` puts a new clone (hamstercule/cli.py: `_short_lived`, `_join_base`) and made\n`--background` start nothing when no sandbox can be made (`_offer_background`). Three existing tests outside T003's\nscope still expect the old behaviour. Update the tests to match; do not change hamstercule/cli.py.\n\n- tests/test_join_choice.py (default folder) and tests/test_team.py (the `ServedCode` join test) join from a\n  temporary folder and expect the clone there. It now goes to `~/hamstercule-runs`, so besides failing they can\n  leave clones in the real home folder of whoever runs them. The tests must never write to the real home.\n- tests/test_join_summary.py expects `--background` to start even where no sandbox is available, so it fails on\n  machines without one. It should not depend on whether this machine has a sandbox.\n\nA proposed patch is on the board: `.hamstercule/board/T003/files/existing-tests.patch`, explained in\n`.hamstercule/board/T003/report.md`. T003's report says all three tests pass with it on macOS; it was not run on Linux.\nCheck that it still applies and is right before using it.\n\nThe hub's `quick` check does not run these three files, so passing it proves nothing about this task. Run them\nyourself and put the output in the report:\n`python3 -m unittest tests/test_join_choice.py tests/test_join_summary.py`, and the `ServedCode` tests in\ntests/test_team.py. While they are unpatched, run them with HOME set to a throwaway folder.\n",
+ "kind": "do",
+ "check": "quick",
+ "deps": [
+  "T003"
+ ],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1797996042,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "tests/test_join_choice.py",
+  "tests/test_join_summary.py",
+  "tests/test_team.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "test_join_choice, test_join_summary and the ServedCode join test in test_team pass on the integration branch with T003 merged",
+  "Running those tests creates nothing in the real ~/hamstercule-runs",
+  "test_join_summary passes whether or not the machine can make a sandbox"
+ ]
+}
