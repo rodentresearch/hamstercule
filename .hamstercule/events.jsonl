@@ -662,3 +662,5 @@
 {"t": 1797997463, "event": "task_completed", "task": "T013", "by": "CrippledJevil-72fa751a"}
 {"t": 1797997463, "event": "lesson", "id": "K004", "what": "lesson", "title": "Config schema lives in hamstercule/ws.py, not config.py", "summary": "Add new config.toml sections and bounds in hamstercule/ws.py (DEFAULTS, _BOUNDS, load_config) and hamstercule/templates/config.toml.", "node": "CrippledJevil-72fa751a"}
 {"t": 1797997463, "event": "lesson", "id": "K005", "what": "lesson", "title": "Round candidates can span both slot artifacts and git commits", "summary": "Handle both repo git commits (base..sub via ham/draft/<R>-<P>) and slot-scoped candidate.artifact files when inspecting round diffs.", "node": "CrippledJevil-72fa751a"}
+{"t": 1797997502, "event": "compute_done", "job": "J9a19706610f5", "executor": "pve2-gpu", "exit": 1}
+{"t": 1797997503, "event": "check_ran", "name": "tests", "commit": "82f1477cfc34dc12fe88fc58834bcf15a447f875", "ok": false, "seconds": 57, "reused": false}
