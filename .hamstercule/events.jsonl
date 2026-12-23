@@ -2830,3 +2830,7 @@
 {"t": 1798016846, "event": "compute_done", "job": "J4db58d06dbab", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798016859, "event": "compute_done", "job": "J5339bcf9a895", "executor": "pve1-gpu", "exit": 1}
 {"t": 1798016944, "event": "compute_done", "job": "J5b4aaf58e91b", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798016966, "event": "shared", "id": "K025", "what": "finding", "title": "T036: tested patch for the agy effort clamp and fallback, waiting on one stale assertion", "summary": "Attached patch (drive.py and tests/test_effort_fallback.py, on 3e868bd) does T036. Full suite: 1718 of 1719 pass; the one failure is tests/test_agents.py:1820, which asserts agy max -> max, the behaviour T036 changes, and is outside its scope.", "node": "swiftie-f9cb8e7a"}
+{"t": 1798016966, "event": "task_posted", "task": "T041", "by": "hub", "approved": true}
+{"t": 1798016966, "event": "task_open", "task": "T041.do", "cap": "plan"}
+{"t": 1798016967, "event": "leased", "task": "T041.do", "node": "CrippledJevil-72fa751a"}

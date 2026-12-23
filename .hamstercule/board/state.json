@@ -912,6 +912,14 @@
    "main_at": "b31a332086f73dd18c03aa1adab769e8e19687d7",
    "landed": "c51058f0375bb18aa62c21b97273960019a5aa5d",
    "done": 1798014027
+  },
+  "T041": {
+   "state": "open",
+   "attempt": 1,
+   "why": [],
+   "reviews": [],
+   "approved": "ab8f8ffc74021ae3",
+   "auto": true
   }
  },
  "blocked": "",
@@ -1346,6 +1354,34 @@
    "leased_at": 1798016339,
    "self_check": false,
    "ceiling": 1798021739
+  },
+  "T041.do": {
+   "state": "leased",
+   "attempt": 1,
+   "try": 1,
+   "for": 1,
+   "item": "T041",
+   "node": "CrippledJevil-72fa751a",
+   "lease": "5086ae75",
+   "until": 1798020567,
+   "expiries": 0,
+   "base": "2d747bad462a2872418e483620440608e336d8c6",
+   "sub": null,
+   "opened": 1798016966,
+   "errors": [],
+   "last_node": null,
+   "role": "steward",
+   "cap": "plan",
+   "judges": [],
+   "files": [
+    ".hamstercule/board/T041/plan.json"
+   ],
+   "prefixes": [],
+   "code": false,
+   "minutes": 30,
+   "leased_at": 1798016967,
+   "self_check": false
   }
- }
+ },
+ "triaged": 1798016966
 }
