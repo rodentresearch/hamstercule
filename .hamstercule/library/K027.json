@@ -1,0 +1,31 @@
+{
+ "id": "K027",
+ "kind": "lesson",
+ "title": "A hub's scratch files belong in .hamstercule/wt/ or local/",
+ "summary": "Do put temporary files the hub writes under .hamstercule/wt/ or .hamstercule/local/, never under rounds/, whatever .gitignore says.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T045.do"
+ ],
+ "by": "swiftie-f9cb8e7a",
+ "owner": "justanotherinternetguy@github",
+ "t": 1798028963,
+ "status": "open",
+ "chars": 291,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "swiftie-f9cb8e7a",
+  "owner": "justanotherinternetguy@github",
+  "agent": "claude",
+  "family": "claude",
+  "task": "T045.do",
+  "commit": "e929f31227550c2df01a9a06e2c29697a11b1828"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}

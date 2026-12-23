@@ -3312,3 +3312,11 @@
 {"t": 1798028963, "event": "compute_job", "job": "J22a3ef96d297", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798029300, "event": "compute_done", "job": "J22a3ef96d297", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798029301, "event": "check_ran", "name": "tests", "commit": "e929f31227550c2df01a9a06e2c29697a11b1828", "ok": true, "seconds": 329, "reused": false}
+{"t": 1798029327, "event": "check_ran", "name": "quick", "commit": "e929f31227550c2df01a9a06e2c29697a11b1828", "ok": true, "seconds": 26.1, "reused": false}
+{"t": 1798029327, "event": "checked", "task": "T045", "name": "tests", "ok": true, "seconds": 329, "queued": 8}
+{"t": 1798029327, "event": "task_completed", "task": "T045", "by": "swiftie-f9cb8e7a", "commit": "e929f31227550c2df01a9a06e2c29697a11b1828"}
+{"t": 1798029327, "event": "seed_scored", "task": "T045", "files": ["hamstercule/templates/config.toml", "hamstercule/ablation.py", "hamstercule/engine.py", "hamstercule/gate.py", "hamstercule/ws.py"], "changed": ["hamstercule/engine.py", "hamstercule/render.py", "hamstercule/templates/config.toml"], "recall5": 0.667, "hit": true, "off": true}
+{"t": 1798029327, "event": "lesson", "id": "K027", "what": "lesson", "title": "A hub's scratch files belong in .hamstercule/wt/ or local/", "summary": "Do put temporary files the hub writes under .hamstercule/wt/ or .hamstercule/local/, never under rounds/, whatever .gitignore says.", "node": "swiftie-f9cb8e7a"}
+{"t": 1798029327, "event": "lesson", "id": "K028", "what": "lesson", "title": "Prove 'off is the same as before' against the base commit itself", "summary": "Do run the same scripted rounds on `git archive <base>` and on the change, clock stopped, and compare every file and view.", "node": "swiftie-f9cb8e7a"}
+{"t": 1798029327, "event": "lesson", "id": "K029", "what": "lesson", "title": "Compute uploads fill a quota that waiting does not free", "summary": "Do put many checks side by side into one `ham compute run` job instead of sending a job for each.", "node": "swiftie-f9cb8e7a"}
+{"t": 1798029327, "event": "leased", "task": "T046.do", "node": "swiftie-f9cb8e7a"}
