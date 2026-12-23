@@ -972,12 +972,12 @@
  "blocked": "",
  "tasks": {
   "T041.do": {
-   "state": "leased",
+   "state": "open",
    "attempt": 1,
    "try": 1,
    "for": 1,
    "item": "T041",
-   "node": "CrippledJevil-72fa751a",
+   "node": null,
    "lease": "5086ae75",
    "until": 1798020567,
    "expiries": 0,
@@ -985,7 +985,7 @@
    "sub": null,
    "opened": 1798016966,
    "errors": [],
-   "last_node": null,
+   "last_node": "CrippledJevil-72fa751a",
    "role": "steward",
    "cap": "plan",
    "judges": [],
@@ -996,7 +996,10 @@
    "code": false,
    "minutes": 30,
    "leased_at": 1798016967,
-   "self_check": false
+   "self_check": false,
+   "expired_in_a_row": 1,
+   "not_before": 1798018007,
+   "not_before_node": null
   }
  },
  "triaged": 1798016966
