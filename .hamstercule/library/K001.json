@@ -12,7 +12,7 @@
  "by": "hub",
  "owner": "hub",
  "t": 1797995416,
- "status": "open",
+ "status": "retired",
  "chars": 144,
  "supersedes": [],
  "trust": "provisional",
@@ -27,7 +27,7 @@
   "commit": "089cd0f281c057905885acd47fa096fcb9f362b0"
  },
  "helped": 1,
- "hurt": 3,
+ "hurt": 4,
  "seen": 7,
  "attachments": [],
  "used_by": [
@@ -47,5 +47,9 @@
    "t": 1797998959,
    "task": "T009"
   }
- ]
+ ],
+ "retired": {
+  "t": 1797997435,
+  "why": "hurt 4 times, helped 1"
+ }
 }

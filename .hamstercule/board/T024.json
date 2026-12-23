@@ -1,0 +1,11 @@
+{
+ "id": "T024",
+ "title": "Decide for T009: Add opt-in pre-eval novelty and near-duplicate rejection module (ShinkaEvolve)",
+ "body": "",
+ "kind": "steer",
+ "check": null,
+ "deps": [],
+ "posted_by": "hub",
+ "posted": 1797999163,
+ "target": "T009"
+}

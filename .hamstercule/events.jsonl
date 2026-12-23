@@ -979,3 +979,15 @@
 {"t": 1797999148, "event": "compute_job", "job": "Jc8a81fb46a9f", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T021.do"}
 {"t": 1797999148, "event": "compute_job", "job": "J2659bb9c414d", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T021.do"}
 {"t": 1797999148, "event": "compute_job", "job": "J8cadfd10fc83", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T021.do"}
+{"t": 1797999163, "event": "compute_done", "job": "J38b6bfd6b8ed", "executor": "pve2-gpu", "exit": 1}
+{"t": 1797999163, "event": "check_ran", "name": "tests", "commit": "dc33167a98ca7f18c3a497b9c0c46f8da32a43bc", "ok": false, "seconds": 110, "reused": false}
+{"t": 1797999163, "event": "check_base_fails", "task": "T009", "name": "tests", "base": "d0baa48d56539c46192f167342b379edfd6d6203", "exit": 1}
+{"t": 1797999163, "event": "checked", "task": "T009", "name": "tests", "ok": false, "seconds": 110, "queued": 9}
+{"t": 1797999163, "event": "task_sent_back", "task": "T009", "why": ["the check `tests` failed on your change merged onto the integration branch (exit 1): ercule'), PosixPath[37 chars]gy')] != [PosixPath('/tmp/tmpepk7681z/hamstercule-agy-3'), PosixPat[35 chars]-4')] First differing element 0: PosixPath('/tmp/hamstercule-runs/hamstercule') PosixPath('/tmp/tmpepk7681z/hamstercule-agy-3') - [PosixPath('/tmp/hamstercule-runs/hamstercule'), + [PosixPath('/tmp/tmpepk7681z/hamstercule-agy-3'), - PosixPath('/tmp/hamstercule-runs/hamstercule-agy')] ? ^^ ^^ ^^^^^^^^^^ + PosixPath('/tmp/tmpepk7681z/hamstercule-agy-4')] ? ^ ^ ^^^^^^^ ++ ---------------------------------------------------------------------- Ran 1 test in 0.031s FAILED (failures=1) FAILED (8)", "the check `tests` fails the same way on the integration branch without this change (d0baa48d5653, exit 1): the failure may not be this change's alone"]}
+{"t": 1797999163, "event": "lesson_retired", "id": "K001", "node": "hub"}
+{"t": 1797999163, "event": "task_asked", "task": "T009", "node": "hub"}
+{"t": 1797999163, "event": "task_posted", "task": "T024", "by": "hub", "approved": true}
+{"t": 1797999163, "event": "task_steered", "task": "T009", "by": "T024"}
+{"t": 1797999163, "event": "task_open", "task": "T024.do", "cap": "plan"}
+{"t": 1797999163, "event": "compute_job", "job": "J02418ebc1c3e", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1797999163, "event": "leased", "task": "T024.do", "node": "CrippledJevil-72fa751a"}

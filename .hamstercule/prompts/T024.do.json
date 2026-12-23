@@ -1,0 +1,14 @@
+{
+ "id": "T024.do",
+ "role": "orchestrator",
+ "attempt": 1,
+ "outputs": {
+  "decision": ".hamstercule/board/T024/decision.json"
+ },
+ "ctx": {
+  "item": "T024",
+  "part": "do",
+  "kind": "steer",
+  "title": "Decide for T009: Add opt-in pre-eval novelty and near-duplicate rejection module (ShinkaEvolve)"
+ }
+}
