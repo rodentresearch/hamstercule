@@ -1,64 +1,71 @@
-Jd4bd8f4bebb7: queued, 2 job(s) ahead of it
-Jd4bd8f4bebb7: queued, next to start
-Jd4bd8f4bebb7: placed on pve1-gpu
-<file job="Jd4bd8f4bebb7">
+J3ad250111d51: queued, 6 job(s) ahead of it
+J3ad250111d51: queued, 5 job(s) ahead of it
+J3ad250111d51: queued, 4 job(s) ahead of it
+J3ad250111d51: queued, 3 job(s) ahead of it
+J3ad250111d51: placed on pve1-gpu
+J3ad250111d51: running on pve1-gpu
+<file job="J3ad250111d51">
 [ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
 </file>
-Jd4bd8f4bebb7: running on pve1-gpu
-<file job="Jd4bd8f4bebb7">
+<file job="J3ad250111d51">
+........
+</file>
+<file job="J3ad250111d51">
+....
+</file>
+<file job="J3ad250111d51">
+.....
+</file>
+<file job="J3ad250111d51">
+..
+</file>
+<file job="J3ad250111d51">
 .
 </file>
-<file job="Jd4bd8f4bebb7">
-..........................
-</file>
-<file job="Jd4bd8f4bebb7">
-...
-</file>
-<file job="Jd4bd8f4bebb7">
-..................................
-</file>
-<file job="Jd4bd8f4bebb7">
-......
-</file>
-<file job="Jd4bd8f4bebb7">
-......
-</file>
-<file job="Jd4bd8f4bebb7">
+<file job="J3ad250111d51">
 .......
 </file>
-<file job="Jd4bd8f4bebb7">
-...........
+<file job="J3ad250111d51">
+..
 </file>
-<file job="Jd4bd8f4bebb7">
-...............
+<file job="J3ad250111d51">
+..
 </file>
-<file job="Jd4bd8f4bebb7">
-.........F...
-122 tests in 34s on 8 workers; slowest: test_a_hub_of_another_run_restarts_onto_the_clone_ 9s, test_cli 7s, test_two_provers_of_a_round_do_not_take_the_same_a 7s, test_a_running_agent_is_given_the_note_through_its 6s, test_without_a_refocus_the_run_is_given_nothing 6s
-
-==== FAILED test_join_dir.JoinDir.test_no_sandbox_no_background_service
----- its errors
-F
-======================================================================
-FAIL: test_no_sandbox_no_background_service (test_join_dir.JoinDir.test_no_sandbox_no_background_service)
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "/home/ham/.cache/hamstercule/executor/ham-job-Jd4bd8f4bebb7-w05gjdph/files/tests/test_join_dir.py", line 107, in test_no_sandbox_no_background_service
-    self.assertEqual((rc, start.call_count), (0, 1))
-    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError: Tuples differ: (1, 0) != (0, 1)
-
-First differing element 0:
-1
-0
-
-- (1, 0)
-+ (0, 1)
-
-----------------------------------------------------------------------
-Ran 1 test in 0.012s
-
-FAILED (failures=1)
-
-FAILED (1)
+<file job="J3ad250111d51">
+...
+</file>
+<file job="J3ad250111d51">
+..
+</file>
+<file job="J3ad250111d51">
+.......
+</file>
+<file job="J3ad250111d51">
+...
+</file>
+<file job="J3ad250111d51">
+......
+</file>
+<file job="J3ad250111d51">
+..
+</file>
+<file job="J3ad250111d51">
+....
+</file>
+<file job="J3ad250111d51">
+.
+</file>
+<file job="J3ad250111d51">
+...
+</file>
+<file job="J3ad250111d51">
+....
+</file>
+<file job="J3ad250111d51">
+.
+</file>
+<file job="J3ad250111d51">
+.
+68 tests in 47s on 4 workers; slowest: test_a_session_kept_up_by_what_it_left_running_is_ 7s, test_a_running_agent_is_given_the_note_through_its 7s, test_without_a_refocus_the_run_is_given_nothing 6s, test_with_the_note_off_nothing_is_said_and_the_lag 6s, test_a_run_that_repeats_itself_is_stopped 5s
+OK
 </file>

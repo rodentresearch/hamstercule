@@ -1,0 +1,40 @@
+J91bc95453e67: queued, 3 job(s) ahead of it
+J91bc95453e67: queued, 2 job(s) ahead of it
+J91bc95453e67: queued, next to start
+J91bc95453e67: placed on pve1-gpu
+<file job="J91bc95453e67">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J91bc95453e67: running on pve1-gpu
+<file job="J91bc95453e67">
+...........................................................................
+</file>
+<file job="J91bc95453e67">
+...............................................
+</file>
+<file job="J91bc95453e67">
+.......
+</file>
+<file job="J91bc95453e67">
+.................
+</file>
+<file job="J91bc95453e67">
+..
+</file>
+<file job="J91bc95453e67">
+.
+</file>
+<file job="J91bc95453e67">
+................
+</file>
+<file job="J91bc95453e67">
+...................................
+</file>
+<file job="J91bc95453e67">
+..............................
+</file>
+<file job="J91bc95453e67">
+..
+232 tests in 106s on 8 workers; slowest: test_from_the_password_to_a_finished_run 63s, test_joining_with_an_address_and_a_password_and_wo 43s, test_one_command_serves_a_run_and_works_it_with_lo 35s, test_an_existing_project_is_adopted_and_its_first_ 33s, test_any_agent_program_that_takes_a_prompt_can_wor 32s
+OK
+</file>

@@ -1,0 +1,32 @@
+Ja7e0ad3e2c74: queued, next to start
+Ja7e0ad3e2c74: placed on pve1-gpu
+<file job="Ja7e0ad3e2c74">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+............
+</file>
+Ja7e0ad3e2c74: running on pve1-gpu
+<file job="Ja7e0ad3e2c74">
+.
+</file>
+<file job="Ja7e0ad3e2c74">
+..
+</file>
+<file job="Ja7e0ad3e2c74">
+.........................
+</file>
+<file job="Ja7e0ad3e2c74">
+....................
+</file>
+<file job="Ja7e0ad3e2c74">
+................
+</file>
+<file job="Ja7e0ad3e2c74">
+.....................
+</file>
+<file job="Ja7e0ad3e2c74">
+............
+----------------------------------------------------------------------
+Ran 109 tests in 20.544s
+
+OK
+</file>

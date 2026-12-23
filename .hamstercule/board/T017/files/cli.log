@@ -1,0 +1,48 @@
+J47d9b3da30aa: queued, 5 job(s) ahead of it
+J47d9b3da30aa: queued, 4 job(s) ahead of it
+J47d9b3da30aa: queued, 3 job(s) ahead of it
+J47d9b3da30aa: queued, 2 job(s) ahead of it
+J47d9b3da30aa: placed on pve1-gpu
+J47d9b3da30aa: running on pve1-gpu
+<file job="J47d9b3da30aa">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+<file job="J47d9b3da30aa">
+usage: ham agent [-h] [--all PARENT] [--parallel PARALLEL] [--copies N]
+                 [--idle MINUTES] [--background] [--stop] [--no-self-update]
+                 [--follow-clone] [--harness PROGRAM] [--agent-cmd COMMAND]
+                 [--no-sandbox] [--bind PATH] [--egress {off,log,closed}]
+                 [--allow HOST]
+                 [DIR ...]
+ham agent: error: argument --copies: it must be a whole number from 0 to 32 (0 turns `ham copy` off), not '-1'
+exit 2
+usage: ham agent [-h] [--all PARENT] [--parallel PARALLEL] [--copies N]
+                 [--idle MINUTES] [--background] [--stop] [--no-self-update]
+                 [--follow-clone] [--harness PROGRAM] [--agent-cmd COMMAND]
+                 [--no-sandbox] [--bind PATH] [--egress {off,log,closed}]
+                 [--allow HOST]
+                 [DIR ...]
+ham agent: error: argument --copies: it must be a whole number from 0 to 32 (0 turns `ham copy` off), not '33'
+exit 2
+usage: ham agent [-h] [--all PARENT] [--parallel PARALLEL] [--copies N]
+                 [--idle MINUTES] [--background] [--stop] [--no-self-update]
+                 [--follow-clone] [--harness PROGRAM] [--agent-cmd COMMAND]
+                 [--no-sandbox] [--bind PATH] [--egress {off,log,closed}]
+                 [--allow HOST]
+                 [DIR ...]
+ham agent: error: argument --copies: it must be a whole number from 0 to 32 (0 turns `ham copy` off), not 'x'
+exit 2
+</file>
+<file job="J47d9b3da30aa">
+usage: ham agent [-h] [--all PARENT] [--parallel PARALLEL] [--copies N]
+                 [--idle MINUTES] [--background] [--stop] [--no-self-update]
+                 [--follow-clone] [--harness PROGRAM] [--agent-cmd COMMAND]
+                 [--no-sandbox] [--bind PATH] [--egress {off,log,closed}]
+                 [--allow HOST]
+--
+  --copies N            how many `ham copy` subagents each task's worker may
+                        run at once on this node, 0 to 32 (0: none); only this
+                        node's (default: $HAM_COPIES, else "copies" in .ham-
+                        node/node.json, where --background keeps it, else the
+                        run's board.copies)
+</file>

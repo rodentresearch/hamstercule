@@ -1,0 +1,36 @@
+Jdfebaa4084da: queued, next to start
+Jdfebaa4084da: placed on pve1-gpu
+<file job="Jdfebaa4084da">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+REVERTED
+.F...
+5 tests in 1s on 8 workers; slowest: test_default_folder_is_not_here_and_uses_project_h 1s, test_harness_found_from_parent_process_name 1s, test_an_invite_link_is_the_address_and_the_code 1s, test_mismatched_harness_flag_is_overridden_with_li 1s, test_harness_found_from_environment_variable 1s
+
+==== FAILED test_join_choice.JoinChoice.test_default_folder_is_not_here_and_uses_project_harness_when_taken
+---- its errors
+F
+======================================================================
+FAIL: test_default_folder_is_not_here_and_uses_project_harness_when_taken (test_join_choice.JoinChoice.test_default_folder_is_not_here_and_uses_project_harness_when_taken)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp.UBf62AnLsF/tests/test_join_choice.py", line 150, in test_default_folder_is_not_here_and_uses_project_harness_when_taken
+    self.assertEqual(cloned, [home / "hamstercule-agy-3", home / "hamstercule-agy-4"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [PosixPath('/tmp/hamstercule-runs/hamstercule'), PosixPath[37 chars]gy')] != [PosixPath('/tmp/tmpkmkmoqz4/hamstercule-agy-3'), PosixPat[35 chars]-4')]
+
+First differing element 0:
+PosixPath('/tmp/hamstercule-runs/hamstercule')
+PosixPath('/tmp/tmpkmkmoqz4/hamstercule-agy-3')
+
+- [PosixPath('/tmp/hamstercule-runs/hamstercule'),
+-  PosixPath('/tmp/hamstercule-runs/hamstercule-agy')]
++ [PosixPath('/tmp/tmpkmkmoqz4/hamstercule-agy-3'),
++  PosixPath('/tmp/tmpkmkmoqz4/hamstercule-agy-4')]
+
+----------------------------------------------------------------------
+Ran 1 test in 0.045s
+
+FAILED (failures=1)
+
+FAILED (1)
+</file>
