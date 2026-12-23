@@ -1,7 +1,7 @@
 {
  "id": "T017.do",
  "role": "worker",
- "attempt": 1,
+ "attempt": 2,
  "outputs": {
   "report": ".hamstercule/board/T017/report.md"
  },
