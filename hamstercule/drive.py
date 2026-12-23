@@ -93,6 +93,7 @@ class Harness:
 
 CLAUDE_EFFORTS = {e: e for e in ("low", "medium", "high", "xhigh", "max")}
 TO_HIGH = {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"}
+TO_XHIGH = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "xhigh"}
 
 HARNESSES = {h.name: h for h in (
     # Streaming, Claude Code reads its prompt, and any note sent while it works, as user messages on stdin; it
@@ -131,7 +132,7 @@ HARNESSES = {h.name: h for h in (
             state=("$CODEX_HOME|~/.codex",),
             guarded=("config.toml", "hooks.json", "AGENTS.md", "AGENTS.override.md", "rules", "skills", "prompts",
                      "plugins", "agents"),
-            efforts={"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "xhigh"},
+            efforts=TO_XHIGH,
             # The last is where a ChatGPT login is made (its documentation) and refreshed (its source, 2026-12).
             hosts=("api.openai.com", "chatgpt.com", "auth.openai.com")),
     # Antigravity's CLI replaced Gemini CLI in 2026. Its print mode waits without limit unless told otherwise
@@ -154,7 +155,7 @@ HARNESSES = {h.name: h for h in (
             # `scripts_in`), not one command could run (T163).
             scratch=("~/.gemini/antigravity-cli/bin",),
             shared=("~/.gemini/antigravity-cli/bin/agentapi",),     # written anew before each command, so what an
-            efforts=CLAUDE_EFFORTS),                                # agent leaves in it is never run later
+            efforts=TO_XHIGH),                                      # agent leaves in it is never run later
     Harness("gemini", "gemini", "gemini",
             run=("-p", "{prompt}", "--output-format", "json", "{args}"), model=("--model", "{}"),
             bypass=("--approval-mode", "yolo"), strip=("--approval-mode",),
@@ -1691,6 +1692,11 @@ class CheckWatch:
             if self.t_end is None:
                 self.t_end = self.clock()
 
+    def again(self):
+        """The run that ended had not begun its work, and is started once more (run_task): it goes on."""
+        with self.lock:
+            self.t_end = None
+
     def result(self) -> dict | None:
         """Once the run ended: the first call whose check passed after the run's last project edit, with the calls
         and seconds that came after it, and the notes given ({run, program, call, calls_total_at_end,
@@ -1717,7 +1723,7 @@ class CheckWatch:
 
 def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=None, steer=None,
              resume=None, started=None, deadline=None, copies=True, box=None, refocus=None, watch=None,
-             copy_limit=None, crew=None) -> str:
+             copy_limit=None, crew=None, lowered=None) -> str:
     """Run one task as a headless agent, with no permission prompts (`trusted`). Its log (what the agent said,
     turns, usage, refused calls) goes to `logs`, or to the workspace's own logs/. `stop` is an event: once it is
     set the agent is ended, because nobody is waiting for its work any more.
@@ -1746,7 +1752,10 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     None: as the run's board.copies says. `copies` False: this run is itself a copy, and starts none.
     `crew` (node.Crew) is for a node with several agent programs or one that scales itself: the programs a copy may
     run with, each in a sandbox of its own, and how many at once as things stand when one is asked for (see
-    WorkerCopies). None, as for every other node: a copy runs with the worker's own program, `copy_limit` at once."""
+    WorkerCopies). None, as for every other node: a copy runs with the worker's own program, `copy_limit` at once.
+    A run that quits as it starts because its model has no such effort (unsupported_effort) is run once more, in what
+    is left of the same time, with the highest effort below it that the program named. `lowered` is that effort, in
+    the program's own word, and marks the second run: there is no third."""
     egress_mode(box)                    # a refusal, before anything is made
     h = h or HARNESSES["claude"]
     cfg = ws.cfg["drive"]
@@ -1764,6 +1773,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
             scratch = Path(keep) / f"{h.name}.{task['id']}.{task['attempt']}.scratch"
         cache = task_cache(keep, task["id"]) if keep else None
     model, effort = task_model(h, task)
+    effort = lowered or effort
     resumed = bool(streaming and resume and h.resume)
     line = h.resume if resumed else (h.streamed or h.run) if streaming else h.run
     session = resume if resumed else str(uuid.uuid4()) if "{session}" in line else None
@@ -1788,7 +1798,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     log = new_log(Path(logs) if logs else ws.p("logs"), f"{task['id']}.{task['attempt']}")
     errs = log.with_suffix(".err")
     t0, limited, denied, feed, login, reported = time.time(), None, [], None, None, None
-    ran_model = None
+    ran_model = lower = None
     grace = float(cfg.get("result_grace", 300) or 0)
     quiet, idle, rest = None, None, b""     # since when it has shown no progress after its result; how long it did
     pool = way = None
@@ -1911,6 +1921,10 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
                 # headless): its result's status says how the turn ended.
                 status = str(reader.status or "") if reader is not None and h.stream == "agy" else ""
                 ok = rc == 0 and not limited and not login and (not status or status.upper() == "SUCCESS")
+                if (effort and h.effort and not lowered and not limited and not login and (not ok or _failed(evs, rc))
+                        and time.time() - t0 < QUICK and not (stop is not None and stop.is_set())
+                        and not (reader is not None and reader.activity.total) and not called_tools(evs)):
+                    lower = unsupported_effort(out, err, effort)
                 note = ("ok" if ok else f"exit {rc}" if rc else f"ended {status or 'error'}") + usage(evs)
                 if denied:
                     note += "; refused: " + "; ".join(denied[:5]) + (" …" if len(denied) > 5 else "")
@@ -1940,6 +1954,13 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     done.log, done.model, done.program = log, reported, h
     done.ran_model, done.effort = ran_model, effort
     done.shut_out = list(dict.fromkeys((way.shut_out() if way else []) + (pool.shut_out if pool else [])))
+    if lower:
+        print(f"  {task['id']}: its model has no effort {effort!r}; trying once more with {lower!r}", flush=True)
+        if watch is not None:
+            watch.again()
+        first, done = done, run_task(ws, task, logs, stop, h, activity, steer, resume, started, t0 + limit, copies, box,
+                                     refocus, watch, copy_limit, crew, lowered=lower)
+        done.shut_out = list(dict.fromkeys([*first.shut_out, *done.shut_out]))
     return done
 
 
@@ -2389,6 +2410,17 @@ def _event_texts(e) -> list[str]:
     return out
 
 
+def _error_events(evs) -> list:
+    """The events in which a program says how its run ended or what went wrong, never what a tool gave back."""
+    return [e for e in evs if e.get("type") not in ("tool_result", "tool_execution_end", "user")
+            and e.get("role") != "tool"
+            and (e.get("type") in ("result", "error", "turn.failed") or e.get("is_error")
+                 or _is_api_error(e) or _has_auth_error(e) or bool(e.get("error"))
+                 or str(e.get("status", "")).lower() in ("error", "failed")
+                 or e.get("stopReason") == "error"
+                 or isinstance(e.get("metadata"), dict) and e["metadata"].get("status") == "error")]
+
+
 def login_needed(out, err, code, evs=None) -> str | None:
     """Did the agent program stop because it is not logged in where it ran (expired OAuth, invalid key, or a
     login prompt nobody is there to answer)? Only a failed run is asked, and only its stderr, its error/result
@@ -2400,14 +2432,7 @@ def login_needed(out, err, code, evs=None) -> str | None:
     for line in (err or "").splitlines():
         if LOGIN.search(line):
             return stream.redact(line.strip())[:160]
-    said = [e for e in evs if e.get("type") not in ("tool_result", "tool_execution_end", "user")
-            and e.get("role") != "tool"
-            and (e.get("type") in ("result", "error", "turn.failed") or e.get("is_error")
-                 or _is_api_error(e) or _has_auth_error(e) or bool(e.get("error"))
-                 or str(e.get("status", "")).lower() in ("error", "failed")
-                 or e.get("stopReason") == "error"
-                 or isinstance(e.get("metadata"), dict) and e["metadata"].get("status") == "error")]
-    for e in said[-5:]:
+    for e in _error_events(evs)[-5:]:
         texts = _event_texts(e)
         if _has_auth_error(e):
             picked = next((t for t in texts if LOGIN.search(t)), None) or (texts[0] if texts else "authentication_failed")
@@ -2424,6 +2449,59 @@ def login_needed(out, err, code, evs=None) -> str | None:
             if LOGIN.search(s):
                 return stream.redact(s)[:160]
     return None
+
+
+EFFORT_ORDER = ("low", "medium", "high", "xhigh", "max")
+QUICK = 30          # seconds: a run that ended sooner, with no tool call, may have been refused its effort as it started
+EFFORT_REFUSED = re.compile(r"\bhas no\b|\bno such\b|\binvalid\b|\bunsupported\b|\bunknown\b|\bunrecogni[sz]ed\b|"
+                            r"\bnot (a )?(supported|available|valid|allowed|recogni[sz]ed)\b|"
+                            r"\b(does not|doesn't) support\b|\bmust be\b", re.I)
+EFFORT_LIST = re.compile(r"\b(?:available|supported|supports|valid|allowed|possible|accepted|expected|choose from|one of|"
+                         r"must be)\b[\s:=(\[{]*((?:[^()\[\]{};.\n]|\.(?=\w))+)", re.I)
+
+
+def _efforts_named(text) -> set:
+    """The effort levels that an error about an effort lists as the ones there are; empty for any other text."""
+    if not re.search(r"effort|thinking", text, re.I) or not EFFORT_REFUSED.search(text):
+        return set()
+    for m in EFFORT_LIST.finditer(re.sub(r"\s*\(default\)", "", text, flags=re.I)):
+        items = [i.strip(" \t\r\"'`\\").lower()
+                 for i in re.split(r",|\||/|\band\b|\bor\b", m.group(1).rsplit(":", 1)[-1])]
+        items[0] = (items[0].split() or [""])[-1].strip("\"'`\\")     # "values are 'low'"
+        found = set(items) & set(EFFORT_ORDER)
+        if found:
+            return found
+    return set()
+
+
+def unsupported_effort(out, err, requested) -> str | None:
+    """The effort to try instead when a program refused `requested` as it started and named the efforts its model has
+    (Antigravity: `has no "max" effort (available: low, medium, high, xhigh)`): the highest of them below
+    `requested`, or None when there is none or the error is another. Read from the same places as login_needed: stderr,
+    the error and result events, and what stdout holds beside JSON."""
+    if requested not in EFFORT_ORDER:
+        return None
+    evs = events(out)
+    texts = [t for e in _error_events(evs)[-5:] for t in _event_texts(e)]
+    plain = [ln for ln in (out[-4000:] if isinstance(out, str) else "").splitlines()
+             if not (evs and ln.strip()[:1] in ("{", "["))]
+    for lines in ((err or "")[-4000:].splitlines(), plain):     # some name the values a line or two below the error
+        texts += lines + ["\n".join(lines[i:i + 3]) for i in range(len(lines))]
+    named = next(filter(None, map(_efforts_named, texts)), set())
+    return next((e for e in reversed(EFFORT_ORDER[:EFFORT_ORDER.index(requested)]) if e in named), None)
+
+
+def called_tools(evs) -> bool:
+    """Does a program's report show a tool call? For one that is not read as it streams."""
+    for e in evs:
+        msg, item = e.get("message"), e.get("item")
+        blocks = msg.get("content") if isinstance(msg, dict) else None
+        kinds = [e.get("type"), e.get("step_type"), e.get("role"), item.get("type") if isinstance(item, dict) else None,
+                 *(b.get("type") for b in (blocks if isinstance(blocks, list) else []) if isinstance(b, dict))]
+        if any(isinstance(k, str) and (k in ("command_execution", "file_change", "web_search")
+                                       or k.lower().startswith("tool") or "tool_call" in k) for k in kinds):
+            return True
+    return False
 
 
 def usage_limit(out, err, code, now=None) -> dict | None:

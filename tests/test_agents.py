@@ -1817,7 +1817,7 @@ class NodeSafety(unittest.TestCase):
         words = shlex.split(render.portable(WS(), f"cd {render.ROOT} && {render.HAMCMD} check T1", keep=True))
         self.assertEqual(words[1], "/home/a b/proj")
         self.assertEqual(words[3:5], [str(render.HAM), "check"])   # no path: it reads the same in every task
-        self.assertEqual(drive.task_model(drive.harness("agy"), {"effort": "max"}), (None, "max"))
+        self.assertEqual(drive.task_model(drive.harness("agy"), {"effort": "max"}), (None, "xhigh"))
 
     def test_a_standing_agent_survives_a_pass_that_fails_and_beats_as_often_as_the_hub_asks(self):
         from hamstercule import node as nodemod
