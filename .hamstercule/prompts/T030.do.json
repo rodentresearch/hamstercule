@@ -1,0 +1,14 @@
+{
+ "id": "T030.do",
+ "role": "orchestrator",
+ "attempt": 1,
+ "outputs": {
+  "decision": ".hamstercule/board/T030/decision.json"
+ },
+ "ctx": {
+  "item": "T030",
+  "part": "do",
+  "kind": "steer",
+  "title": "Decide for T008: Hide library/INDEX.md and ham recall hints from blind control prover prompts"
+ }
+}
