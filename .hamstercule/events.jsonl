@@ -703,3 +703,7 @@
 {"t": 1797997946, "event": "compute_done", "job": "J82198801f2fc", "executor": "pve2-gpu", "exit": 1}
 {"t": 1797997946, "event": "check_ran", "name": "tests", "commit": "e994e335c5b8e7428834b8842147e87bed81e5bf", "ok": false, "seconds": 110, "reused": false}
 {"t": 1797997947, "event": "compute_job", "job": "J9518d42ec9db", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1797997959, "event": "compute_job", "job": "Ja7e0ad3e2c74", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T017.do"}
+{"t": 1797997959, "event": "compute_job", "job": "J4de2e8b9d410", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T017.do"}
+{"t": 1797997959, "event": "compute_job", "job": "J6bfed9b3bb00", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T017.do"}
+{"t": 1797997959, "event": "compute_job", "job": "J323f3a37896d", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T017.do"}
