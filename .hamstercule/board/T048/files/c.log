@@ -1,0 +1,80 @@
+J01bd375bde6e: queued, 2 job(s) ahead of it
+J01bd375bde6e: placed on pve1-gpu
+<file job="J01bd375bde6e">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J01bd375bde6e: running on pve1-gpu
+<file job="J01bd375bde6e">
+....
+</file>
+<file job="J01bd375bde6e">
+..
+</file>
+<file job="J01bd375bde6e">
+..
+</file>
+<file job="J01bd375bde6e">
+..
+</file>
+<file job="J01bd375bde6e">
+.
+</file>
+<file job="J01bd375bde6e">
+......
+</file>
+<file job="J01bd375bde6e">
+.......
+</file>
+<file job="J01bd375bde6e">
+..
+</file>
+<file job="J01bd375bde6e">
+....
+</file>
+<file job="J01bd375bde6e">
+.
+</file>
+<file job="J01bd375bde6e">
+...
+</file>
+<file job="J01bd375bde6e">
+..
+</file>
+<file job="J01bd375bde6e">
+.....
+</file>
+<file job="J01bd375bde6e">
+.
+</file>
+<file job="J01bd375bde6e">
+....
+</file>
+<file job="J01bd375bde6e">
+.....
+</file>
+<file job="J01bd375bde6e">
+.........
+</file>
+<file job="J01bd375bde6e">
+....
+</file>
+<file job="J01bd375bde6e">
+............
+</file>
+<file job="J01bd375bde6e">
+....
+</file>
+<file job="J01bd375bde6e">
+....
+</file>
+<file job="J01bd375bde6e">
+.......
+</file>
+<file job="J01bd375bde6e">
+.
+</file>
+<file job="J01bd375bde6e">
+.......
+99 tests in 68s on 4 workers; slowest: test_what_github_could_not_run_is_no_verdict_and_t 10s, test_a_round_waits_for_github_while_the_board_goes 8s, test_a_round_with_a_private_evaluator_waits_and_th 7s, test_a_running_agent_is_given_the_note_through_its 7s, test_without_a_refocus_the_run_is_given_nothing 7s
+OK
+</file>

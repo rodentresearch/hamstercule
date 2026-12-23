@@ -1,0 +1,23 @@
+J9d7ab386993d: queued, next to start
+J9d7ab386993d: placed on pve1-gpu
+<file job="J9d7ab386993d">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J9d7ab386993d: running on pve1-gpu
+<file job="J9d7ab386993d">
+....
+</file>
+<file job="J9d7ab386993d">
+..
+</file>
+<file job="J9d7ab386993d">
+....................
+</file>
+<file job="J9d7ab386993d">
+.
+</file>
+<file job="J9d7ab386993d">
+.....................
+48 tests in 21s on 4 workers; slowest: test_a_timed_out_evaluator_whose_child_holds_its_o 13s, test_what_differs_or_cannot_be_compared_is_evaluat 5s, test_the_threshold_is_the_configured_one 4s, test_a_restart_changes_no_decision_and_makes_no_pr 3s, test_switched_on_later_it_knows_what_was_scored_be 3s
+OK
+</file>

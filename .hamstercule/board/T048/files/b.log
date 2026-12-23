@@ -1,0 +1,74 @@
+Jd700d204a883: queued, 1 job(s) ahead of it
+Jd700d204a883: placed on pve2-gpu
+<file job="Jd700d204a883">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+Jd700d204a883: running on pve2-gpu
+<file job="Jd700d204a883">
+.......
+</file>
+<file job="Jd700d204a883">
+....
+</file>
+<file job="Jd700d204a883">
+....
+</file>
+<file job="Jd700d204a883">
+...
+</file>
+<file job="Jd700d204a883">
+....
+</file>
+<file job="Jd700d204a883">
+.....
+</file>
+<file job="Jd700d204a883">
+...
+</file>
+<file job="Jd700d204a883">
+..
+</file>
+<file job="Jd700d204a883">
+..
+</file>
+<file job="Jd700d204a883">
+.
+</file>
+<file job="Jd700d204a883">
+..
+</file>
+<file job="Jd700d204a883">
+..
+</file>
+<file job="Jd700d204a883">
+.
+</file>
+<file job="Jd700d204a883">
+.
+</file>
+<file job="Jd700d204a883">
+....
+</file>
+<file job="Jd700d204a883">
+.....
+</file>
+<file job="Jd700d204a883">
+......................................
+</file>
+<file job="Jd700d204a883">
+.................
+</file>
+<file job="Jd700d204a883">
+....
+</file>
+<file job="Jd700d204a883">
+.
+</file>
+<file job="Jd700d204a883">
+...
+</file>
+<file job="Jd700d204a883">
+...........
+124 tests in 75s on 4 workers; slowest: test_a_loop_planned_from_the_feedback_of_one_that_ 10s, test_an_open_idea_that_no_plan_names_delays_nobody 9s, test_the_record_counts_what_each_person_made_and_t 9s, test_a_rounds_build_that_names_the_idea 9s, test_a_track_that_ends_without_its_checks_says_so_ 9s
+OK
+</file>

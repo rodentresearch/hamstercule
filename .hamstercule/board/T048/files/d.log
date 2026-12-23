@@ -1,0 +1,53 @@
+J1719900b8f5a: queued, 3 job(s) ahead of it
+J1719900b8f5a: placed on pve2-gpu
+<file job="J1719900b8f5a">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+J1719900b8f5a: running on pve2-gpu
+<file job="J1719900b8f5a">
+......
+</file>
+<file job="J1719900b8f5a">
+.....
+</file>
+<file job="J1719900b8f5a">
+.....
+</file>
+<file job="J1719900b8f5a">
+....
+</file>
+<file job="J1719900b8f5a">
+...
+</file>
+<file job="J1719900b8f5a">
+...
+</file>
+<file job="J1719900b8f5a">
+........
+</file>
+<file job="J1719900b8f5a">
+..
+</file>
+<file job="J1719900b8f5a">
+......
+</file>
+<file job="J1719900b8f5a">
+.
+</file>
+<file job="J1719900b8f5a">
+......
+</file>
+<file job="J1719900b8f5a">
+.......
+</file>
+<file job="J1719900b8f5a">
+...........
+</file>
+<file job="J1719900b8f5a">
+...
+</file>
+<file job="J1719900b8f5a">
+.......................
+93 tests in 71s on 4 workers; slowest: test_config_says_which_changes_are_reviewed 15s, test_a_family_that_made_an_earlier_attempt_is_aske 12s, test_a_review_that_nobody_takes_or_finishes_holds_ 11s, test_the_hub_keeps_a_surprising_draft_for_another_ 9s, test_two_free_nodes_never_leave_a_task_to_each_oth 9s
+OK
+</file>
