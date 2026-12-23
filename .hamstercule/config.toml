@@ -159,7 +159,8 @@ trust_tailscale_headers = true  # true: the hub is reached only through `tailsca
 # research_minutes = 30
 # retries = 2                  # re-issues of a task whose output files are missing or malformed
 # max_rework = 3               # a task failing its check this many times in a row waits for a person
-check_timeout = 1800          # seconds
+check_timeout = 1800
+parallel = 2          # seconds
 # approval = false             # true: agents' proposals past the quota below wait for `ham task approve` by a
 #                              # person, and a task edited on the hub waits to be approved again. false: every
 #                              # proposal goes straight onto the board, with no quota (the settings below do nothing)
@@ -236,7 +237,7 @@ required_check = "quick"          # a check from [board.checks] every change to 
 #                              # arm `feed`), so that `ham metrics` can compare the two
 [board.checks]
 quick = "python3 -m unittest tests/test_next_config.py tests/test_next_blind.py tests/test_next_monitor.py tests/test_next_replay.py tests/test_next_wrap.py tests/test_next_release.py"
-tests = "python3 tests/run.py -j 4"
+tests = { cmd = "python3 tests/run.py -j 16", compute = "cpu-heavy", timeout = 600 }
 # tests = "python3 -m pytest -q"
 # train = { cmd = "python3 train.py --smoke", compute = "gpu", vram_gb = 6, timeout = 600 }   # on the cluster
 

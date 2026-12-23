@@ -166,3 +166,4 @@
 {"t": 1797997167, "event": "context_scored", "task": "T012.do", "attempt": 1, "arms": {"seed": true, "map": true, "skill": false, "context": false, "refocus": true}, "handed": 0, "used": 0, "chars": 0, "used_chars": 0, "off_task": 0.125, "longest_off": 1}
 {"t": 1797997167, "event": "submitted", "task": "T012.do", "node": "swiftie-f9cb8e7a", "sha": "d4ca7a81ba88a9095bf782fe00b71ab8e8a5e069"}
 {"t": 1797997167, "event": "leased", "task": "T015.do", "node": "swiftie-f9cb8e7a"}
+{"t": 1797997175, "event": "check_ran", "name": "tests", "commit": "71a3ac816b4b10db839178cf0a68e4f0e71db90c", "ok": null, "seconds": 15.6, "reused": false}
