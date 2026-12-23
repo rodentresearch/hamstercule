@@ -1351,3 +1351,4 @@
 {"t": 1798000729, "event": "task_answered", "task": "T012", "by": "swiftie-f9cb8e7a"}
 {"t": 1798000729, "event": "steered", "task": "T031", "node": "swiftie-f9cb8e7a", "target": "T012", "action": "answer"}
 {"t": 1798000729, "event": "task_open", "task": "T012.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": false, "context": false, "refocus": true}}
+{"t": 1798000730, "event": "leased", "task": "T012.do", "node": "swiftie-f9cb8e7a"}
