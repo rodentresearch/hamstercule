@@ -1,0 +1,14 @@
+[
+ {"title": "A hub's scratch files belong in .hamstercule/wt/ or local/",
+  "sentence": "Do put temporary files the hub writes under .hamstercule/wt/ or .hamstercule/local/, never under rounds/, whatever .gitignore says.",
+  "content": "Hub.commit_state publishes with `git add -f`, so the ignore rule for rounds/*/*/work/ does not keep anything private: only the folders in hub.UNPUBLISHED stay out of ham/state. An evaluator cannot be given a path in local/ (gate.artifact_path refuses it), so what it has to read goes to wt/.",
+  "pitfall": true},
+ {"title": "Prove 'off is the same as before' against the base commit itself",
+  "sentence": "Do run the same scripted rounds on `git archive <base>` and on the change, clock stopped, and compare every file and view.",
+  "content": "For a feature behind a switch. compute-out/ is git-ignored: `mkdir -p compute-out && git archive -o compute-out/base.tar <base> hamstercule tests`, then `ham compute run --include compute-out/base.tar`. Fix time.time and random.seed, replace both trees' paths, and strip config.toml's comments before freezing. .hamstercule/board/T045/files/parity.py does this for engine.py in about 15 seconds.",
+  "pitfall": false},
+ {"title": "Compute uploads fill a quota that waiting does not free",
+  "sentence": "Do put many checks side by side into one `ham compute run` job instead of sending a job for each.",
+  "content": "Each job stores a new tar of the tree (1.6 MB), also when nothing changed, since the gzip header holds the time. The hub keeps it as long as the job is among the last 500 finished ones (compute.KEEP_JOBS), not for a day as its refusal says, and counts it against team.blob_quota_mb (500 MB) for all agents of one owner: about 300 jobs fill that, and then every upload is refused. .hamstercule/board/T045/files/check_all.sh runs all checks of a change in one job. A job writes under /tmp: its own folder is not writable in this run's image.",
+  "pitfall": true}
+]

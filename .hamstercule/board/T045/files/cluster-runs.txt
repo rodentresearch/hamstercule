@@ -1,0 +1,254 @@
+What the cluster runs behind the table in report.md printed. All of them ran on the version before the second
+review's fixes. Left out: progress dots, machines and load, and the ends of very long lines.
+
+=== 12 of the tests in test_ablation_engine
+12 tests in 20s on 4 workers; slowest: test_the_held_out_evaluator_has_its_say_and_nothin 12s, test_a_reduced_change_that_scores_worse_when_confi 8s, test_its_parts_are_compared_with_the_whole_scored_ 7s, test_the_last_evaluation_can_take_a_reduction_back 7s, test_a_restart_does_not_repeat_a_trial_and_no_verd 7s
+OK
+
+=== 11 more of them
+11 tests in 9s on 4 workers; slowest: test_it_is_not_reduced_below_what_it_wins 5s, test_a_winner_that_changes_while_its_parts_are_sco 4s, test_whatever_goes_wrong_it_is_promoted_whole 3s, test_when_what_it_is_compared_with_changes_it_is_p 3s, test_an_evaluator_that_does_not_read_the_artifact_ 2s
+OK
+
+=== neighbouring modules, part 1
+83 tests in 39s on 4 workers; slowest: test_the_hub_keeps_a_surprising_draft_for_another_ 10s, test_the_board_goes_on_while_scoring_waits_longer_ 7s, test_cli 7s, test_two_provers_of_a_round_do_not_take_the_same_a 6s, test_a_gain_it_confirms_is_promoted_and_a_margin_l 3s
+OK
+
+=== neighbouring modules, part 2
+57 tests in 54s on 4 workers; slowest: test_a_hostile_marker_is_marked_as_data_wherever_i 21s, test_the_first_time_the_probes_branch_is_made_and_ 5s, test_two_provers_on_two_machines_are_told_the_same 5s, test_a_round_waits_for_github_while_the_board_goes 5s, test_silence_without_the_controls_run_is_not_an_an 4s
+OK
+
+=== neighbouring modules, part 3
+130 tests in 74s on 4 workers; slowest: test_amend2_freezes_the_count_rule_and_masks_until 6s, test_an_ended_run_is_logged_once_past_the_activity 5s, test_agents_json_is_deterministic_across_hash_seed 5s, test_the_off_arm_gets_todays_prompt 5s, test_selector_arm_has_one_section_within_budget_ke 5s
+OK
+
+=== the modules of the check quick, and test_ablation_config
+----------------------------------------------------------------------
+Ran 116 tests in 20.632s
+OK
+
+=== parity.py against 9f23371: nothing set, then enabled = false
+[ablation] (nothing set)
+  a full run: 53 events, 3 champions, 114 files and lists compared: the same
+  drafts that are rejected: 26 events, 0 champions, 66 files and lists compared: the same
+  confirm = 3: 43 events, 2 champions, 98 files and lists compared: the same
+  a held-out evaluator: 43 events, 2 champions, 104 files and lists compared: the same
+  stalls and a combination: 68 events, 2 champions, 153 files and lists compared: the same
+  a jump: 69 events, 4 champions, 150 files and lists compared: the same
+  satisfy: 29 events, 1 champions, 72 files and lists compared: the same
+parity exit 0
+[ablation] enabled = false
+  a full run: 53 events, 3 champions, 114 files and lists compared: the same
+  drafts that are rejected: 26 events, 0 champions, 66 files and lists compared: the same
+  confirm = 3: 43 events, 2 champions, 98 files and lists compared: the same
+  a held-out evaluator: 43 events, 2 champions, 104 files and lists compared: the same
+  stalls and a combination: 68 events, 2 champions, 153 files and lists compared: the same
+  a jump: 69 events, 4 champions, 150 files and lists compared: the same
+  satisfy: 29 events, 1 champions, 72 files and lists compared: the same
+parity exit 0
+1 tests in 2s on 8 workers; slowest: test_off_a_round_leaves_the_events_and_files_it_al 2s
+OK
+
+=== hub_check.py
+waits for Hub.score: ablate | gates_due True | champion still baseline
+  while trial 1 is laid out the hub steps and publishes in 0.1 s
+NoVerdict: no machine to run it on | waits 60 s | trials saved 1 | phase ablate
+  while trial 3 is laid out the hub steps and publishes in 0.2 s
+  while trial 4 is laid out the hub steps and publishes in 0.2 s
+  while trial 5 is laid out the hub steps and publishes in 0.2 s
+champion: R001/P1 1.0 .hamstercule/rounds/R001/P1/reduced/solver.py
+ablated: {'adopted': True, 'kept': 1, 'dropped': ['B02'], 'before': 1.0, 'after': 1.0, 'evals': 4, 'why': '1 of 2 blocks were not needed'}
+trials without: [] ["B01"] ["B02"] | none twice; evaluator runs 4
+published: 18 commits of ham/state, 110 blobs; held-out scores (in local/ only): {'R001-P1-unreduced': 0.7685546875, 'R001-P1': 0.7265625, 'baseline': 0.0}
+  of the ablation: .hamstercule/champion/R001-P1/solver.py .hamstercule/champion/baseline/solver.py .hamstercule/rounds/R001/P1/reduced/solver.py .hamstercule/rounds/R001/ablation.json
+scratch left: []
+OK
+
+=== mutate.py, shard 0 of 0 to 2
+the whole winner is not scored again first: noticed by test_its_parts_are_compared_with_the_whole_scored_as_they_are
+the confirmed mean is not checked: noticed by test_a_reduced_change_that_scores_worse_when_confirmed_is_not_used
+the held-out verdict is ignored: noticed by test_the_held_out_evaluator_has_its_say_and_nothing_published_tells_its_score
+NoVerdict is taken for an answer: noticed by test_a_restart_does_not_repeat_a_trial_and_no_verdict_is_retried
+emptied folders stay: noticed by test_a_folder_loses_the_files_it_does_not_need
+a prover's own line in the ledger: noticed by test_a_folder_loses_the_files_it_does_not_need
+no event for a win in commits: noticed by test_a_win_that_is_only_in_commits_is_promoted_with_an_event
+no limit on the time a comparison takes: noticed by test_what_cannot_be_compared_by_line_in_time_is_one_block_a_file
+a copy is not compared with what was verified: noticed by test_a_winner_that_changes_while_its_parts_are_scored_is_held_back
+a new champion or evaluator is not seen at the start: noticed by test_when_what_it_is_compared_with_changes_it_is_promoted_whole
+the target may be given up: noticed by test_it_is_not_reduced_below_what_it_wins
+the champion is not put back: noticed by test_the_last_evaluation_can_take_a_reduction_back
+the final prompts do not tell of it: noticed by test_the_last_evaluation_can_take_a_reduction_back
+13 of 13 noticed
+
+=== mutate.py, shard 1 of 0 to 2
+a better second score of the whole is not used: noticed by test_its_parts_are_compared_with_the_whole_scored_as_they_are
+no repeats to confirm: noticed by test_a_reduced_change_that_scores_worse_when_confirmed_is_not_used
+the held-out reference is not moved: noticed by test_the_held_out_evaluator_has_its_say_and_nothing_published_tells_its_score
+trials run under the lock: noticed by test_a_block_that_does_not_move_the_score_is_left_out
+the ledger's limit is ignored: noticed by test_a_block_that_costs_score_goes_unless_prune_harmful_is_off
+file names as they are: noticed by test_a_folder_loses_the_files_it_does_not_need
+scratch is left behind: SURVIVED test_whatever_goes_wrong_it_is_promoted_whole
+a restored file keeps its old time: noticed by test_a_restored_file_is_newer_than_what_was_built_from_the_winners
+a repair is taken apart: noticed by test_a_winner_that_repairs_a_rejected_attempt_is_not_taken_apart
+a jump of the reduced one is let through: noticed by test_a_reduced_change_is_asked_what_a_candidate_is
+it may fall behind another accepted attempt: noticed by test_it_is_not_reduced_below_what_it_wins
+the whole winner is promoted: noticed by test_a_block_that_does_not_move_the_score_is_left_out
+11 of 12 noticed
+
+=== mutate.py, shard 2 of 0 to 2
+no control run of the old champion: noticed by test_an_evaluator_that_does_not_read_the_artifact_shows_nothing
+a rounding counts as a loss: noticed by test_the_mean_of_equal_scores_is_that_score
+trials are not saved: noticed by test_a_restart_does_not_repeat_a_trial_and_no_verdict_is_retried
+on when it is off: noticed by test_off_a_round_leaves_the_events_and_files_it_always_did
+facts from trials that say nothing: noticed by test_a_reduced_change_that_scores_worse_when_confirmed_is_not_used
+every untried block is listed: noticed by test_a_folder_that_gains_many_files_is_told_of_in_few_words
+eval_timeout is not used: noticed by test_a_block_the_evaluator_hangs_without_is_kept
+the winner is not looked at after its trials: noticed by test_a_winner_that_changes_while_its_parts_are_scored_is_held_back
+a new champion or evaluator is not seen at the end: noticed by test_when_what_it_is_compared_with_changes_it_is_promoted_whole
+a reduced combination need not beat both: noticed by test_a_reduced_change_is_asked_what_a_candidate_is
+eval.final_cmd scores the reduced one only: noticed by test_the_last_evaluation_can_take_a_reduction_back
+the dropped blocks are not named: noticed by test_a_block_that_does_not_move_the_score_is_left_out
+12 of 12 noticed
+
+=== one-off/kill.py file 0 4
+     {'trial_runs': 5, 'champion_events': 1, 'closed': 1}
+108 kill points, exits {9: 108}, 90 s
+DIFFERENT END STATE: none
+extra runs / events after the restart:
+   {"champion_events": 1} at 10 ['ablation_facts:1709#1', 'ablation_facts:1715#1', 'ablation_facts:1719#1', 'ablation_facts:1723#1', 'ablation_facts:1727#1', 'ablation_facts:1732#1']
+   {"champion_events": 1, "closed": 1} at 2 ['close_round:1208#1', 'close_round:1214#1']
+   {"trial_runs": 1} at 10 ['end:1563#1', 'end:1567#1', 'evaluate:1533#1', 'name:1324#1', 'name:1328#1', 'run_ablation:1433#1']
+[exit 0]
+
+=== one-off/kill.py file 1 4
+     {'trial_runs': 5, 'champion_events': 1, 'closed': 1}
+107 kill points, exits {9: 107}, 91 s
+DIFFERENT END STATE: none
+extra runs / events after the restart:
+   {"champion_events": 1, "closed": 1} at 2 ['_step_locked:2231#2', 'close_round:1209#1']
+   {"champion_events": 1} at 10 ['ablation_facts:1710#4', 'ablation_facts:1716#1', 'ablation_facts:1720#2', 'ablation_facts:1724#7', 'ablation_facts:1728#2', 'ablation_facts:1733#2']
+   {"trial_runs": 1} at 18 ['end:1560#3', 'end:1564#2', 'end:1568#1', 'heldout_confirms:985#4', 'laid_out:1502#5', 'name:1325#4']
+[exit 0]
+
+=== one-off/kill.py file 2 4
+     {'trial_runs': 5, 'champion_events': 1, 'closed': 1}
+107 kill points, exits {9: 107}, 23 s
+DIFFERENT END STATE: none
+extra runs / events after the restart:
+   {"champion_events": 1} at 10 ['ablation_facts:1712#1', 'ablation_facts:1717#1', 'ablation_facts:1721#1', 'ablation_facts:1725#1', 'ablation_facts:1729#1', 'ablation_facts:1734#1']
+   {"champion_events": 1, "closed": 1} at 1 ['close_round:1212#1']
+   {"trial_runs": 1} at 12 ['end:1561#1', 'end:1565#1', 'laid_out:1503#1', 'name:1320#1', 'name:1326#1', 'name:1330#1']
+[exit 0]
+
+=== one-off/kill.py file 3 4
+     {'trial_runs': 5, 'champion_events': 1, 'closed': 1}
+107 kill points, exits {9: 107}, 91 s
+DIFFERENT END STATE: none
+extra runs / events after the restart:
+   {"champion_events": 1, "closed": 1} at 3 ['_step_locked:2227#2', '_step_locked:2233#2', 'close_round:1213#1']
+   {"champion_events": 1} at 11 ['ablation_facts:1708#1', 'ablation_facts:1713#1', 'ablation_facts:1718#1', 'ablation_facts:1722#1', 'ablation_facts:1726#2', 'ablation_facts:1730#2']
+   {"trial_runs": 1} at 18 ['end:1562#2', 'end:1566#1', 'heldout_confirms:983#2', 'name:1321#2', 'name:1327#4', 'name:1331#2']
+[exit 0]
+
+=== one-off/kill.py folder 0 4
+     {'trial_runs': 8, 'champion_events': 1, 'closed': 1}
+110 kill points, exits {9: 110}, 36 s
+DIFFERENT END STATE: none
+extra runs / events after the restart:
+   {"champion_events": 1} at 11 ['ablation_facts:1709#1', 'ablation_facts:1715#1', 'ablation_facts:1719#1', 'ablation_facts:1723#1', 'ablation_facts:1727#1', 'ablation_facts:1732#1']
+   {"champion_events": 1, "closed": 1} at 1 ['close_round:1212#1']
+   {"trial_runs": 1} at 11 ['end:1561#1', 'end:1565#1', 'laid_out:1503#1', 'name:1320#1', 'name:1324#1', 'name:1328#1']
+[exit 0]
+
+=== one-off/kill.py folder 1 4
+     {'trial_runs': 8, 'champion_events': 1, 'closed': 1}
+110 kill points, exits {9: 110}, 119 s
+DIFFERENT END STATE: none
+extra runs / events after the restart:
+   {"champion_events": 1, "closed": 1} at 2 ['_step_locked:2231#2', 'close_round:1213#1']
+   {"champion_events": 1} at 10 ['ablation_facts:1710#4', 'ablation_facts:1716#1', 'ablation_facts:1720#2', 'ablation_facts:1724#7', 'ablation_facts:1728#2', 'ablation_facts:1733#2']
+   {"trial_runs": 1} at 18 ['end:1562#4', 'end:1566#1', 'heldout_confirms:983#2', 'name:1321#4', 'name:1325#4', 'name:1329#2']
+[exit 0]
+
+=== one-off/kill.py folder 2 4
+     {'trial_runs': 8, 'champion_events': 1, 'closed': 1}
+110 kill points, exits {9: 110}, 36 s
+DIFFERENT END STATE: none
+extra runs / events after the restart:
+   {"champion_events": 1} at 9 ['ablation_facts:1712#1', 'ablation_facts:1717#1', 'ablation_facts:1721#1', 'ablation_facts:1725#1', 'ablation_facts:1729#1', 'ablation_facts:1734#1']
+   {"champion_events": 1, "closed": 1} at 2 ['close_round:1208#1', 'close_round:1214#1']
+   {"trial_runs": 1} at 12 ['end:1563#1', 'end:1567#1', 'evaluate:1533#1', 'name:1322#1', 'name:1326#1', 'name:1330#1']
+[exit 0]
+
+=== one-off/kill.py folder 3 4
+     {'trial_runs': 8, 'champion_events': 1, 'closed': 1}
+109 kill points, exits {9: 109}, 37 s
+DIFFERENT END STATE: none
+extra runs / events after the restart:
+   {"champion_events": 1, "closed": 1} at 3 ['_step_locked:2227#2', '_step_locked:2233#2', 'close_round:1209#1']
+   {"champion_events": 1} at 11 ['ablation_facts:1708#1', 'ablation_facts:1713#1', 'ablation_facts:1718#1', 'ablation_facts:1722#1', 'ablation_facts:1726#2', 'ablation_facts:1730#2']
+   {"trial_runs": 1} at 21 ['end:1560#5', 'end:1564#2', 'end:1568#1', 'heldout_confirms:985#4', 'laid_out:1502#8', 'name:1323#2']
+[exit 0]
+
+=== one-off/race2.py stepper
+reference: {'score': 1.0, 'adopted': True, 'evals': 5, 'outcome': True, 'heldout': 0.7265625} {'trial_runs': 5, 'champion_events': 1, 'closed': 1}
+stepper thread + scorer: 24 runs, 10 s; exits {'[]': 24}
+  end state against one process: 
+    24 x {}
+  extra runs/events: {'{}': 24}
+[exit 0]
+
+=== one-off/race2.py two
+reference: {'score': 1.0, 'adopted': True, 'evals': 5, 'outcome': True, 'heldout': 0.7265625} {'trial_runs': 5, 'champion_events': 1, 'closed': 1}
+two processes: 24 runs, 34 s; exits {'[2, 0]': 3, '[0, 0]': 19, '[0, 2]': 2}
+  end state against one process: 
+    24 x {}
+  extra runs/events: {'{"trial_runs": 5}': 12, '{"trial_runs": 4}': 7, '{"trial_runs": 3}': 5}
+[exit 0]
+
+=== one-off/race2.py three
+reference: {'score': 1.0, 'adopted': True, 'evals': 5, 'outcome': True, 'heldout': 0.7265625} {'trial_runs': 5, 'champion_events': 1, 'closed': 1}
+three processes: 16 runs, 8 s; exits {'[2, 0, 0]': 2, '[0, 0, 0]': 11, '[0, 2, 2]': 1, '[0, 0, 2]': 2}
+  end state against one process: 
+    16 x {}
+  extra runs/events: {'{"trial_runs": 10}': 11, '{"trial_runs": 7}': 2, '{"trial_runs": 9}': 2, '{"trial_runs": 8}': 1}
+[exit 0]
+
+=== one-off/fuzz.py 0 to 3 (the two errors: a file and a folder of the same name)
+{'variants': 486, 'pairs': 63, 'binary_file': 19, 'file_add': 46, 'binary_file (kept untried)': 31, 'file': 28, 'folders left over': 123, 'hunk': 39, 'file_del': 38, 'file_add (kept untried)': 13, 'file (kept untried)': 9, 'file_del (kept untried)': 8, 'hunk (kept untried)': 17, 'py_symbol (kept untried)': 1, 'py_symbol': 1}
+[exit 0]
+{'variants': 2489, 'pairs': 317, 'file': 143, 'hunk': 262, 'file_del': 177, 'file (kept untried)': 48, 'file_add': 235, 'file_del (kept untried)': 52, 'binary_file (kept untried)': 176, 'py_symbol (kept untried)': 3, 'hunk (kept untried)': 118, 'file_add (kept untried)': 81, 'binary_file': 68, 'folders left over': 663, 'py_symbol': 19}
+[exit 0]
+seed 2000120 old {'d/y.bin': 38, 's': 10, 'm/two.txt': 24, 'k/__pycache__/z.pyc': 20, 'e/f/g/h.txt': 26, 'run.sh': 12, 'b.txt': 19} new {'d/y.bin': 42, 'm/two.txt': 24, 'k/__pycache__/z.pyc': 21, 'e/f/g/h.txt': 26, 'b.txt': 19, 'big.bin': 10, 's/big2.bin': 4000, 'big.txt': 10}
+Traceback (most recent call last):
+  File "hamstercule/engine.py", line 1300, in write
+    at.unlink(missing_ok=True)
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/pathlib/_local.py", line 746, in unlink
+    os.unlink(self)
+    ~~~~~~~~~^^^^^^
+IsADirectoryError: [Errno 21] Is a directory: '/tmp/tmp6twcs00h/2000120/v3/new/s'
+seed 2000375 old {'caf\udce9.txt': 3, 'run.sh': 27, 'big.txt': 3500, 'data 1.txt': 18, 's': 48, 'a.py': 99} new {'caf\udce9.txt': 29, 'data 1.txt': 12, 'a.py': 99, 'd/sub/x.py': 6, '__pycache__/q.pyc': 20, 'k/__pycache__/z.pyc': 20, 's/big2.bin': 4000}
+Traceback (most recent call last):
+  File "hamstercule/engine.py", line 1300, in write
+    at.unlink(missing_ok=True)
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/pathlib/_local.py", line 746, in unlink
+    os.unlink(self)
+    ~~~~~~~~~^^^^^^
+IsADirectoryError: [Errno 21] Is a directory: '/tmp/tmp6twcs00h/2000375/v7/new/s'
+{'variants': 3698, 'pairs': 460, 'hunk': 431, 'file_del': 269, 'binary_file': 92, 'file_add': 387, 'binary_file (kept untried)': 263, 'hunk (kept untried)': 137, 'file_del (kept untried)': 67, 'folders left over': 969, 'file': 184, 'file_add (kept untried)': 104, 'py_symbol': 23, 'file (kept untried)': 49, 'py_symbol (kept untried)': 4, 'raised IsADirectoryError': 2}
+[exit 0]
+{'variants': 3425, 'pairs': 438, 'file_add': 368, 'binary_file (kept untried)': 264, 'file_add (kept untried)': 113, 'hunk': 376, 'file_del': 189, 'hunk (kept untried)': 129, 'file_del (kept untried)': 87, 'binary_file': 88, 'folders left over': 1038, 'file (kept untried)': 76, 'file': 195, 'py_symbol': 19}
+[exit 0]
+
+=== one-off/noise.py 0
+confirm=1 noise=0.05 each small block is worth 0.025, keep_margin=0.0, drop_tolerance=0.0: not tried, since the whole scored lower the second time 116/250, reduced 78/250, truly worse than the winner 78/250, mean true loss when reduced 0.035 (the winner is worth 1.150); recorded score above its true worth by +0.077; still accepted if only the repeats counted: 0
+confirm=3 noise=0.05 each small block is worth 0.025, keep_margin=0.05, drop_tolerance=0.0: not tried, since the whole scored lower the second time 45/250, reduced 39/250, truly worse than the winner 39/250, mean true loss when reduced 0.032 (the winner is worth 1.150); recorded score above its true worth by +0.049; still accepted if only the repeats counted: 27
+6 s
+[exit 0]
+
+=== one-off/noise.py 1
+confirm=3 noise=0.05 each small block is worth 0.025, keep_margin=0.0, drop_tolerance=0.0: not tried, since the whole scored lower the second time 116/250, reduced 17/250, truly worse than the winner 17/250, mean true loss when reduced 0.032 (the winner is worth 1.150); recorded score above its true worth by +0.048; still accepted if only the repeats counted: 15
+confirm=3 noise=0.05 each small block is worth 0.025, keep_margin=0.1, drop_tolerance=0.05: not tried, since the whole scored lower the second time 10/250, reduced 99/250, truly worse than the winner 99/250, mean true loss when reduced 0.050 (the winner is worth 1.150); recorded score above its true worth by +0.034; still accepted if only the repeats counted: 75
+42 s
+[exit 0]
