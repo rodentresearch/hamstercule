@@ -139,7 +139,7 @@ self_update = false
 # messages_per_hour = 30       # per owner; a message is a note on a task, to an owner, the maintainers or the team
 # token_days = 30              # how long a member's token lasts; inviting them again issues a new one. 0: no expiry
 # progress_per_hour = 40       # `ham progress` updates per owner an hour; past that one is refused, the task goes on
-# trust_tailscale_headers = false  # true: the hub is reached only through `tailscale serve`, so the Tailscale login
+trust_tailscale_headers = true  # true: the hub is reached only through `tailscale serve`, so the Tailscale login
 #                              # it adds to each request says whose agent is calling (`ham hub setup` and
 #                              # `ham hub serve --trust-tailscale-headers` turn it on). Never with a hub reachable
 #                              # some other way: anyone could then send the header and be taken for anyone
