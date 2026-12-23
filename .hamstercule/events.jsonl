@@ -1634,3 +1634,5 @@
 {"t": 1798001840, "event": "compute_done", "job": "Jaba4cd4201cb", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798001840, "event": "compute_job", "job": "J7c4c8bc3f016", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T034.do"}
 {"t": 1798001846, "event": "compute_done", "job": "J7c4c8bc3f016", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798001854, "event": "compute_done", "job": "J3be4cd5d451b", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798001855, "event": "progress", "node": "swiftie-f9cb8e7a", "owner": "justanotherinternetguy@github", "task": "T034.do", "role": "worker", "title": "Add outer-loop harness safety, denylist, fence and anti-memorization gate (meta_safety.py)", "text": "meta_safety.py is ready to hand in: check_patch_safety applies a proposal in a throwaway repository and refuses protected paths, weakened tests, broken prompt fences or placeholders, memorized ids and holdout names, and bloat. Its 16 tests and the quick check's 109 tests pass on the cluster; the full suite is left to the hub. Not wired in yet (that is M4). Details: .hamstercule/board/T034/report.md", "milestone": true}
