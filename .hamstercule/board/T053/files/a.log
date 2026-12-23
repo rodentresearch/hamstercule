@@ -1,0 +1,30 @@
+J1146ba92d544: queued, 2 job(s) ahead of it
+J1146ba92d544: placed on pve2-gpu
+<file job="J1146ba92d544">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+....
+</file>
+J1146ba92d544: running on pve2-gpu
+<file job="J1146ba92d544">
+...............
+</file>
+<file job="J1146ba92d544">
+.......
+</file>
+<file job="J1146ba92d544">
+.
+</file>
+<file job="J1146ba92d544">
+....
+</file>
+<file job="J1146ba92d544">
+..
+</file>
+<file job="J1146ba92d544">
+....
+</file>
+<file job="J1146ba92d544">
+......
+43 tests in 18s on 4 workers; slowest: test_control_round_prover_is_also_isolated 4s, test_blind_control_prover_is_refused_lineage_and_c 4s, test_the_journal_prints_an_event_on_one_line 4s, test_the_census_and_stream_programs_print_no_raw_c 3s, test_the_status_page_hides_nothing_and_holds_no_in 3s
+OK
+</file>

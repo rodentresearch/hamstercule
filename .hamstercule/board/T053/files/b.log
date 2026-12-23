@@ -1,0 +1,38 @@
+Jbdf0ad0972d7: queued, next to start
+Jbdf0ad0972d7: placed on pve2-gpu
+<file job="Jbdf0ad0972d7">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+Jbdf0ad0972d7: running on pve2-gpu
+<file job="Jbdf0ad0972d7">
+.......
+</file>
+<file job="Jbdf0ad0972d7">
+....
+</file>
+<file job="Jbdf0ad0972d7">
+.......
+</file>
+<file job="Jbdf0ad0972d7">
+....
+</file>
+<file job="Jbdf0ad0972d7">
+.....
+</file>
+<file job="Jbdf0ad0972d7">
+.....
+</file>
+<file job="Jbdf0ad0972d7">
+..
+</file>
+<file job="Jbdf0ad0972d7">
+....
+</file>
+<file job="Jbdf0ad0972d7">
+.....
+</file>
+<file job="Jbdf0ad0972d7">
+.
+44 tests in 30s on 4 workers; slowest: test_an_old_output_does_not_pass_for_that_of_a_pro 6s, test_it_is_not_reduced_below_what_it_wins 6s, test_its_parts_are_compared_with_the_whole_scored_ 5s, test_the_held_out_evaluator_has_its_say_and_nothin 5s, test_a_reduced_change_that_scores_worse_when_confi 4s
+OK
+</file>

@@ -1,0 +1,21 @@
+Jfd19e34f00d9: queued, next to start
+Jfd19e34f00d9: placed on pve2-gpu
+<file job="Jfd19e34f00d9">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+<file job="Jfd19e34f00d9">
+20:08:13 R001/P1 taken apart: the whole change scored 1.0 in 0.2s
+20:08:13 R001/P1 taken apart: without B01 it scored 0.0 in 0.1s
+20:08:13 R001/P1 taken apart: without B02 it scored 1.0 in 0.1s
+20:08:13 R001/P1 was reduced: 1 block(s) of its change kept, 1 dropped (B02); score 1.0 before, 1.0 after: 1 of 2 blocks were not needed
+20:08:13 new champion: R001/P1 at 1.0
+20:08:14 R002/P1 was not taken apart, its change stays whole: its change has 1 block(s) to try, fewer than ablation.min_blocks (2)
+20:08:14 new champion: R002/P1 at 2.0
+| attempt | built on | direction | status | score | approach |
+|---|---|---|---|---|---|
+| R001/P1 | - | D1 | accepted (champion) (reduced) | 1.0 | familyR001P1: variantR001P1 |
+| R002/P1 | - | D1 | accepted (champion) | 2.0 | familyR002P1: variantR002P1 |
+champion then: 1.0 .hamstercule/rounds/R001/P1/reduced/solver.py lineage: .hamstercule/rounds/R001/P1/reduced/solver.py
+20:08:14 new champion: R001/P1 at 13.0
+20:08:14 R002/P1 was not evaluated: its candidate is nearly the same as that of R001/P1 (similarity 1.000)
+</file>
