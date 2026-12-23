@@ -212,13 +212,19 @@
    "maintainer": false,
    "remote": null,
    "owner": "justanotherinternetguy@github",
-   "qualified": false,
+   "qualified": true,
    "uuid": "694e154d-eeb7-4a70-aa37-fe3ba62ed2fb",
    "label": "swiftie",
    "joined": 1798003402,
    "login": "justanotherinternetguy@github",
    "verified": true,
-   "person": "justanotherinternetguy"
+   "person": "justanotherinternetguy",
+   "agent": "agy",
+   "family": "gemini",
+   "hardware": {
+    "cpus": 12,
+    "gpus": []
+   }
   }
  },
  "serves_code": true,
