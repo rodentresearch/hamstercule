@@ -16,3 +16,5 @@
 {"t": 1797995155, "event": "leased", "task": "T001.do", "node": "swiftie-1ee6e6fb"}
 {"t": 1797995155, "event": "leased", "task": "T002.do", "node": "swiftie-f9cb8e7a"}
 {"t": 1797995155, "event": "leased", "task": "T003.do", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1797995165, "event": "task_posted", "task": "T004", "by": "human", "approved": true}
+{"t": 1797995165, "event": "task_open", "task": "T004.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": false, "context": true, "refocus": true}}

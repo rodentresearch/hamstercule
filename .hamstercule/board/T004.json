@@ -1,0 +1,20 @@
+{
+ "id": "T004",
+ "title": "Make install.sh join reuse an existing working ham install instead of cloning a duplicate",
+ "body": "Contributors who already have a local Hamstercule clone linked at ~/.local/bin/ham got a duplicate ~/hamstercule clone and had ~/.local/bin/ham overwritten when running curl ... install.sh | sh -s -- join. Update install.sh to reuse an existing working linked ham clone cleanly.",
+ "kind": "do",
+ "check": "quick",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797995165,
+ "scope": [
+  "install.sh",
+  "tests/test_install_reuse.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "When install.sh is piped with join and HAM_HOME is not explicitly set, if BIN_DIR/ham is already an executable symlink/file pointing to a working Hamstercule clone (bin/ham --help succeeds), reuse that install instead of cloning a second copy into ~/hamstercule",
+  "If HAM_HOME is explicitly set or no working ham exists in BIN_DIR, preserve existing clone/update behavior",
+  "Shell-based unit tests in tests/test_install_reuse.py verify both reuse and fresh-install paths in temporary directories without touching the real home directory"
+ ]
+}

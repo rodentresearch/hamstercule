@@ -1,0 +1,15 @@
+{
+ "id": "T004.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T004/report.md"
+ },
+ "ctx": {
+  "item": "T004",
+  "part": "do",
+  "kind": "do",
+  "title": "Make install.sh join reuse an existing working ham install instead of cloning a duplicate",
+  "difficulty": "easy"
+ }
+}
