@@ -283,6 +283,7 @@ require_wrap = true         # true: checks and the evaluator do not run on the h
 #                              # wrap isolates: that is up to its command
 
 [compute]
+image = "localhost/ham-test:py313"
 # The hub's compute cluster (cluster.toml). A job that names its executor (`ham compute run --host X`) is refused
 # when X has not been heard from for this long, and fails if it is still queued after X is silent this long. A job
 # placed or running on an executor silent this long stops holding it: back to the queue if it never started, failed
