@@ -1,0 +1,15 @@
+Jda784fcd8874: queued, 1 job(s) ahead of it
+Jda784fcd8874: placed on pve1-gpu
+Jda784fcd8874: running on pve1-gpu
+<file job="Jda784fcd8874">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+.........
+</file>
+<file job="Jda784fcd8874">
+.....................
+----------------------------------------------------------------------
+Ran 30 tests in 3.699s
+
+OK
+</file>
+part 3 exit 0

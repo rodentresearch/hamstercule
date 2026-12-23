@@ -1,0 +1,18 @@
+J24ca98db0d9c: queued, 2 job(s) ahead of it
+J24ca98db0d9c: placed on pve1-gpu
+J24ca98db0d9c: running on pve1-gpu
+<file job="J24ca98db0d9c">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+........................
+</file>
+<file job="J24ca98db0d9c">
+....................
+</file>
+<file job="J24ca98db0d9c">
+.................
+----------------------------------------------------------------------
+Ran 61 tests in 5.435s
+
+OK
+</file>
+part 2 exit 0
