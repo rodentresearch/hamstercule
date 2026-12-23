@@ -1709,7 +1709,8 @@ class CheckWatch:
 
 
 def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=None, steer=None,
-             resume=None, started=None, deadline=None, copies=True, box=None, refocus=None, watch=None) -> str:
+             resume=None, started=None, deadline=None, copies=True, box=None, refocus=None, watch=None,
+             copy_limit=None) -> str:
     """Run one task as a headless agent, with no permission prompts (`trusted`). Its log (what the agent said,
     turns, usage, refused calls) goes to `logs`, or to the workspace's own logs/. `stop` is an event: once it is
     set the agent is ended, because nobody is waiting for its work any more.
@@ -1732,7 +1733,9 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     `refocus` (a Refocus, for a task in the refocus arm) is fed the same stream and its notes go in the same way,
     apart from the urgent notes and their STEER_MAX; a program that reads nothing while it works gets none.
     `watch` (a CheckWatch) is fed the stream of any program that streams, and told when the run ends; its stop
-    notes go in as the refocus notes do, to a program that reads messages while it works, and to no other."""
+    notes go in as the refocus notes do, to a program that reads messages while it works, and to no other.
+    `copy_limit` is how many copies a worker may have running at once, when this node's member set it (own_copies);
+    None: as the run's board.copies says. `copies` False: this run is itself a copy, and starts none."""
     egress_mode(box)                    # a refusal, before anything is made
     h = h or HARNESSES["claude"]
     cfg = ws.cfg["drive"]
@@ -1759,6 +1762,11 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     prompt = carry_on(task) if resumed else first_words(h, task)
     if box is not None and egress_mode(box) == "closed":        # on the same line for a member's own command
         prompt = prompt.rstrip() + (" " if h.custom else "\n\n") + egress.passage(box["egress"])
+    helped = copies and task.get("role") == "worker"
+    if helped and copy_limit is None:
+        copy_limit = board_copies(ws)
+    if helped and copy_limit > COPIES_SAID and task.get("difficulty") in ("medium", "hard"):
+        prompt = prompt.rstrip() + (" " if h.custom else "\n\n") + copies_passage(copy_limit)
     piped = streaming and h.stdin               # the prompt, and any note after it, go on stdin
     refocus = refocus if piped else None
     if watch is not None and not piped:         # it reads nothing while it works: measured, never told
@@ -1776,8 +1784,8 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     reader = stream.Stream(h.stream, activity, int(cfg.get("loop_repeats", 3) or 0),
                            int(cfg.get("loop_window", 5) or 5), root=ws.root) if streaming else None
     try:
-        if copies and task.get("role") == "worker":
-            pool = WorkerCopies(ws, task, h, logs, t0 + limit, box)
+        if helped:
+            pool = WorkerCopies(ws, task, h, logs, t0 + limit, box, copy_limit)
             env["HAM_COPY_SOCKET"] = pool.path
         if box is not None:
             way = WayOut(box, task=task["id"], attempt=task["attempt"], program=h.name)
@@ -1917,14 +1925,52 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     return done
 
 
+COPIES_MAX = 32         # the most copies of one worker a member can allow at once
+COPIES_SAID = 2         # with more than these (what a run allows as shipped), the worker is told its number
+
+
+def copies_count(value, where) -> int:
+    """`value` as a number of copies, 0 to COPIES_MAX; `where` names the setting it came from in the refusal."""
+    text = value.strip() if isinstance(value, str) else str(value) if type(value) is int else ""
+    if not re.fullmatch(r"[0-9]{1,9}", text) or int(text) > COPIES_MAX:
+        raise HamError(f"{where} must be a whole number from 0 to {COPIES_MAX} (0 turns `ham copy` off), not {value!r}")
+    return int(text)
+
+
+def own_copies(cfg, flag=None, env=None) -> int | None:
+    """How many copies at once each worker of this node may run, as its member says: `flag` (`--copies`), else
+    $HAM_COPIES, else "copies" in node.json (`cfg`). None: they say nothing, and the run's board.copies holds."""
+    said = (os.environ if env is None else env).get("HAM_COPIES", "").strip()
+    if flag is not None:
+        return copies_count(flag, "--copies")
+    if said:
+        return copies_count(said, "HAM_COPIES")
+    if cfg.get("copies") is not None:
+        return copies_count(cfg["copies"], '"copies" in node.json')
+    return None
+
+
+def board_copies(ws) -> int:
+    """What the run allows a worker whose node's member set no number of their own."""
+    return min(COPIES_MAX, max(0, int(ws.cfg.get("board", {}).get("copies", 2))))
+
+
+def copies_passage(limit) -> str:
+    return (f"Copies on this machine: up to {limit} `ham copy` subagents of this task may run at once here. If the task "
+            "is large and has independent parts, start one for each part, in parallel, and check and combine their "
+            "work yourself.")
+
+
 class WorkerCopies:
     """One worker's local copy service. The node owns every copy and waits for their cleanup before returning
     the task. A semaphore is shared by all callers; no task or lease is created on the hub. Each copy runs with
-    the worker's own `box`: in a sandbox like it, or in none when the worker runs in none."""
+    the worker's own `box`: in a sandbox like it, or in none when the worker runs in none. `limit`: how many run at
+    once (0: none); None: the run's board.copies."""
 
-    def __init__(self, ws, task, h, logs, deadline, box=None):
+    def __init__(self, ws, task, h, logs, deadline, box=None, limit=None):
         self.stop = threading.Event()
-        self.slots = threading.BoundedSemaphore(max(0, int(ws.cfg.get("board", {}).get("copies", 2))))
+        self.limit = board_copies(ws) if limit is None else limit
+        self.slots = threading.BoundedSemaphore(self.limit)
         self.directory = tempfile.TemporaryDirectory(prefix="ham-copy-")
         self.path = str(Path(self.directory.name) / "socket")
         self.shut_out = []      # the hosts its copies were refused (WayOut.shut_out)
@@ -1940,6 +1986,8 @@ class WorkerCopies:
                         raise ValueError("give a nonempty part of the task, at most 100000 bytes")
                     if pool.stop.is_set() or time.time() >= deadline:
                         raise ValueError("the worker task has ended")
+                    if not pool.limit:
+                        raise ValueError("worker copies are turned off here (the limit is 0); do this part yourself")
                     if not pool.slots.acquire(blocking=False):
                         raise ValueError("worker copy cap reached; wait for a running copy to finish")
                     try:
