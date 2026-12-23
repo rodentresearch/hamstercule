@@ -1,0 +1,33 @@
+{
+ "id": "K007",
+ "kind": "lesson",
+ "title": "Hide library/INDEX.md and ham recall hints from blind control prover prompts: failed its check `tests`",
+ "summary": "The check `tests` failed (exit 1) on the change merged onto the integration branch.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T008.do"
+ ],
+ "by": "hub",
+ "owner": "hub",
+ "t": 1797997435,
+ "status": "open",
+ "chars": 130,
+ "supersedes": [],
+ "trust": "provisional",
+ "behind": [
+  "CrippledJevil-f6d1cc9e"
+ ],
+ "origin": {
+  "node": "hub",
+  "owner": "hub",
+  "hub": true,
+  "task": "T008.do",
+  "commit": "d0baa48d56539c46192f167342b379edfd6d6203"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
