@@ -975,3 +975,4 @@
 {"t": 1797999128, "event": "compute_done", "job": "J0532d49cb749", "executor": "pve1-gpu", "exit": 0}
 {"t": 1797999132, "event": "compute_done", "job": "J2910d8f49ad7", "executor": "pve1-gpu", "exit": 0}
 {"t": 1797999132, "event": "compute_job", "job": "Jdd24a7b887c0", "by": "CrippledJevil-f6d1cc9e", "gpu": false, "heavy": true, "task": "T008.do"}
+{"t": 1797999138, "event": "compute_done", "job": "Jca923a7b990d", "executor": "pve1-gpu", "exit": 0}
