@@ -4182,3 +4182,4 @@
 {"t": 1798068246, "event": "context_used", "task": "T062.do", "attempt": 1, "shown": ["K029", "K005", "K019", "T052"], "used": ["K029", "T052"]}
 {"t": 1798068246, "event": "context_scored", "task": "T062.do", "attempt": 1, "arms": {"seed": true, "map": false, "skill": false, "context": false, "refocus": false}, "handed": 0, "used": 0, "chars": 0, "used_chars": 0, "off_task": 0.1875, "longest_off": 1}
 {"t": 1798068246, "event": "submitted", "task": "T062.do", "node": "swiftie-f9cb8e7a", "sha": "206a753b8120e6322ef0d41ef28dfc67e5314268"}
+{"t": 1798068246, "event": "compute_job", "job": "J8cd2b3c4f45a", "by": "hub", "gpu": false, "heavy": true, "task": null}
