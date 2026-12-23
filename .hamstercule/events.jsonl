@@ -1234,3 +1234,4 @@
 {"t": 1798000307, "event": "task_steered", "task": "T008", "by": "T030"}
 {"t": 1798000307, "event": "task_open", "task": "T030.do", "cap": "plan"}
 {"t": 1798000307, "event": "leased", "task": "T030.do", "node": "CrippledJevil-f6d1cc9e"}
+{"t": 1798000316, "event": "agent_activity", "task": "T028.do", "node": "CrippledJevil-72fa751a", "calls": 23, "recent": ["read_file", "read_file", "run_command: grep -n \"def post\\|def open_task\\|guarded\\|\\\"hot\\\"\\|difficulty\" hamstercule/board.py |…", "read_file", "read_file", "read_file"], "measure": {"v": 3, "run": "f6cf44ad520b", "seq": 1, "program": "agy", "elapsed_ms": 60414, "ended": false, "status": "", "calls": 23, "child": 0, "failed": 0, "kinds": {"read": 19, "search": 2, "edit": 0, "run": 0, "other": 1, "unknown": 0, "mixed": 1}, "contains": {"read": 20, "search": 3, "edit": 0, "run": 0}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}}
