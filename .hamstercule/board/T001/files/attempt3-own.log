@@ -1,0 +1,77 @@
+Jcad719ae25dd: placed on pve2-gpu
+<file job="Jcad719ae25dd">
+</file>
+Jcad719ae25dd: running on pve2-gpu
+<file job="Jcad719ae25dd">
+== faults put into drive.py: exit 0
+noticed | writes are not closed | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac.test_a_
+noticed | /tmp cannot be written | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac.test_a_
+noticed | the credential directories are open | FAIL: test_keys_are_closed_behind_a_link_too_and_opened_only_from_inside (tests.test_macos_sandbox.Mac
+noticed | only what a link to one leads to is closed | FAIL: test_keys_are_closed_behind_a_link_too_and_opened_only_from_inside (tests.test_macos_sand
+noticed | a grant of the home directory opens them | FAIL: test_keys_are_closed_behind_a_link_too_and_opened_only_from_inside (tests.test_macos_sandbo
+noticed | a grant inside one opens nothing | FAIL: test_keys_are_closed_behind_a_link_too_and_opened_only_from_inside (tests.test_macos_sandbox.Mac.te
+noticed | pins are writable | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac.test_a_
+noticed | pins come before the worktree is opened | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox
+noticed | a clone of the home directory has the keys in it | FAIL: test_keys_are_closed_behind_a_link_too_and_opened_only_from_inside (tests.test_maco
+noticed | a key file can be cloned | FAIL: test_keys_are_closed_behind_a_link_too_and_opened_only_from_inside (tests.test_macos_sandbox.Mac.test_ke
+noticed | the program Apple's git runs can be changed | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_san
+noticed | the code that tsc runs can be changed | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.M
+noticed | no keychain opens | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac.test_a_
+noticed | the plug-ins that programs load can be changed | ERROR: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos
+noticed | the keychain's lock can be replaced | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac
+noticed | /var/tmp can be written | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac.test_a_
+noticed | what listens in /var/tmp is open | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothing_outside_is_ma
+noticed | either, in capitals | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac.test_a_
+noticed | an editor's socket can be moved to where it is open | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_no
+noticed | what listens in /tmp already is open | FAIL: test_what_listens_in_a_temporary_directory_already_is_closed (tests.test_macos_sandbox.Mac.test
+noticed | what listens in the worktree is closed | FAIL: test_what_listens_in_a_temporary_directory_already_is_closed (tests.test_macos_sandbox.Mac.te
+noticed | sockets are looked for at the top only | FAIL: test_what_listens_in_a_temporary_directory_already_is_closed (tests.test_macos_sandbox.Mac.te
+noticed | a socket of a mktemp directory is closed | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothing_outsi
+noticed | a login item can be registered | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothing_outside_is_made
+noticed | the clipboard is open | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothing_outside_is_made_to
+noticed | git takes its member's login out of the keychain | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothi
+noticed | other processes' variables can be read, one way | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothin
+noticed | the same, the other way | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothing_outside_is_made_to
+noticed | another process's memory can be read | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothing_outside_i
+noticed | another process can be debugged | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothing_outside_is_mad
+noticed | osascript and launchctl run | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothing_outside_is_made_to
+noticed | a missing guarded name can be made in capitals | FAIL: test_every_program_writes_its_own_directory_and_none_of_its_guarded_names (tests.test
+noticed | the same, with a ligature | FAIL: test_every_program_writes_its_own_directory_and_none_of_its_guarded_names (tests.test_macos_sandbox.Mac.
+noticed | names that only start like it are closed | FAIL: test_antigravity_writes_its_helper_and_no_other_program (tests.test_macos_sandbox.Mac.test_
+noticed | a root can be made anew, as a link | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac.
+noticed | Claude cannot renew its login | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac.test_
+noticed | a rule can be too long | FAIL: test_no_rule_is_too_long_for_seatbelt (tests.test_macos_sandbox.Mac.test_no_rule_is_too_long_for_seatbel
+noticed | a path can be too long | FAIL: test_no_rule_is_too_long_for_seatbelt (tests.test_macos_sandbox.Mac.test_no_rule_is_too_long_for_seatbel
+noticed | what started its own session goes on | FAIL: test_what_an_agent_started_ends_with_it_in_a_session_of_its_own_too (tests.test_macos_sandbox.M
+noticed | the start-up check waits for ever | ERROR: test_the_start_up_check_ends_and_names_a_sandbox_in_the_sandbox (tests.test_macos_sandbox.Mac.tes
+noticed | a sandbox in the sandbox is not named | FAIL: test_the_start_up_check_ends_and_names_a_sandbox_in_the_sandbox (tests.test_macos_sandbox.Mac.
+noticed | guarded names are writable | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac.test_a_
+noticed | scripts are writable | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac.test_a_
+noticed | missing guarded names are not made | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac.
+noticed | other projects are writable | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac.test_a_
+noticed | the project's memory is writable | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac.te
+noticed | roots can be moved | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.Mac.test_a_
+noticed | what holds a closed name can be moved | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbox.M
+noticed | the program's shared files are read-only | FAIL: test_a_claude_agent_writes_its_worktree_and_what_its_program_needs (tests.test_macos_sandbo
+noticed | a clone in /tmp is writable | FAIL: test_a_clone_in_tmp_is_read_and_what_the_node_keeps_there_is_not_written (tests.test_macos_sandbox.Mac.t
+noticed | the node's own temporary files are writable | FAIL: test_a_clone_in_tmp_is_read_and_what_the_node_keeps_there_is_not_written (tests.test_mac
+noticed | sockets under the home directory are open | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothing_outs
+noticed | its own sockets are closed | FAIL: test_a_clone_in_tmp_is_read_and_what_the_node_keeps_there_is_not_written (tests.test_macos_sandbox.Mac.t
+noticed | tmux's and launchd's sockets are open | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothing_outside_
+noticed | launchd and `open` are reachable | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothing_outside_is_ma
+noticed | signals reach other programs | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothing_outside_is_made_t
+noticed | the member's terminals can be read | FAIL: test_nothing_outside_is_made_to_act_for_it (tests.test_macos_sandbox.Mac.test_nothing_outside_is_
+noticed | paths are not quoted | ERROR: test_a_path_is_quoted_and_a_link_to_it_followed (tests.test_macos_sandbox.Mac.test_a_path_is_quoted_and
+noticed | caches stay the member's own | FAIL: test_a_task_runs_in_it_from_start_to_end (tests.test_macos_sandbox.Mac.test_a_task_runs_in_it_from_star
+noticed | the probe fails quietly | FAIL: test_no_sandbox_is_told_in_macos_terms (tests.test_macos_sandbox.Mac.test_no_sandbox_is_told_in_macos_te
+noticed | a closed network is opened | FAIL: test_a_network_that_cannot_be_watched_or_closed_is_refused (tests.test_macos_sandbox.Mac.test_a_network_
+noticed | macOS is told of bubblewrap | FAIL: test_no_sandbox_is_told_in_macos_terms (tests.test_macos_sandbox.Mac.test_no_sandbox_is_told_in_macos_te
+62 of 62 noticed
+== the same on Linux: exit 0
+same crush ddddd closed=True | ['bwrap', '--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--new-se
+OK: 72 answers the same
+----------------------------------------------------------------------
+Ran 18 tests in 1.532s
+
+OK (skipped=1)
+</file>

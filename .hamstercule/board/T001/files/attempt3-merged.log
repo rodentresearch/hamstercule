@@ -1,0 +1,26 @@
+<file job="J3e8a7cc3e34a">
+== failed: exit 0
+..........................
+26 tests in 33s on 8 workers; slowest: test_one_command_serves_a_run_and_works_it_with_lo 33s, test_joining_with_an_address_and_a_password_and_wo 22s, test_a_session_kept_up_by_what_it_left_running_is_ 6s, test_switching_to_a_service_stops_the_process_star 6s, test_a_running_agent_is_given_the_note_
+OK
+</file>
+J246e55bd4e8a: placed on pve2-gpu
+J246e55bd4e8a: running on pve2-gpu
+<file job="J246e55bd4e8a">
+</file>
+<file job="J246e55bd4e8a">
+== touched: exit 0
+.........................................................................................................................................................................................
+185 tests in 20s on 8 workers; slowest: test_54_quit_give_backs_of_one_task_leave_it_open_ 6s, test_inviting_shares_the_machine_and_removing_take 4s, test_ham_fetch_reads_an_allowed_page_and_says_who_ 3s, test_a_closed_node_does_a_task_of_a_hub_on_localho 3s, test_no_relay_outlives_an_agent_killed_a
+OK
+</file>
+J26dc3e5bac86: placed on pve2-gpu
+<file job="J26dc3e5bac86">
+</file>
+J26dc3e5bac86: running on pve2-gpu
+<file job="J26dc3e5bac86">
+== quick: exit 0
+Ran 109 tests in 16.416s
+
+OK
+</file>
