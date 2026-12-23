@@ -723,6 +723,7 @@ class Broker:
         return got
 
     def save(self, st):
+        from . import library
         done = [j for j in st["jobs"].values() if j["state"] not in LIVE]
         limited = ((getattr(self.ws, "cfg", None) or {}).get("compute") or {}).get("node_seconds_per_day")
         for j in sorted(done, key=lambda j: j.get("ended") or j["t"])[:max(0, len(done) - KEEP_JOBS)]:
@@ -736,12 +737,15 @@ class Broker:
             self.ws.p("local", "compute", f"{j['id']}.log").unlink(missing_ok=True)
         self.ws.p("local").mkdir(parents=True, exist_ok=True)
         self.ws.write_json(self.ws.p("local", "compute.json"), st)
+        library.release(self.ws, {j["tar"] for j in done if j.get("tar")}
+                        - {j.get("tar") for j in st["jobs"].values() if j["state"] in LIVE}, self.clock())
 
     def executor_of(self, agent) -> str | None:
         """The executor a key belongs to, by the agent id the inventory gives it."""
         return next((n for n, e in inventory(self.ws)["executors"].items() if e["agent"] == agent), None)
 
     def submit(self, by, body, priority="train", task=None, lease=None) -> dict:
+        from . import library
         no = self.refuse(by) if self.refuse else ""
         if no:
             raise HamError(no)
@@ -782,6 +786,7 @@ class Broker:
             self.within_budget(st, job)
             st["jobs"][job["id"]] = job
             self.save(st)
+            library.claim(self.ws, job["tar"])
         self.ws.event("compute_job", job=job["id"], by=by, gpu=job["gpu"], heavy=job["heavy"], task=task,
                       **({"host": job["host"]} if job["host"] else {}))
         return job
@@ -1086,9 +1091,9 @@ class Broker:
         return {**(self.get(jid) or {}), "state": "failed", "error": "it ran past its time"}
 
     def referenced(self) -> set:
-        """Blobs the jobs still use: their inputs and outputs, kept while the jobs are."""
-        st = self.load()
-        return {j["tar"] for j in st["jobs"].values()} | {s for j in st["jobs"].values() for s in j["outputs"].values()}
+        """Blobs the jobs still use: their inputs until they end, their outputs while the jobs are kept."""
+        jobs = self.load()["jobs"].values()
+        return {j["tar"] for j in jobs if j["state"] in LIVE} | {s for j in jobs for s in j["outputs"].values()}
 
 
 def nospace(f) -> bool:
