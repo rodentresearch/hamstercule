@@ -1,0 +1,6 @@
+[
+  {"title": "Leave a task's lease record where it is when you only pause the task",
+   "sentence": "Do not pop st[\"tasks\"][\"T.do\"] to stop a board task from being handed out: refuse it in Hub.eligible instead.",
+   "content": "A record that is gone refuses a late hand-in under a lapsed lease (Hub.on_submit: discard the work), and issuing it again raises item[\"attempt\"], after which board.issue no longer offers the rebase of a change sent back for a conflict. Every hand-out, also the list a waiting node polls, goes through Hub.eligible.",
+   "pitfall": true}
+]

@@ -1,0 +1,718 @@
+diff --git a/hamstercule/board.py b/hamstercule/board.py
+index 991fcef..6abe9b0 100644
+--- a/hamstercule/board.py
++++ b/hamstercule/board.py
+@@ -14,6 +14,9 @@ integrating.
+ 
+ While `board.orchestrate` is on (the default), nothing waits for a person: an item that goes to input-required is put
+ to an orchestrator agent (a `steer` item, see `steering`), which answers it or cancels it, and the board goes on.
++
++With `board.airlock` on, the unfinished items built on one that is reverted on ham/main are held, whatever their state,
++until its work is there again (see `contain`).
+ """
+ from __future__ import annotations
+ 
+@@ -32,7 +35,7 @@ import threading
+ import time
+ from pathlib import Path
+ 
+-from . import context, dispatch, feed, gate, library, messages, render, seed, topology
++from . import airlock, context, dispatch, feed, gate, library, messages, render, seed, topology
+ from . import standing as newcomers      # `standing` is a function here
+ from .engine import HEADING, Task, next_id, sections
+ from .gitio import IDENT, git, git_rc, rev, strip_workspace
+@@ -202,10 +205,11 @@ def is_held(item) -> bool:
+ def busy_scopes(ws, st, but=None) -> list:
+     """The scopes of the changes still in flight: taken, being checked, waiting for review or to land. Each one is
+     what it blocks now (`blocking`): a folder or glob it named narrows to the files it has changed under it. A change
+-    that waits for the owner blocks nothing: a newcomer would keep everyone off a file until the owner looks."""
++    that waits for the owner blocks nothing: a newcomer would keep everyone off a file until the owner looks. Nor does
++    one held for a reverted task (`contain`), which would keep that task from being done again."""
+     live = {r.get("item") for r in st["tasks"].values() if r.get("state") == "leased" and r.get("item")}
+     live |= {i for i, x in st["items"].items() if x["state"] in ("checking", "review", "integrating")
+-             and not is_held(x)}
++             and not is_held(x) and not airlocked(ws, st, i)}
+     beats = ws.read_json(ws.p("local", "live.json"), {})
+     return [s for i in sorted(live - {but}) for s in [blocking(ws, st, i, beats)[0]] if s]
+ 
+@@ -392,7 +396,8 @@ def stands_in(ws, old, new, last=True):
+ def taken(st, item_id) -> bool:
+     """Is somebody's work on this item in flight: a lease held or handed in, or a change being checked, reviewed or
+     landed?"""
+-    if st["items"][item_id]["state"] in ("checking", "review", "integrating"):
++    x = st["items"][item_id]
++    if x.get("then", x["state"]) in ("checking", "review", "integrating"):     # `then`: asked about meanwhile (`advance`)
+         return True
+     return any(r.get("item") == item_id and r["state"] in ("leased", "submitted") for r in st["tasks"].values())
+ 
+@@ -446,6 +451,7 @@ def replace(ws, st, old, new, by, now):
+     item = st["items"][old]
+     for part in ("do", "review"):
+         st["tasks"].pop(f"{old}.{part}", None)
++    item.pop("then", None)
+     item.update(state="canceled", superseded_by=new)
+     stands_in(ws, old, new)
+     title = (descriptor(ws, new) or {}).get("title", "")
+@@ -728,12 +734,20 @@ def answer(ws, st, item_id, text, by, now):
+     if item is None:
+         raise HamError(f"no such task: {item_id}")
+     messages.append(ws, item_id, by, "answer" if item["state"] == "input-required" else "note", text, now)
++    # Held for reverted tasks (`contain`): a person lets it go on without them, unless the answer is to a question. One
++    # to "it waits for a task that will never land", whoever gives it, lets it go on without that task alone.
++    free = airlocked(ws, st, item_id)
++    if item["state"] == "input-required":
++        asked = {current(st, x) for x in item.get("blocked_on") or []}
++        free = [x for x in free if current(st, x) in asked]
++    if free and (by == "human" or item["state"] == "input-required"):
++        let_go(ws, st, item_id, free, by, now)
+     if item["state"] == "input-required":
+         item.pop("flagged", None)
+         item.pop("step_error", None)
+         if item.get("blocked_on"):          # an answer to "it waits for a task that will never land": go ahead
+             item["waived"] = sorted(set(item.get("waived", [])) | set(item.pop("blocked_on")))
+-        item.update(state="open", bounces=0)
++        item.update(state=item.pop("then", "open"), bounces=0)
+         ws.event("task_answered", task=item_id, by=by)
+ 
+ 
+@@ -754,6 +768,7 @@ def cancel(ws, st, item_id, by="human"):
+                            "cancels it")
+     for part in ("do", "review"):
+         st["tasks"].pop(f"{item_id}.{part}", None)
++    item.pop("then", None)
+     item["state"] = "canceled"
+     ws.event("task_canceled", task=item_id, by=by)
+ 
+@@ -761,14 +776,23 @@ def cancel(ws, st, item_id, by="human"):
+ def reopen(ws, st, item_id, by="human"):
+     """A person tries a failed or canceled task again: as a fresh start, with nothing of how it ended in the way.
+     Its count of send-backs and conflicts starts over, and a task that had been replaced is no longer stood in for
+-    by its replacement: what waits for it waits for it again. Reopened by a person, it is approved as it reads."""
++    by its replacement: what waits for it waits for it again. Reopened by a person, it is approved as it reads.
++    With `board.airlock` on, a completed task whose change was reverted on ham/main is done again the same way."""
+     item = st["items"].get(item_id)
+-    if item is None or item["state"] not in ("failed", "canceled"):
++    was = own_commit(item) if item and item["state"] == "completed" and ws.cfg["board"].get("airlock") else None
++    revert = undone(ws, rev(ws.root, MAIN)).get(was) if was else None
++    if item is None or item["state"] not in ("failed", "canceled") and not revert:
+         raise HamError(f"{item_id} is not failed or canceled")
++    if revert:
++        contain(ws, st, int(time.time()))       # what was built on it is held now: soon nothing here says it landed
++        for k in ("landed", "done", "outcome"):
++            item.pop(k, None)
++        item["why"] = [f"it had landed as {was[:12]}, which {revert[:12]} reverted on ham/main: do it again, on "
++                       "ham/main as it is now"]
+     for part in ("do", "review"):
+         st["tasks"].pop(f"{item_id}.{part}", None)
+     for k in ("superseded_by", "split", "bounces", "conflicts", "cand", "main_at", "check", "flagged", "blocked_on",
+-              "step_error", "rebase", "held", "held_task", "gate"):
++              "step_error", "rebase", "held", "held_task", "gate", "then"):
+         item.pop(k, None)
+     d = descriptor(ws, item_id)
+     if by == "human":
+@@ -1240,11 +1264,13 @@ def split(ws, st, target, parts, by, why, now):
+     one waits for the others and replaces the task, so whatever waited for the task waits for all of them."""
+     d, made = descriptor(ws, target) or {}, []
+     asked = newcomers.poster(st["items"][target], d)        # the parts are the hub's, what they ask for is not
++    ahead = [x for x in airlocked(ws, st, target)           # and they wait for the reverted work it was held for, unless
++             if st["items"].get(current(st, x), {}).get("state") not in ("failed", "canceled")]     # that was given up
+     for i, x in enumerate(parts):
+         last = i == len(parts) - 1
+         try:
+             made.append(post(ws, st, x["title"], x.get("body", ""), x.get("kind", "do"), x.get("check"),
+-                             made if last else (), "hub", True, now,
++                             [*ahead, *made] if last else ahead, "hub", True, now,
+                              x.get("scope") if isinstance(x.get("scope"), list) else d.get("scope") or (),
+                              x.get("difficulty"), x.get("behaviours") or (),
+                              compute=x.get("compute") or d.get("compute")))
+@@ -1657,6 +1683,7 @@ def step(ws, st, now):
+         st["scouted"] = now
+     steering(ws, st, now)
+     loop.loops(ws, st, now)
++    contain(ws, st, now)
+     for item_id in sorted(st["items"]):
+         # What `advance` may change of this item, kept, so that one that raises is put back as it was: nothing of
+         # it is half applied. It is then set aside for a person, and every other item goes on.
+@@ -1709,6 +1736,7 @@ def advance(ws, st, item_id, now, retries):
+     if item.get("approved") != digest(d):           # edited on the hub after a person approved it
+         for part in ("do", "review"):
+             st["tasks"].pop(f"{item_id}.{part}", None)
++        item.pop("then", None)
+         item.update(state="proposed", approved=None, why=["the task's text changed after it was approved"])
+         return
+     if item["state"] == "open" and item.get("defer_until"):
+@@ -1720,17 +1748,30 @@ def advance(ws, st, item_id, now, retries):
+     # A task it waits for that was replaced (`supersedes`) is waited for as its replacement.
+     state = lambda x: st["items"].get(current(st, x), {}).get("state")
+     dead = [x for x in d["deps"] if x not in waived and state(x) in ("failed", "canceled")]
++    held, at = airlocked(ws, st, item_id), (st["tasks"].get(f"{item_id}.do") or {}).get("state")
++    moves = bool(held) and item["state"] == "open" and at == "submitted" and d["kind"] == "do"
++    if moves or held and item["state"] == "open" and at == "leased":
++        dead = []           # on hold (`contain`): an agent at work finishes, and its change moves on, to wait in checking
++    elif held and not any(state(x) in (*LIVE, "proposed") for x in d["deps"] if x not in waived):
++        # A task it is held for may be given up as well: asked about once nothing else it waits for is under way.
++        dead += [x for x in held if x not in dead and state(x) in ("failed", "canceled")]
+     if item["state"] == "input-required" and item.get("blocked_on") and not dead:
+         item.pop("blocked_on")                      # what it waits for was reopened: it waits as before
+-        item["state"] = "open"
+-    if item["state"] == "open" and dead:            # it would wait for ever: a person decides
+-        st["tasks"].pop(f"{item_id}.do", None)
++        item["state"] = item.pop("then", "open")
++    if dead and (item["state"] == "open" or held and item["state"] in ("checking", "review", "integrating")):
++        if held:                                    # it would wait for ever: a person decides
++            item["then"] = item["state"]            # and what was made for it is kept, and goes on from there
++        else:
++            st["tasks"].pop(f"{item_id}.do", None)
++        kept = held and (item["then"] != "open" or at == "submitted")
+         item.update(state="input-required", asked_by="hub", blocked_on=dead)
+         messages.append(ws, item_id, "hub", "question",
+                         f"This task waits for {', '.join(dead)}, which will not land "
+                         f"({', '.join(state(x) for x in dead)}). `ham task reopen {dead[0]}` tries that "
+                         f"again and this one waits for it; `ham task answer {item_id} --text …` lets this one go ahead "
+-                        f"without it; `ham task cancel {item_id}` drops it.", now)
++                        f"without it; `ham task cancel {item_id}` drops it."
++                        + (" What was made for it is finished and kept: an answer lets it go on as it is. To have it made "
++                           "anew, cancel and reopen it first." if kept else ""), now)
+         ws.event("task_asked", task=item_id, node="hub")
+         return
+     if item["state"] == "review" and item.get("gate") and gated(ws, item_id, item):
+@@ -1744,7 +1785,8 @@ def advance(ws, st, item_id, now, retries):
+             answered(ws, item_id, item, d, now)
+         return
+     part = "do" if item["state"] == "open" else None
+-    if part is None or any(state(x) != "completed" for x in d["deps"] if x in st["items"] and x not in waived):
++    if part is None or not moves and (held or any(
++            state(x) != "completed" for x in d["deps"] if x in st["items"] and x not in waived)):
+         return
+     tid = f"{item_id}.{part}"
+     rec = st["tasks"].get(tid)
+@@ -2799,13 +2841,16 @@ def same(item, snap) -> bool:
+ def land(hub, snaps, tip, main) -> bool:
+     """Move ham/main from `main` to `tip`, only if it is still at `main` and every change in it is still waiting
+     to land as it was when it was judged, and may land (standing.py): a task canceled meanwhile stays off ham/main,
+-    and so does the change of someone removed, or no longer vouched for, while it was checked."""
++    and so does the change of someone removed, or no longer vouched for, while it was checked, and one held for a
++    reverted task (`contain`). A revert the board has not acted on yet may hold any of them: nothing lands before."""
+     ws = hub.ws
+     with ws.lock():
+         st = load(ws)
+         if not all(same(st["items"].get(i), snap)
+                    and newcomers.verdict(hub, st["items"][i], descriptor(ws, i) or {}) == "go" for i, snap in snaps.items()):
+             return False
++        if ws.cfg["board"].get("airlock") and (faults(st, undone(ws, main)) or any(airlocked(ws, st, i) for i in snaps)):
++            return False
+         return git_rc(hub.root, "update-ref", MAIN, tip, main)[0] == 0      # compare-and-swap
+ 
+ 
+@@ -3170,8 +3215,9 @@ def cleared(hub, st, now, skip=()) -> tuple[list, bool]:
+     """What waits to be merged, checked or landed and may be: ([(id, a copy of its item)], did this change the
+     board). Every such change is asked about (standing.verdict). One that waits for the run's owner is marked `held`
+     and left out, said once to its author and to the maintainers, and dropped after `board.hold_days`; one whose maker
+-    was removed is dropped, and somebody else does the task. The caller holds the lock and saves `st`."""
+-    ws, out, moved = hub.ws, [], False
++    was removed is dropped, and somebody else does the task. One held for a reverted task is left out too (`contain`).
++    The caller holds the lock and saves `st`."""
++    ws, out, moved = hub.ws, [], contain(hub.ws, st, now)
+     most = float(ws.cfg["board"].get("hold_days", 7)) * 86400
+     for i, x in sorted(st["items"].items()):
+         if x["state"] not in newcomers.WAITING or i in skip:
+@@ -3200,6 +3246,9 @@ def cleared(hub, st, now, skip=()) -> tuple[list, bool]:
+             continue
+         if was and was.get("sub") == sub:
+             ws.event("change_unheld", task=i, by=x.get("by"), sub=sub, seconds=max(0, now - was.get("since", now)))
++        if airlocked(ws, st, i) and not (x["state"] == "integrating" and x.get("cand") and git_rc(
++                hub.root, "merge-base", "--is-ancestor", x["cand"], MAIN)[0] == 0):     # on ham/main, as above
++            continue
+         out.append((i, dict(x)))
+     return out, moved
+ 
+@@ -3319,6 +3368,372 @@ def work(hub, now) -> bool:
+     return replay(hub, now) or changed
+ 
+ 
++# --------------------------------------------------------------------------- what a revert reaches
++
++# With `board.airlock` on, the unfinished tasks built on a task that was reverted on ham/main are held until its work is
++# there again, or somebody lets one go on without it (`answer`; asked in `advance` once that task is given up). Which
++# those are, airlock.py says, in one plan made when the board first finds the revert. A plan is large and is not kept;
++# the board's state has what resolve_quarantine reads of it:
++#   st["airlock"] = {"roots": [{"id": the reverted commit, "kind": "commit", "task": its task}, ...],
++#                    "quarantine": {held task: {"state", "roots": [commit, ...], "reasons": [{"root": commit}, ...]}}}
++
++_UNDONE: dict = {}      # tip of ham/main -> {commit: the later commit there that undoes it}
++_UNDOES = re.compile(r"^This reverts commit ([0-9a-f]{7,64})\b(?:.*, reversing\s+changes made to ([0-9a-f]{7,64})\b)?",
++                     re.M)
++
++
++def undone(ws, tip) -> dict:
++    """{commit: the later commit that undoes it} on ham/main at `tip`, by the words `git revert` writes (as `reverted`
++    reads them; the revert of a merge undoes all it brought in). A revert that was itself reverted undoes nothing, nor
++    does one after which the change landed again under its title: the task done again, or its commit picked again."""
++    with _CACHE_LOCK:
++        hit = _UNDONE.get(tip)
++    if hit is not None or not tip:
++        return hit or {}
++    # A git that fails raises: taken for "nothing is undone", it would let go of everything that is held.
++    out = git(ws.root, "log", "--topo-order", "--format=%H%n%B%x00", "--grep=^This reverts commit ",
++              "--grep=^T[0-9][0-9]*: ", tip, raw=True)
++    said = [x.strip("\n").partition("\n")[::2] for x in out.split("\0") if x.strip()]      # (commit, its message)
++    title = {sha: text.partition("\n")[0] for sha, text in said if re.match(r"T\d+: ", text)}
++    hit, again = {}, set()
++    for sha, text in said:                          # the newest first: what undoes a commit comes before it
++        if sha in hit:
++            continue
++        for commit, onto in _UNDOES.findall(text):
++            merged = onto and rev(ws.root, commit) and rev(ws.root, onto) and git(ws.root, "rev-list", commit, f"^{onto}")
++            for x in [commit if len(commit) >= 40 else rev(ws.root, commit), *(merged or "").split()]:
++                if x and title.get(x) not in again:
++                    hit.setdefault(x, sha)
++        if sha in title:
++            again.add(title[sha])
++    with _CACHE_LOCK:
++        _UNDONE[tip] = hit
++        if len(_UNDONE) > 64:
++            _UNDONE.pop(next(iter(_UNDONE)))
++    return hit
++
++
++def own_commit(item) -> str | None:
++    """The commit an item landed; None when it made none, as when all it changes was on ham/main already."""
++    sha = item.get("landed")
++    return sha if sha and (sha != item.get("main_at") or sha == item.get("cand")) else None
++
++
++def faults(st, gone) -> dict:
++    """{commit: task} for each landed change that is undone (`gone`, from `undone`) and not acted on yet."""
++    known = {r["id"] for r in (st.get("airlock") or {}).get("roots", [])}
++    return {own_commit(x): i for i, x in st["items"].items()
++            if x["state"] == "completed" and own_commit(x) in gone and own_commit(x) not in known}
++
++
++def airlocked(ws, st, item_id) -> list:
++    """The reverted tasks this unfinished one is held for: until they are back nobody is given it, and no change made
++    for it lands. [] when it is not held, and with `board.airlock` off."""
++    if not ws.cfg["board"].get("airlock"):
++        return []
++    st = st if "items" in st else load(ws)          # a round's state has no items
++    air = st.get("airlock") or {}
++    held = air.get("quarantine", {}).get(item_id)
++    if not held or (st["items"].get(item_id) or {}).get("state") in SETTLED:
++        return []
++    return list(dict.fromkeys(r["task"] for r in air["roots"] if r["id"] in held["roots"]))
++
++
++def contain(ws, st, now) -> bool:
++    """With `board.airlock` on: hold what was built on a landed change found reverted on ham/main, and let go of what
++    was held for one that is there again. A revert is planned for once and never again while it stands: airlock.py's
++    graph knows no reverts, so a later plan would hold what began on top of it. It is asked wherever work is handed
++    out, judged or landed, and costs one `git rev-parse` while ham/main stands still. The caller holds the lock and
++    saves `st`; returns whether the board changed."""
++    if not ws.cfg["board"].get("airlock"):
++        return False
++    was = json.dumps(st.get("airlock"), sort_keys=True)
++    try:
++        tip = rev(ws.root, MAIN)        # read once: a person may move ham/main meanwhile, and the next call sees that
++        if tip:
++            gone = undone(ws, tip)
++            new = faults(st, gone)
++            if new:
++                quarantine(ws, st, new, tip, gone, now)
++            if st.get("airlock"):
++                come_back(ws, st, tip, gone, now)
++            if st.get("airlock"):
++                latecomers(ws, st, gone, now)
++    except Exception as e:      # what is held stays held; a revert not planned for yet is looked at again on the next call
++        ws.event("step_failed", flow="airlock", error=f"{type(e).__name__}: {e}"[:400])
++    return json.dumps(st.get("airlock"), sort_keys=True) != was
++
++
++def waits_on(ws, st, item_id) -> list:
++    """The tasks this one waits for: each as what stands for it now, without those it was let go ahead of."""
++    waived = st["items"][item_id].get("waived", [])
++    return [current(st, x) for x in (descriptor(ws, item_id) or {}).get("deps") or []
++            if x not in waived and current(st, x) in st["items"]]
++
++
++def behind(ws, st, item_id) -> set:
++    """Every task this one waits for, directly or through those it waits for."""
++    seen, todo = set(), [item_id]
++    while todo:
++        more = set(waits_on(ws, st, todo.pop())) - seen
++        seen |= more
++        todo += more
++    return seen
++
++
++def quarantine(ws, st, new, tip, gone, now):
++    """Act on the landed changes `new` ({commit: task}), found reverted: plan, hold what the plan quarantines, and tell
++    each task it names. A plan that cannot be made is not tried again: what waits for them is held all the same
++    (`latecomers`), and whoever runs the hub hears of it. Only a git that failed is asked again."""
++    try:
++        found = plans(ws, st, new, tip, gone)
++    except HamError:
++        raise
++    except Exception as e:
++        found = []
++        ws.event("step_failed", flow="airlock", error=f"no plan for {', '.join(new.values())}, so only the tasks that "
++                                                      f"wait for them are held: {type(e).__name__}: {e}"[:400])
++    air = st.setdefault("airlock", {"roots": [], "quarantine": {}})
++    air["roots"] += [{"id": c, "kind": "commit", "task": t} for c, t in new.items()]
++    # The unfinished tasks each reverted one waits for: such a one, done again on top of it, is not held for it, nor is
++    # what is built on it only through that one. Else neither could ever go on.
++    before = {c: {x for x in behind(ws, st, t) if st["items"][x]["state"] not in SETTLED} for c, t in new.items()}
++    for plan in found:
++        reached: dict = {"quarantine": {}, "recheck": {}, "warn": {}}       # of each: task -> {commit: why, in words}
++        free: dict = {}                             # task -> {commit: why it is not held for it, in words}
++        for kind in reached:
++            for i, x in plan[kind].items():
++                for r in x["reasons"]:              # the first one given for a commit is said
++                    c, to = r["root"], kind
++                    first = next((t for t in r["path"] if t in before[c]), None) if kind == "quarantine" else None
++                    if first:
++                        to = "warn"
++                        free.setdefault(i, {}).setdefault(c, f"{new[c]} can only be done again after "
++                                                             f"{'it' if first == i else first}")
++                    reached[to].setdefault(i, {}).setdefault(c, because(r))
++        for i, why in reached["quarantine"].items():            # held for a commit, it is not also told of it
++            for c in why:
++                reached["warn"].get(i, {}).pop(c, None)
++        reached["warn"] = {i: why for i, why in reached["warn"].items() if why}
++        for i, why in reached["quarantine"].items():
++            hold(ws, st, i, why, gone, now)
++        for i, why in reached["recheck"].items():
++            messages.append(ws, i, "hub", "note", f"To check again: {reverts_text(ws, st, why, gone)}. It was finished "
++                            "on top of that work and stays as it is; nothing is held. See that it still does what it "
++                            "should without it.", now)
++        for i, why in reached["warn"].items():
++            said = [words for c, words in free.get(i, {}).items() if c in why]
++            messages.append(ws, i, "hub", "note", f"To know: {reverts_text(ws, st, why, gone)}. It is not held for that: "
++                            f"{'; '.join(said) or 'nothing says that it was built on that work'}.", now)
++        for root in plan["roots"]:
++            i, c = root["task"], root["id"]
++            hit = {kind: [t for t, why in tasks.items() if c in why] for kind, tasks in reached.items()}
++            ws.event("task_reverted", task=i, commit=c, revert=gone[c], **hit)
++            said = [f"{words}: {some(hit[kind], 20)}." for kind, words in (
++                ("quarantine", "On hold until it is there again"), ("recheck", "Finished on top of it, to check again"),
++                ("warn", "Told of it, and not held for it")) if hit[kind]]
++            messages.append(ws, i, "hub", "note", f"Its commit {c[:12]} was reverted on ham/main, by {gone[c][:12]}. "
++                            f"{' '.join(said) or 'Nothing else on the board was built on it.'} `ham task reopen {i}` "
++                            "has it done again.", now)
++
++
++def latecomers(ws, st, gone, now):
++    """Hold the tasks that wait for a reverted one and that no plan names: those posted, or opened again, since. One
++    that is being done again is waited for as any other."""
++    air, items = st["airlock"], st["items"]
++    roots = [r for r in air["roots"] if (items.get(r["task"]) or {}).get("state") == "completed"]
++    for item_id, item in sorted(items.items()) if roots else ():
++        if item["state"] in LIVE and item_id not in air["quarantine"]:
++            waits = waits_on(ws, st, item_id)
++            why = {r["id"]: f"waits for {r['task']}" for r in roots if r["task"] in waits}
++            if why:
++                hold(ws, st, item_id, why, gone, now)
++
++
++def because(reason) -> str:
++    """One path of a plan in words, from the task back to the reverted one: `waits for T005, which touches files T001
++    changed (calc.py)`."""
++    return ", which ".join(f"waits for {e['dst']}" if e["kind"] == "depends_on" else
++                           f"touches files {e['dst']} changed ({some(e.get('files', []))})"
++                           for e in reversed(reason["edges"]))
++
++
++def reverts_text(ws, st, why, gone) -> str:
++    """What was reverted and how a task was built on it; `why` is {reverted commit: the words of `because`}."""
++    task = {r["id"]: r["task"] for r in st["airlock"]["roots"]}
++    said = [f"{task[c]} ({(descriptor(ws, task[c]) or {}).get('title', '')}) was reverted on ham/main ({c[:12]}"
++            + (f", by {gone[c][:12]}" if c in gone else "") + f"), and this task {words}" for c, words in why.items()]
++    return "; ".join(said[:6]) + (f"; and {len(said) - 6} more" if len(said) > 6 else "")
++
++
++def hold(ws, st, item_id, why, gone, now):
++    """Hold one unfinished task for the reverted commits in `why` ({commit: how it was built on it}), and say so on it.
++    A lease under way is not taken back: what is handed in under it waits."""
++    held = st["airlock"]["quarantine"]
++    roots = [*held.get(item_id, {}).get("roots", []), *why]
++    held[item_id] = {"state": st["items"][item_id]["state"], "roots": roots, "reasons": [{"root": c} for c in roots]}
++    names, busy = airlocked(ws, st, item_id), any(
++        r.get("item") == item_id and r["state"] == "leased" for r in st["tasks"].values())
++    ws.event("task_quarantined", task=item_id, reverted=names)
++    messages.append(ws, item_id, "hub", "note",
++                    f"On hold: {reverts_text(ws, st, why, gone)}. Nobody is given this task, and no change made for it "
++                    f"lands, until {some(names)} {'is' if len(names) == 1 else 'are'} on ham/main again; then it goes on "
++                    "by itself. " + ("Whoever is at work on it can finish and hand it in as usual: it waits here. "
++                                     if busy else "")
++                    + f"`ham task answer {item_id} --text …` lets it go on before that; `ham task cancel {item_id}` "
++                    "drops it.", now, urgent=busy)
++
++
++def come_back(ws, st, tip, gone, now):
++    """Let go of what was held for reverted work that is on ham/main again: its commit is no longer undone there, or
++    what stands for its task has landed anew."""
++    air, items = st["airlock"], st["items"]
++
++    def anew(c, task):
++        parts = [items.get(i) or {} for i in standing(st, task)]        # but for one given up, all of them have landed
++        return parts[-1].get("state") == "completed" and all(
++            x.get("state") == "completed" and own_commit(x) != c and own_commit(x) not in gone
++            for x in parts if x.get("state") not in ("failed", "canceled"))
++
++    itself = {r["id"] for r in air["roots"] if r["id"] not in gone
++              and git_rc(ws.root, "merge-base", "--is-ancestor", r["id"], tip)[0] == 0}
++    back = [r["id"] for r in air["roots"] if r["id"] in itself or anew(r["id"], r["task"])]
++    if not back:
++        return
++    for r in air["roots"]:
++        if r["id"] in itself and (items.get(current(st, r["task"])) or {}).get("state") != "completed":
++            # Its task was opened to be done again, and the first commit came back before that: what was held for it
++            # does not wait for a second one, nor for that task to be dropped.
++            for item_id, x in air["quarantine"].items():
++                if r["id"] in x["roots"]:
++                    waive(ws, st, item_id, [r["task"]])
++    got = airlock.resolve_quarantine(air, back)
++    for item_id in got["release"]:
++        names = airlocked(ws, st, item_id)
++        if names:                                   # not one canceled meanwhile
++            go_on(ws, st, item_id, f"{some(names)} {'is' if len(names) == 1 else 'are'} on ham/main again", "hub", now)
++    air.update(roots=[r for r in air["roots"] if r["id"] not in back], quarantine=got["held"])
++    if not air["roots"]:
++        st.pop("airlock")
++
++
++def waive(ws, st, item_id, names):
++    """The task waits for the tasks `names` no longer, nor for what stands for them now."""
++    item, those = st["items"][item_id], {current(st, x) for x in names}
++    item["waived"] = sorted({*item.get("waived", []), *(x for x in (descriptor(ws, item_id) or {}).get("deps") or []
++                                                        if current(st, x) in those)})
++
++
++def let_go(ws, st, item_id, names, by, now):
++    """One held task goes on without the reverted tasks `names`, as `by` decided (`answer`): for this one alone, it is
++    as if they were there again. What else waits for them stays held, and the note says which."""
++    air = st["airlock"]
++    waive(ws, st, item_id, names)
++    others = [i for i in air["quarantine"] if i != item_id and not set(names).isdisjoint(airlocked(ws, st, i))]
++    why = f"{'a person' if by == 'human' else by} lets it go on without {some(names)}" + (
++        f". Others still on hold for {some(names)}: {some(others, 20)}" if others else "")
++    got = airlock.resolve_quarantine({"roots": air["roots"], "quarantine": {item_id: air["quarantine"][item_id]}},
++                                     [r["id"] for r in air["roots"] if r["task"] in names])
++    if got["release"]:
++        go_on(ws, st, item_id, why, by, now)
++        return
++    air["quarantine"].update(got["held"])
++    messages.append(ws, item_id, "hub", "note", f"Still on hold for {some(airlocked(ws, st, item_id))}: {why}.", now)
++
++
++def go_on(ws, st, item_id, why, by, now):
++    """One held task is let go."""
++    st["airlock"]["quarantine"].pop(item_id, None)
++    (st["items"][item_id].get("gate") or {}).pop("since", None)     # nobody was asked for its review meanwhile
++    ws.event("task_unquarantined", task=item_id, by=by)
++    messages.append(ws, item_id, "hub", "note", f"No longer on hold: {why}.", now)
++
++
++def plans(ws, st, new, tip, gone) -> list:
++    """What airlock.py makes of the reverted landed changes `new` ({commit: task}), from the board and the history of
++    ham/main. One plan for them all, unless some work rests on one of the reverts and not on another."""
++    tasks, states = facts(ws, st, gone, new)
++    rests = {i: t.get("landed") or t.get("base") for i, t in tasks.items()}         # the commit its work rests on
++    history = ancestry(ws, tip, {c for c in rests.values() if c} | {gone[c] for c in new})
++    landed = {t["landed"]: i for i, t in tasks.items() if t.get("landed")}
++    files = landed_files(ws, [c for c in landed if c in history])
++    later: dict = {}                                # the commit that reverts -> the tasks whose work rests on it
++    groups: dict = {}                               # those tasks -> the reverted commits they are the same for
++    out = []
++    for revert in {gone[c] for c in new}:
++        above = {revert}
++        for c in reversed(history):                 # the oldest first
++            if not above.isdisjoint(history[c]):
++                above.add(c)
++        later[revert] = frozenset(i for i, c in rests.items() if c in above)
++    for c in new:
++        groups.setdefault(later[gone[c]], []).append(c)
++    for after, roots in groups.items():
++        # What rests on a revert has the reverted commit among its ancestors all the same, and airlock.py knows no
++        # reverts. It is given without its files, so that only a task it waits for can make it built on that commit.
++        commits = {c: {"parents": p} for c, p in history.items()}
++        for c, i in landed.items():
++            if c in commits:
++                commits[c].update(task=i, files=[] if i in after else files.get(c, []))
++        graph = airlock.ProvenanceGraph.from_board_state(
++            {i: {**t, "scope": []} if i in after else t for i, t in tasks.items()}, commits)
++        out.append(airlock.plan_quarantine(graph, roots, states))
++    return out
++
++
++def facts(ws, st, gone, new) -> tuple[dict, dict]:
++    """({task: what airlock.py reads of it}, {task: its state}) for the whole board: what each waits for, the commit it
++    began from or landed, and the files it touches, which are those of the change handed in or, while an agent is at
++    work, those its node has told of (`blocking`)."""
++    beats, tasks, states = ws.read_json(ws.p("local", "live.json"), {}), {}, {}
++    for i, x in st["items"].items():
++        rec, state, own = st["tasks"].get(f"{i}.do") or {}, x.get("then", x["state"]), own_commit(x)
++        t = {"deps": waits_on(ws, st, i), "scope": norm_scope((descriptor(ws, i) or {}).get("scope"))}
++        if state == "open" and rec.get("state") == "leased":
++            state, t["base"], beat = "working", rec.get("base"), beats.get(f"{i}.do") or {}
++            told = beat.get("files") if beat.get("lease") == rec.get("lease") else None
++            t["scope"] = blocking(ws, st, i, beats)[0] or told or []
++        elif state in ("checking", "review", "integrating") or state == "open" and rec.get("state") == "submitted":
++            state, at = ("working", rec) if state == "open" else (state, x)
++            t["base"] = at.get("base")
++            if at.get("base") and at.get("sub"):
++                t["scope"] = changed(ws.root, at["base"], at["sub"])
++        elif state == "completed" and own in gone and own not in new:
++            state = "canceled"                      # reverted before this, and planned for then: its work is not there
++        elif state == "completed" and own:
++            t.update(base=x.get("base"), landed=own)
++        elif state == "completed":                  # it made no commit, and rests on the one it was compared with
++            t["base"] = x.get("landed") or x.get("base")
++        tasks[i], states[i] = t, state
++    return tasks, states
++
++
++def ancestry(ws, tip, wanted) -> dict:
++    """{commit: its parents} on ham/main at `tip`, the newest first, as far back as the last of the commits `wanted`."""
++    out, left = {}, set(wanted)
++    for ln in git(ws.root, "rev-list", "--topo-order", "--parents", tip).splitlines():
++        c, *parents = ln.split()
++        out[c] = parents
++        left.discard(c)
++        if not left:
++            break
++    return out
++
++
++def landed_files(ws, commits) -> dict:
++    """{commit: the files it changed}, from one `git log`."""
++    out, files = {}, []
++    bits = iter(git(ws.root, "log", "--no-walk=unsorted", "-z", "--name-status", "--no-renames", "--format=%H", *commits,
++                    raw=True).split("\0") if commits else ())
++    for x in bits:
++        x = x.strip("\n")
++        if len(x) >= 40:
++            files = out.setdefault(x, [])
++        elif x:                                     # `M`, `A`, `D`: the path comes next
++            files.append(next(bits, ""))
++    return out
++
++
+ # --------------------------------------------------------------------------- changes that meet
+ 
+ _REPLAYED: dict = {}        # (commit, commit) -> the files they conflict in: a pair is merged once
+@@ -3490,7 +3905,7 @@ def reviews(hub, st, now):
+         wait_anew(st)
+         return
+     for item_id, item in sorted(st["items"].items()):
+-        if item["state"] != "review" or not item.get("gate"):
++        if item["state"] != "review" or not item.get("gate") or airlocked(ws, st, item_id):
+             continue
+         try:
+             if gated(ws, item_id, item):        # if not, config.toml has changed: `advance` sends it on
+@@ -3718,8 +4133,10 @@ def running_text(c, item_id, now) -> tuple[str, bool]:
+ def line_up(ws, st) -> list:
+     """The changes that wait for the hub, in groups, in the order `work` takes them: an accepted one that is to land
+     first, then those that go through the merge queue, a batch together, then the rest one at a time. A forecast:
+-    `batch` may take more at once, or fewer after a failure. Those that wait for the run's owner are not in it."""
+-    waiting = [(i, x) for i, x in sorted(st["items"].items()) if x["state"] in newcomers.WAITING and not is_held(x)]
++    `batch` may take more at once, or fewer after a failure. Those that wait for the run's owner, or for a reverted task
++    to be back, are not in it."""
++    waiting = [(i, x) for i, x in sorted(st["items"].items()) if x["state"] in newcomers.WAITING and not is_held(x)
++               and not airlocked(ws, st, i)]
+     size = max(1, int(ws.cfg["board"].get("batch", 8)))
+     landing = [i for i, x in waiting if x["state"] == "integrating"]
+     queue = [i for i, x in waiting if x["state"] == "checking" and not alone(x)
+@@ -3773,10 +4190,14 @@ def rows(ws, st) -> list:
+     resting = {r.get("item"): r["not_before"] for r in st["tasks"].values()     # its lease ran out a moment ago
+                if r["state"] == "open" and r.get("not_before", 0) > time.time()}
+     beats = ws.read_json(ws.p("local", "live.json"), {})       # the hub's alone: elsewhere a scope shows as declared
++    lost = {r["task"] for r in (st.get("airlock") or {}).get("roots", [])} if ws.cfg["board"].get("airlock") else ()
+     for item_id in sorted(st["items"]):
+         item, d = st["items"][item_id], descriptor(ws, item_id) or {}
+-        holder = holders.get(item_id)
+-        blocks = f"waits for the owner: ham task show {item_id}" if is_held(item) else blocking_text(ws, st, item_id, beats) \
++        holder, gone = holders.get(item_id), airlocked(ws, st, item_id)
++        blocks = f"waits for the owner: ham task show {item_id}" if is_held(item) else \
++            f"on hold: {some(gone)} {'was' if len(gone) == 1 else 'were'} reverted" if gone else \
++            "reverted on ham/main" if item_id in lost and item["state"] == "completed" else \
++            blocking_text(ws, st, item_id, beats) \
+             if holder or item["state"] in ("checking", "review", "integrating") else ""
+         waits = [current(st, x) for x in d.get("deps", []) if st["items"].get(current(st, x), {}).get("state")
+                  != "completed" and x not in item.get("waived", [])]
+@@ -3784,6 +4205,7 @@ def rows(ws, st) -> list:
+         if state == "open" and item.get("defer_until"):         # until the hub's next step wakes it
+             state = "deferred until " + time.strftime("%Y-%m-%d %H:%M", time.localtime(item["defer_until"]))
+         elif state == "open":
++            waits = list(dict.fromkeys([*gone, *waits])) if gone else waits
+             state = "waiting on " + ", ".join(waits) if waits else "rework" if item["attempt"] and item["why"] else "open"
+         stage, doing = where.get(item_id) or ("", waits_text(st, waits, where) if item["state"] == "open" and waits else "")
+         if d.get("kind") in HOUSEKEEPING and state == "completed":
+diff --git a/hamstercule/hub.py b/hamstercule/hub.py
+index 89dd8d2..f9a1b00 100644
+--- a/hamstercule/hub.py
++++ b/hamstercule/hub.py
+@@ -70,6 +70,7 @@ ABOUT_A_TASK = {"task_approved", "task_asked", "task_answered", "task_canceled",
+                 "task_completed", "task_sent_back", "task_failed", "submitted", "task_nearby",
+                 "task_clash", "task_overlap", "task_outside_scope", "task_flagged", "task_superseded",
+                 "task_duplicate", "task_deferred", "task_woke", "lease_released",
++                "task_reverted", "task_quarantined", "task_unquarantined",
+                 "review_asked", "task_reviewed", "review_skipped", "agent_activity"}
+ 
+ 
+@@ -290,6 +291,11 @@ def log_line(e) -> str | None:
+         "task_duplicate": f"{who} proposed {task} again; noted on it, not added",
+         "task_deferred": f"{task} deferred" + (f" until {time.strftime('%Y-%m-%d %H:%M', time.localtime(e['until']))}"
+                                                if e.get("until") else ": woken"),
++        "task_reverted": f"{task} was reverted on ham/main ({str(e.get('commit'))[:8]}): {len(e.get('quarantine') or [])} "
++                         f"task(s) built on it on hold, {len(e.get('recheck') or [])} finished to check again "
++                         f"(`ham task show {task}`)",
++        "task_quarantined": f"{task} is on hold: {', '.join(e.get('reverted') or [])} was reverted (`ham task show {task}`)",
++        "task_unquarantined": f"{task} is no longer on hold",
+         "checked": f"{task} check `{e.get('name')}` " + ("passed" if e.get("ok") else "FAILED") + f" in {e.get('seconds', 0)}s",
+         "review_asked": f"{task} passed, and waits for a review by another model family than {e.get('family')}",
+         "task_reviewed": f"{task} reviewed by {who}: {e.get('verdict')}",
+@@ -941,6 +947,8 @@ class Hub:
+         m = team["members"].get(node) or {}
+         if m.get("release_until", 0) > now:
+             return False
++        if rec.get("item") and board.airlocked(self.ws, st, rec["item"]):
++            return False                        # on hold: what it was built on was reverted (board.contain)
+         cap = rec.get("cap")
+         if rec.get("not_before", 0) > now and rec.get("not_before_node") in (None, node):
+             return False                        # its last lease ran out a moment ago (see `expire`), or this node
+@@ -1334,6 +1342,8 @@ class Hub:
+         self.asking[node] = (now, 0 if gate or inline else want)
+         full = lambda: bool(gate) or len(held) >= want or owned >= self.cfg("max_leases")
+         kept = False                                    # does dispatch leave the open tasks to other nodes for now?
++        if not full():
++            board.contain(self.ws, turn.board, now)     # what was reverted since the last step holds tasks from here on
+         for tid, why, takes in () if full() else self.offers(turn, node, now, inline):
+             if full():
+                 break
+diff --git a/hamstercule/templates/config.toml b/hamstercule/templates/config.toml
+index ad5f604..9b7518e 100644
+--- a/hamstercule/templates/config.toml
++++ b/hamstercule/templates/config.toml
+@@ -273,6 +273,10 @@ verifier_minutes = 20
+ #                              # milestones) is scored for its task, and what concerns it waits in `ham feed` (feed.py)
+ # feed_ab = false              # true: as `feed`, but hidden from half of the do tasks (T001, T002, T004, T007 ...:
+ #                              # arm `feed`), so that `ham metrics` can compare the two
++# airlock = false              # true: when a landed task is reverted on ham/main (`git revert`), the unfinished tasks
++#                              # built on it are neither handed out nor landed until it is there again (its revert
++#                              # reverted, or the task done again after `ham task reopen`), or until a person lets one
++#                              # go on with `ham task answer`. A note on each says why; other tasks go on (airlock.py)
+ # [board.checks]
+ # tests = "python3 -m pytest -q"
+ # train = { cmd = "python3 train.py --smoke", compute = "gpu", vram_gb = 6, timeout = 600 }   # on the cluster
+diff --git a/hamstercule/ws.py b/hamstercule/ws.py
+index d2e24df..99e47e8 100644
+--- a/hamstercule/ws.py
++++ b/hamstercule/ws.py
+@@ -65,7 +65,7 @@ DEFAULTS = {
+               "acceptance_after": 5, "acceptance_range": [0.5, 2.0],
+               "seed_files": 5, "seed_symbols": 3, "seed_ab": False, "codemap": True, "codemap_ab": False,
+               "context_skill": True, "context_skill_ab": False, "context": False, "context_ab": False,
+-              "feed": False, "feed_ab": False,
++              "feed": False, "feed_ab": False, "airlock": False,
+               "dispatch": {"enabled": False, "soft_reserve_seconds": 60, "bandit": False, "affinity": {}},
+               "review_gate": {"enabled": False, "on_hot": True, "on_hard": False, "wait_alternate_seconds": 120},
+               "topology": {"enabled": False, "multi_file_threshold": 3, "min_subagents": 2, "max_subagents": 6}},
