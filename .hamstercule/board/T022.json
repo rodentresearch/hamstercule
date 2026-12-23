@@ -1,0 +1,27 @@
+{
+ "id": "T022",
+ "title": "Integrate multi-harness node pool, (role/kind/difficulty) model routing, and opt-in autoscaling into ham agent",
+ "body": "Wire hamstercule/routing.py and hamstercule/autoscale.py (plus per-node copies from T017) into hamstercule/node.py, hamstercule/drive.py, and hamstercule/cli.py so a single Hamstercule node can manage multiple harnesses (e.g. claude, codex, agy), pick different models/efforts/harnesses per task (role, kind, difficulty), and dynamically scale worker and subagent counts based on queue depth, quota mode, and local RAM/CPU.\n\nRequirements:\n1. Fully opt-in and local-only: existing single-harness nodes and static --parallel behavior must remain completely unchanged unless the user enables --harnesses / --autoscale or adds routing/harness_budgets/autoscale to .ham-node/node.json.\n2. Multi-harness pool: probe and run each configured harness inside its own sandboxed drive.run_task(), passing the resolved model, effort, and local copies limit from routing.resolve_route().\n3. Rate-limit isolation: if one harness (e.g. codex or agy) reports a usage/rate limit, put ONLY that harness on cooldown in the local pool and let healthy/unlimited harnesses (e.g. claude) keep taking tasks and scaling up.\n4. Cross-harness ham copy: allow optional --harness <name> on ham copy (validated against the node configured harness pool; rejected if not configured on that node) so large tasks can mix subagents cleanly.\n5. Add comprehensive integration tests in tests/test_multi_harness.py (mocking harness processes cleanly so no external CLIs or network calls are needed).",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T017",
+  "T020",
+  "T021"
+ ],
+ "posted_by": "human",
+ "posted": 1797998585,
+ "scope": [
+  "hamstercule/node.py",
+  "hamstercule/drive.py",
+  "hamstercule/cli.py",
+  "tests/test_multi_harness.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "ham agent supports opt-in --harnesses claude,codex,agy (and local node.json routing/harness_budgets/autoscale config), defaulting to the exact existing single-harness static --parallel behavior when unset",
+  "For each claimed task, the node resolves (harness, model, effort, copies) via hamstercule/routing.py and launches that harness with its resolved model, effort, and local WorkerCopies budget",
+  "When --autoscale (or node.json autoscale=true) is enabled, the node dynamically adjusts active worker slots per harness and per-task copy budgets via hamstercule/autoscale.py and backs off any harness that hits a rate limit without pausing other harnesses",
+  "ham copy optionally accepts --harness <name> (within the node allowed harness pool) so a worker can spawn cross-harness subagents locally, while teammates nodes without this config remain 100% unaffected"
+ ]
+}

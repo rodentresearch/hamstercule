@@ -93,6 +93,10 @@ prover_minutes = 45          # wall-clock guidance given to provers, compute inc
 verifier_minutes = 20
 
 [models]
+worker = { model = "opus", effort = "high" }
+prover = { model = "opus", effort = "high" }
+verifier = { model = "opus", effort = "high" }
+orchestrator = { model = "sonnet", codex_model = "gpt-6-luna", agy_model = "flash", effort = "low" }
 # Optional per-role model and effort, used by the drivers. Roles of the rounds: planner, reviewer, prover, verifier,
 # writer, final_auditor. Roles of the task board: worker, steward (triage), scout, intake,
 # orchestrator (steer), brainstormer (brainstorm), architect (blueprint), analyst (feedback). And
@@ -333,3 +337,8 @@ steer = true
 # higher up would take every [drive] key below it into itself.
 # [drive.codex]
 # args = ["-c", 'web_search="live"']
+
+[board.effort]
+easy = "medium"
+medium = "high"
+hard = "max"

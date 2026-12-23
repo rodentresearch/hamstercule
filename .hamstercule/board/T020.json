@@ -1,0 +1,21 @@
+{
+ "id": "T020",
+ "title": "Add opt-in (role, kind, difficulty) to (harness, model, effort, copies) routing module",
+ "body": "First building block for smart multi-harness and per-task model routing in Hamstercule.\n\nCreate a pure, self-contained, stdlib-only module hamstercule/routing.py that lets a node (and optionally a run config) decide WHICH installed harness (claude, codex, agy, gemini, etc.), WHICH model, WHICH effort, and HOW MANY local subagent copies to use for a given task.\n\nDesign requirements:\n1. RouteRule and RoutingPolicy dataclasses parsed from plain dicts (compatible with both .ham-node/node.json local overrides and config.toml [models]/[routing]):\n   - Match keys: role (worker/prover/verifier/orchestrator/steward/...), kind (do/research/review/...), difficulty (easy/medium/hard), each optional (None or \"*\" = wildcard).\n   - Action fields: harness (or ordered list of preferred harnesses), model, effort, copies (optional int).\n   - Specificity scoring: more specific rules (role + kind + difficulty) win over partial/wildcard rules; deterministic tie-breaking by declaration order.\n2. resolve_route(policy, task_meta, available_harnesses, harness_families=None, cooling_down=None, avoid_family=None, defaults=None) -> RouteDecision:\n   - Respects available_harnesses (only picks an installed/enabled harness) and skips harnesses in cooling_down unless all are cooling down.\n   - Respects avoid_family when another eligible harness from a different family is available.\n   - Returns structured RouteDecision(harness, model, effort, copies, matched_rule, fallback_reason).\n3. Strict input validation rejecting unknown types, negative copies, or empty harness pools cleanly.\n\nKeep this module pure and self-contained (integration into node.py/drive.py/cli.py is a follow-up task). Add thorough unit tests in tests/test_routing.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797998585,
+ "scope": [
+  "hamstercule/routing.py",
+  "tests/test_routing.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "hamstercule/routing.py is stdlib-only and resolves (role, kind, difficulty, avoid_family) against a local node routing policy and run defaults to pick (harness, model, effort, copies)",
+  "Supports rule precedence from most-specific (role+kind+difficulty) down to wildcard fallbacks, e.g. routing research tasks to agy/gemini, hard coding to claude/opus, easy coding to claude/sonnet, and review/verify to a different family (codex) when avoid_family matches",
+  "Automatically falls back to the next eligible installed harness when the preferred harness is absent, disabled, or currently rate-limited/cooling down",
+  "tests/test_routing.py verifies specificity precedence, family-diversity avoidance, cooldown fallback, invalid rule validation, and lossless JSON/TOML policy parsing"
+ ]
+}

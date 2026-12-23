@@ -1,0 +1,21 @@
+{
+ "id": "T021",
+ "title": "Add opt-in queue-, quota-, and resource-aware dynamic worker & subagent autoscaler module",
+ "body": "Second building block for Hamstercule dynamically deciding how many agents and subagents to spawn per harness on a member machine.\n\nCreate a pure, self-contained, stdlib-only module hamstercule/autoscale.py providing:\n1. HarnessBudget dataclass: name, min_workers (default 0), max_workers, quota_mode (\"unlimited\" | \"metered\"), max_copies (int), ram_mb_per_worker (default 512), cooldown_until (float timestamp).\n2. HostResources dataclass + probe_resources() helper (reads Linux /proc/meminfo MemAvailable + os.cpu_count() with safe fallback when unavailable, keeping configurable reserve_ram_mb and reserve_cpus so the user workstation never freezes).\n3. Autoscaler class with decide(queue_by_difficulty, active_by_harness, resources, now, budgets) -> ScalePlan:\n   - Computes target_workers[harness] and recommended_copies(harness, difficulty) cleanly.\n   - Prioritizes unlimited harnesses for bursting on deep queues and hard/large tasks; scales down gently with configurable hold_seconds hysteresis so workers do not flap.\n   - Backs off any harness on rate-limit cooldown without starving healthy harnesses.\n   - Never exceeds total RAM headroom, CPU headroom, or node max_total_workers cap.\n4. Lossless JSON snapshot/diagnostics (to_dict()) so ham status / agent logs can explain why it scaled up or down.\n\nKeep this module pure and self-contained (integration into node.py/cli.py is a follow-up task). Add comprehensive tests in tests/test_autoscale.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1797998585,
+ "scope": [
+  "hamstercule/autoscale.py",
+  "tests/test_autoscale.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "hamstercule/autoscale.py is stdlib-only and computes target worker concurrency per harness plus per-task subagent copy budgets from queue depth, task difficulties, host free RAM/CPU, and per-harness quota mode (unlimited vs metered vs cooling_down)",
+  "Unlimited harnesses burst up to their configured cap (bounded by free RAM per worker and CPU headroom) when many tasks or hard tasks are queued, while metered harnesses stay within their conservative cap and rate-limited harnesses back off cleanly",
+  "Hysteresis / damping prevents slot flapping on transient queue dips or noisy RAM readings, and pure host_resources() inspects /proc/meminfo & os.cpu_count() with safe cross-platform fallbacks",
+  "tests/test_autoscale.py covers burst scaling on large queues, RAM/CPU cap clamping, unlimited vs metered harness weighting, rate-limit backoff and recovery, per-task subagent copy allocation for hard vs easy tasks, and hysteresis stability"
+ ]
+}

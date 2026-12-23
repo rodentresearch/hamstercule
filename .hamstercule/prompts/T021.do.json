@@ -1,0 +1,15 @@
+{
+ "id": "T021.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T021/report.md"
+ },
+ "ctx": {
+  "item": "T021",
+  "part": "do",
+  "kind": "do",
+  "title": "Add opt-in queue-, quota-, and resource-aware dynamic worker & subagent autoscaler module",
+  "difficulty": "medium"
+ }
+}
