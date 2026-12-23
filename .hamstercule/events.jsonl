@@ -971,3 +971,4 @@
 {"t": 1797999119, "event": "compute_job", "job": "Jca923a7b990d", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T021.do"}
 {"t": 1797999119, "event": "compute_job", "job": "J2910d8f49ad7", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T021.do"}
 {"t": 1797999119, "event": "compute_job", "job": "Jec61f4dfd38a", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T021.do"}
+{"t": 1797999127, "event": "compute_done", "job": "Jec61f4dfd38a", "executor": "pve1-gpu", "exit": 1}
