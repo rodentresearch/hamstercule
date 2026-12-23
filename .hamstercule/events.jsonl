@@ -36,3 +36,4 @@
 {"t": 1797995341, "event": "checked", "task": "T002", "name": "quick", "ok": true, "seconds": 9.8}
 {"t": 1797995341, "event": "task_completed", "task": "T002", "by": "swiftie-f9cb8e7a", "commit": "4c5aa4b7d2e168ca086f5659bc9a6c6b69350ce6"}
 {"t": 1797995341, "event": "seed_scored", "task": "T002", "files": ["hamstercule/service.py", "plan.md", "ONBOARDING.md", "INFO.md", "tests/test_fix_f.py"], "changed": ["hamstercule/service.py"], "recall5": 1.0, "hit": true, "off": false}
+{"t": 1797995383, "event": "invited", "who": "drewshulman63"}
