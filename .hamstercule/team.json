@@ -2,5 +2,6 @@
  "proto": 2,
  "remote": "ham-code",
  "members": {},
- "serves_code": true
+ "serves_code": true,
+ "url": "https://ham-hub.tailcddb3e.ts.net:9443"
 }
