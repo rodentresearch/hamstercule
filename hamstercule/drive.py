@@ -1,6 +1,7 @@
 """Headless agents: one task, one agent process (Claude Code, Codex, Antigravity, Gemini CLI, OpenCode or a
-command of the member's own), run with no permission prompts: inside a bubblewrap sandbox that can write only the
-task's worktree (the default for a node's agents), or, when its member says `--no-sandbox`, as the member's own user.
+command of the member's own), run with no permission prompts: inside a sandbox (bubblewrap, or macOS's Seatbelt) that
+can write only the task's worktree and what `sandbox` names (the default for a node's agents), or, when its member says
+`--no-sandbox`, as the member's own user.
 
 Every task is one prompt file. A known agent program is given the file's text itself, which opens with the same
 words for every task so that a provider's prompt cache can reuse them; a command of the member's own is given
@@ -69,6 +70,11 @@ class Harness:
     # command (Antigravity's ~/.gemini/antigravity-cli/bin/agentapi): in the sandbox each agent has a private copy,
     # writable, so its commands run, and nothing an agent leaves there reaches a session outside the sandbox.
     scratch: tuple = ()
+    # macOS can give no private copy (`seatbelt`): there `copies` and `scratch` are read-only where they lie, but for
+    # these files, without which the program does not run, and names that start with theirs (a lock, the next version).
+    # An agent writes the member's own, and a later session outside the sandbox does as they say (~/.claude.json names
+    # MCP servers to start).
+    shared: tuple = ()
     passes: tuple = ()              # host variables it needs inside the sandbox besides the shared ones (ENV_*)
     # The hosts it cannot work without, for a sandbox whose network is closed (egress.allowlist): only what its vendor
     # documents or a run of it here showed. Empty: not known, and then its member has to name them. `connected` are
@@ -104,6 +110,9 @@ HARNESSES = {h.name: h for h in (
             guarded=("settings.json", "settings.local.json", "CLAUDE.md", "hooks", "plugins", "skills", "agents",
                      "commands", "rules", "keybindings.json", "local"),  # local/: the program, when installed there
             projects="projects", copies=("~/.claude.json",), efforts=CLAUDE_EFFORTS,
+            # It hangs as it starts when it cannot write the first. The others are the login keychain and its lock: its
+            # login is there on macOS, and a refreshed one it cannot save leaves a revoked one, for its member too.
+            shared=("~/.claude.json", "~/Library/Keychains/login.keychain-db", "~/Library/Keychains/.fl"),
             hosts=("api.anthropic.com", "platform.claude.com"),     # the second refreshes its login
             connected=("mcp-proxy.anthropic.com",)),
     # Codex's own sandbox goes with the bypass flag; a `-c sandbox_mode=…` of the member's is taken out with it.
@@ -143,7 +152,8 @@ HARNESSES = {h.name: h for h in (
             # It writes bin/agentapi before each command it runs: read-only (an executable in its state, see
             # `scripts_in`), not one command could run (T163).
             scratch=("~/.gemini/antigravity-cli/bin",),
-            efforts=CLAUDE_EFFORTS),
+            shared=("~/.gemini/antigravity-cli/bin/agentapi",),     # written anew before each command, so what an
+            efforts=CLAUDE_EFFORTS),                                # agent leaves in it is never run later
     Harness("gemini", "gemini", "gemini",
             run=("-p", "{prompt}", "--output-format", "json", "{args}"), model=("--model", "{}"),
             bypass=("--approval-mode", "yolo"), strip=("--approval-mode",),
@@ -294,6 +304,14 @@ TOOLCHAINS = ("~/.local/bin", "~/.local/lib", "~/.local/share/uv/tools", "~/.loc
               "~/.local/share/pnpm", "~/.local/share/fnm", "~/.cache/ms-playwright", "~/.cache/puppeteer")
 CACHES = ("~/.cache", "~/.npm")       # writable, but the task's own (task_cache): nothing one task leaves there
 CACHE_DAYS = 3                        # reaches another; its later attempts reuse it, and it goes once unused this long
+# macOS cannot mount those over the member's own: these variables lead there instead. They are for what lies in
+# ~/Library/Caches on a Mac, and for what programs make in a home directory, which bubblewrap leaves empty and writable:
+# the packages of Go, Cargo, Gradle, pnpm and Yarn, and git's settings (a member's own may have it sign with a key).
+CACHE_ENV = {"XDG_CACHE_HOME": "cache", "npm_config_cache": "npm", "GOCACHE": "cache/go-build",
+             "GOMODCACHE": "cache/go-mod", "CARGO_HOME": "cache/cargo", "GRADLE_USER_HOME": "cache/gradle",
+             "PNPM_HOME": "cache/pnpm", "YARN_GLOBAL_FOLDER": "cache/yarn", "PIP_CACHE_DIR": "cache/pip",
+             "POETRY_CACHE_DIR": "cache/pypoetry", "DENO_DIR": "cache/deno", "COPILOT_CACHE_HOME": "cache/copilot",
+             "CLANG_MODULE_CACHE_PATH": "cache/clang", "GIT_CONFIG_GLOBAL": "gitconfig"}
 
 
 
@@ -394,10 +412,82 @@ SHARED = ("/home/linuxbrew/.linuxbrew",)        # programs installed for everyon
 # they can reach (see guard_self).
 LEVELS = (("full", ()), ("no own /proc", ("--proc",)), ("no own /proc or process numbers", ("--proc", "--unshare-pid")))
 
+# macOS has a sandbox of its own, Seatbelt: `sandbox-exec -p <rules> <command>`. These are the rules every agent gets,
+# before those `seatbelt` makes for it. The last one that matches decides, but a later rule for a whole family of
+# operations (file-write*) does not undo one for a single operation. A name that some macOS does not know would make it
+# refuse them all, hence `defined?`.
+SEATBELT = "/usr/bin/sandbox-exec"
+SEATBELT_TEMP = "^/private/var/folders/[^/]+/[^/]+/T/"          # where macOS gives each user a temporary directory
+# What listens under these names in a temporary directory runs what it is told, or signs with a key, outside the
+# sandbox: an SSH agent (macOS's own is launchd's), tmux, an editor. None can be reached, or moved to where it could be.
+SEATBELT_LISTENERS = [
+    f'#"{top}(com\\.apple\\.launchd\\.|ssh-|tmux-|zellij-|emacs[0-9]|nvim\\.|vscode-git-|vscode-ipc-)"'
+    for top in ("^/private/tmp/", SEATBELT_TEMP)]
+# What programs find in the user's temporary directory and run, its member's and the node's too: the tool that Apple's
+# git, make, clang and python3 stand for, packages that bunx installed, and code that Node (for tsc), tsx, Jest, jiti,
+# Metro, Playwright and Yarn compiled before. An agent's own programs keep theirs in /tmp, its $TMPDIR.
+SEATBELT_RUN = ("xcrun_db", "bunx-", "node-compile-cache", "v8-compile-cache", "tsx-", "jest_", "jiti", "metro-cache",
+                "playwright-transform-cache")
+
+
+def any_case(name) -> str:
+    """A pattern for `name` in capitals and in small letters: a Mac's disk takes CONFIG for config."""
+    return "".join(f"[{c.lower()}{c.upper()}]" if c.isalpha() else c for c in name)
+
+
+SEATBELT_RULES = (
+    "(version 1)", "(allow default)", "(deny file-write*)",
+    "(allow file-write* " + " ".join(f'(literal "/dev/{d}")' for d in (
+        "null", "zero", "tty", "ptmx", "stdout", "stderr", "dtracehelper")) + ' (subpath "/dev/fd"))',
+    # A terminal it opened itself, and none of its member's: reading one takes what is typed there.
+    '(deny file-read-data (regex #"^/dev/ttys"))',
+    '(allow file-read-data file-write* (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))',
+    # The user's own one too: `mktemp` and macOS's libraries take that whatever $TMPDIR says.
+    f'(allow file-write* (subpath "/private/tmp") (regex #"{SEATBELT_TEMP}"))',
+    "(deny file-write* " + " ".join(f"(regex {names})" for names in (
+        *SEATBELT_LISTENERS, *(f'#"{SEATBELT_TEMP}{any_case(name)}"' for name in SEATBELT_RUN))) + ")",
+    # Without this lock macOS opens no keychain, and Claude Code finds no login. The files next to it stay closed: they
+    # name plug-ins that other programs load.
+    '(allow file-write-data (regex #"^/private/var/folders/[^/]+/[^/]+/C/mds/mds\\.lock$"))',
+    '(deny network-outbound (remote unix-socket (subpath "/private/var/run")) '
+    '(remote unix-socket (subpath "/private/var/folders")) (remote unix-socket (subpath "/private/var/tmp")) '
+    + " ".join(f"(remote unix-socket (path-regex {names}))" for names in SEATBELT_LISTENERS) + ")",
+    f'(allow network-outbound (remote unix-socket (path-regex #"{SEATBELT_TEMP}tmp\\.")))',     # of a `mktemp -d`
+    '(allow network-outbound (literal "/private/var/run/mDNSResponder"))',      # host names are looked up there
+    # It sees the machine's other processes, and can neither end, debug nor read (Apple's `heap` does) one not its own.
+    "(deny signal)", "(allow signal (target same-sandbox))",
+    "(if (defined? 'signal-number) (allow signal (signal-number 0)))",          # "is it still running?"
+    "(deny mach-priv-task-port)", "(allow mach-priv-task-port (target same-sandbox))",
+    "(if (defined? 'mach-task-read) (deny mach-task-read))",
+    "(if (defined? 'mach-task-read) (allow mach-task-read (target same-sandbox)))",
+    # Nor read the words and variables one was started with, which hold its member's keys (the node's do): macOS tells
+    # them where either of these two operations is open.
+    '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
+    "(deny process-info-pidinfo)", "(allow process-info-pidinfo (target same-sandbox))",
+    # Ways to have something done outside: Apple events (osascript), a job for launchd, `open`, typing into another
+    # program, `defaults write`, a disk image mounted over a directory; and a hard link, a second name by which a file
+    # could be read or written that is closed under its own.
+    *(f"(if (defined? '{op}) (deny {op}))" for op in (
+        "appleevent-send", "job-creation", "lsopen", "hid-control", "user-preference-write", "file-mount",
+        "file-link")),
+    # Who registers a login item; and the clipboard, which its member copies passwords to and pastes commands from.
+    '(deny mach-lookup (global-name "com.apple.xpc.smd") (global-name "com.apple.pasteboard.1"))',
+    # Apple events (on macOS 27), and requests to start a job that launchd has already (on 26), were seen to get through
+    # all that: so the programs that send them do not run. Nor do those that take git's logins out of the keychain: an
+    # agent could push with its member's. What a program of the agent's own does the same way is not stopped; and
+    # `security`, which Claude Code reads its login with, also gives out the token `gh` keeps there.
+    "(deny process-exec " + " ".join(f'(literal "{p}")' for p in (
+        "/bin/launchctl", "/usr/bin/open", "/usr/bin/osascript", "/usr/bin/osacompile", "/usr/bin/automator",
+        "/usr/bin/shortcuts")) + ' (regex #"/git-credential-[a-z]+$"))',
+)
+# Where people keep the keys and logins to other machines and accounts. bubblewrap shows no home directory at all.
+# Seatbelt could only refuse one, and programs that are refused a file they find there stop (git, at ~/.gitconfig).
+KEY_DIRS = ("~/.ssh", "~/.aws", "~/.gnupg", "~/.kube", "~/.config/gh", "~/.config/hamstercule", "$HAM_CONFIG_DIR")
+
 
 @dataclass(frozen=True)
 class Probe:
-    level: str = ""         # one of LEVELS' names; "" when no sandbox can be had here
+    level: str = ""         # one of LEVELS' names, or "Seatbelt" on macOS; "" when no sandbox can be had here
     drop: tuple = ()
     error: str = ""         # why not, when not
 
@@ -407,11 +497,22 @@ _probed: list = []
 
 def probe_sandbox(fresh=False) -> Probe:
     """Which of LEVELS this machine's bubblewrap runs, tried once per process: each is started with `true` until
-    one works. Not Linux, or no bwrap: none, and why."""
+    one works. On macOS, whether Seatbelt runs `true` under the kinds of rules an agent gets. Another system, or no
+    bwrap: none, and why."""
     if _probed and not fresh:
         return _probed[0]
-    if not sys.platform.startswith("linux"):
-        got = Probe(error="bubblewrap sandboxes run on Linux only")
+    if sys.platform == "darwin":
+        try:                            # with no program's directories, which `seatbelt` would get ready
+            p = subprocess.run([*seatbelt("/private/tmp", h=Harness("probe", "true", "")), "/usr/bin/true"],
+                               capture_output=True, text=True, timeout=20)
+            why = "" if p.returncode == 0 else (p.stderr.strip().splitlines() or [f"exit {p.returncode}"])[-1][:300]
+        except subprocess.TimeoutExpired:       # its own words name the whole command, rules and all
+            why = "it did not finish in 20 s"
+        except OSError as e:
+            why = str(e)
+        got = Probe(error=f"{SEATBELT} cannot make a sandbox here: {why}") if why else Probe("Seatbelt")
+    elif not sys.platform.startswith("linux"):
+        got = Probe(error=f"no sandbox is known here for this system ({sys.platform})")
     elif not shutil.which("bwrap"):
         got = Probe(error="bubblewrap (the `bwrap` command) is not installed here")
     else:
@@ -435,11 +536,22 @@ def probe_sandbox(fresh=False) -> Probe:
     return got
 
 
-HOW_TO_SANDBOX = ("Install bubblewrap (`sudo apt install bubblewrap`, `sudo dnf install bubblewrap` or `sudo pacman -S "
-                  "bubblewrap`) and let it make user namespaces (`sudo sysctl kernel.unprivileged_userns_clone=1`; "
-                  "on Ubuntu 24.04 and later, an AppArmor profile for /usr/bin/bwrap with `userns,` in it). Or run "
-                  "the agents with no sandbox on purpose: `--no-sandbox` on `ham agent` or `ham up`, or on `ham "
-                  "join`, which keeps it for the clone (`\"sandbox\": false` in .ham-node/node.json)")
+def how_to_sandbox() -> str:
+    """How to get a sandbox on this system, or to run the agents without one."""
+    if sys.platform == "darwin":
+        how = (f"Nothing is to be installed: {SEATBELT} is a part of macOS. It cannot start inside another sandbox, so "
+               "run `ham` in a terminal of your own, not from an agent or an app that sandboxes what it runs")
+    elif sys.platform.startswith("linux"):
+        how = ("Install bubblewrap (`sudo apt install bubblewrap`, `sudo dnf install bubblewrap` or `sudo pacman -S "
+               "bubblewrap`) and let it make user namespaces (`sudo sysctl kernel.unprivileged_userns_clone=1`; "
+               "on Ubuntu 24.04 and later, an AppArmor profile for /usr/bin/bwrap with `userns,` in it)")
+    else:
+        how = "Sandboxed agents need Linux, with bubblewrap, or macOS"
+    return (f"{how}. Or run the agents with no sandbox on purpose: `--no-sandbox` on `ham agent` or `ham up`, or on "
+            "`ham join`, which keeps it for the clone (`\"sandbox\": false` in .ham-node/node.json)")
+
+
+HOW_TO_SANDBOX = how_to_sandbox()
 
 
 def need_sandbox() -> Probe:
@@ -447,8 +559,9 @@ def need_sandbox() -> Probe:
     sandbox never runs without one."""
     probe = probe_sandbox()
     if not probe.level:
-        raise HamError(f"headless agents run inside a bubblewrap sandbox by default, and none can be made here: "
-                       f"{probe.error}. {HOW_TO_SANDBOX}")
+        kind = "a bubblewrap sandbox" if sys.platform.startswith("linux") else "a sandbox"
+        raise HamError(f"headless agents run inside {kind} by default, and none can be made here: "
+                       f"{probe.error}. {how_to_sandbox()}")
     return probe
 
 
@@ -458,6 +571,8 @@ _netns: list = []
 def no_netns() -> str:
     """Why this machine, which can make a sandbox, can make none with an empty network namespace; "" when it can.
     Tried once per process, apart from LEVELS: a machine that cannot can still make the ordinary sandbox."""
+    if sys.platform == "darwin":
+        return "macOS has no network namespaces"
     if not _netns:
         try:
             p = subprocess.run([*confine(), "--unshare-net", "true"], capture_output=True, text=True, timeout=20)
@@ -474,7 +589,8 @@ def need_netns():
     need_sandbox()
     why = no_netns()
     if why:
-        raise HamError("this agent's network is to be closed (egress mode `closed`), and bubblewrap cannot make a "
+        tool = "Seatbelt" if sys.platform == "darwin" else "bubblewrap"
+        raise HamError(f"this agent's network is to be closed (egress mode `closed`), and {tool} cannot make a "
                        f"network namespace here: {why}. It is not run with an open network instead")
 
 
@@ -551,11 +667,121 @@ def scripts_in(state, skip=(), depth=4, budget=5000, most=300) -> list:
     return out[:most]
 
 
+def listening(tops, depth=3, budget=5000, most=300) -> list:
+    """The Unix sockets in the directories `tops` and those in them, `depth` deep: all of `tops`, then no more than
+    about `budget` entries, and at most `most` (as `scripts_in`)."""
+    out, todo = [], [(top, 1) for top in tops]
+    for d, level in todo:                   # grows as it goes
+        if level > 1 and budget < 0:
+            break
+        with contextlib.suppress(OSError):
+            for e in os.scandir(d):
+                budget -= 1
+                if e.is_dir(follow_symlinks=False):
+                    if level < depth:
+                        todo.append((e.path, level + 1))
+                elif not (e.is_symlink() or e.is_file(follow_symlinks=False)):
+                    out.append(e.path)
+    return out[:most]
+
+
+def seatbelt(cwd, read=(), write=(), pins=(), h: Harness | None = None, cache=None) -> list:
+    """The command prefix that runs an agent inside Seatbelt, macOS's own sandbox: what `sandbox` says of its
+    arguments, in the same order, as rules on paths where bubblewrap has mounts.
+    Seatbelt only refuses. It hides nothing and gives no private copy, so on macOS an agent also reads whatever its
+    member can but for KEY_DIRS (where only what `read` names is open), shares /tmp and its member's own temporary
+    directory with the machine's other programs, sees which of them run, and writes its program's `shared` files
+    themselves. Rules match a file's real path: a link is followed here where no agent can have made it, and what an
+    agent may write is a directory that is there and that it cannot put a link in the place of."""
+    h = h or HARNESSES["claude"]
+    rules, roots, shut = list(SEATBELT_RULES), [], []
+    within = lambda p, tops: any(p == t or t in p.parents for t in tops)
+    real = lambda paths: list(dict.fromkeys(Path(p).resolve() for p in paths))
+    # the name itself, and what a link by that name leads to
+    both = lambda paths: list(dict.fromkeys(q for p in map(Path, paths) for q in (p.parent.resolve() / p.name,
+                                                                                  p.resolve())))
+    temps = real([tempfile.gettempdir(), "/private/tmp", *Path("/private/var/folders").glob("*/*/T")])
+
+    def rule(what, paths, form="(subpath {})", known=""):       # `known`: an operation that some macOS does not know
+        # One that is too long, and Seatbelt refuses them all: Nix splits its own at 16 KB. macOS opens no path of 1024.
+        words = [form.format(w) for w in dict.fromkeys(json.dumps(str(p), ensure_ascii=False) for p in paths)
+                 if len(os.fsencode(w)) < 1024]
+        for i in range(0, len(words), 16):
+            text = f"({what} {' '.join(words[i:i + 16])})"
+            rules.append(f"(if (defined? '{known}) {text})" if known else text)
+
+    def allow(*paths):
+        roots.extend(real(paths))
+        rule("allow file-write*", real(paths))
+
+    def deny(*paths):
+        shut.extend(both(paths))
+        rule("deny file-write*", both(paths))
+
+    seen = real([*read, *(p for spec in h.read for p in expand(spec))])
+    rule("deny file-write*", [temps[0] / "ham-"], "(prefix {})")    # the node's own, such as an update it is unpacking
+    # A clone or a worktree in /tmp: of the directory it is in there, only what is allowed below can be written.
+    deny(*(t / p.relative_to(t).parts[0] for t in temps for p in [*seen, *real([cwd])] if t in p.parents))
+    for state in (p for spec in h.state for p in expand(spec)):
+        with contextlib.suppress(OSError):
+            state.mkdir(parents=True, exist_ok=True)
+        allow(state)
+        rule("allow file-write*", [f"{state.resolve()}.lock"])      # Claude Code's while it renews its login
+        kept = [*(state / name for name in h.guarded),
+                *(p for spec in h.copies + h.scratch for p in expand(spec) if state in p.parents)]
+        for p in kept:                  # there, it has one name on a disk that takes COMMANDS for commands
+            hold(p)
+        mine = own_folders(state / h.projects, cwd) if h.projects else []
+        deny(*kept, *scripts_in(state, (*h.guarded, h.projects) if mine else h.guarded))
+        for p in kept:
+            # Still missing: closed in any letters. A Mac's disk takes one letter for the `fi` of config, too.
+            if not os.path.lexists(p):
+                top = re.sub(r"[^A-Za-z0-9/_-]+", "[^/]+", str(p.parent.resolve()))
+                name = any_case(p.name).replace("[fF][iI]", "[^/]+")
+                rules.append(f'(deny file-write* (regex #"^{top}/{name}(/|$)"))')
+        if mine:
+            deny(state / h.projects)
+            allow(*mine)
+            deny(*(d / "memory" for d in mine))
+        elif h.projects:
+            deny(*(state / h.projects).glob("*/memory"))
+    # A link there is not followed: an agent can have made it.
+    rule("allow file-write*", [p.parent.resolve() / p.name for spec in h.shared for p in expand(spec)], "(prefix {})")
+    allow(*([cache] if cache else ()), cwd, *write)
+    deny(*pins)
+    # Whatever listens in a temporary directory by now is another program.
+    there = [p for p in listening(temps) if not within(Path(p), roots)]
+    deny(*there)
+    rule("deny network-outbound", there, "(remote unix-socket (subpath {}))")
+    keys = both(p for spec in KEY_DIRS for p in expand(spec))
+    shut.extend(keys)
+    rule("deny file-read* file-write*", keys)
+    # A clone (`cp -c`) copies a file without opening it, and a directory with all it holds.
+    rule("deny file-clone", keys, known="file-clone")
+    rule("deny file-clone", (d for p in keys for d in p.parents if d.name), "(literal {})", known="file-clone")
+    opened = [p for p in seen if within(p, keys)]
+    rule("allow file-read*", opened)
+    rule("allow file-read-metadata", (d for p in opened for d in p.parents if within(d, keys)), "(literal {})")
+    # Its own sockets, and those it is given; no other under the home directory (docker's, an SSH agent's, an editor's).
+    rule("deny network-outbound", real([Path.home()]), "(remote unix-socket (subpath {}))")
+    rule("allow network-outbound", [*roots, *both(pins)], "(remote unix-socket (subpath {}))")
+    # A directory that holds something closed is not moved, or that would be open under its new name; nor is a place
+    # the agent may write, or it could leave a link there for the next one to follow.
+    rule("deny file-write-create file-write-unlink",
+         [*roots, *(d for p in shut for d in p.parents if within(d, [*roots, *temps]))], "(literal {})")
+    out = [SEATBELT, "-p", "\n".join(rules)]
+    if cache:                       # Go leaves its modules read-only unless told: `task_cache` could not remove them
+        top = Path(cache).resolve()
+        out += ["/usr/bin/env", "GOFLAGS=-modcacherw", *(f"{k}={top / v}" for k, v in CACHE_ENV.items())]
+    return out
+
+
 def sandbox(cwd, read=(), write=(), pins=(), config=None, h: Harness | None = None, cache=None, gpu=False,
             scratch=None, closed=False) -> list:
     """The command prefix that runs an agent inside bubblewrap (see `confine`: the system read-only, /tmp, /run and
-    the home directories empty, no other process in sight). The network is the machine's own, unless `closed`: then
-    it is an empty one, with a loopback of its own and nothing else (see `WayOut`). Readable besides: `read`.
+    the home directories empty, no other process in sight), or on macOS inside Seatbelt, which keeps less from it (see
+    `seatbelt`). The network is the machine's own, unless `closed`: then it is an empty one, with a loopback of its
+    own and nothing else (see `WayOut`). Readable besides: `read`.
     Writable: `cwd` (the task's worktree) and `write`. `pins` stay read-only inside what is writable. The agent
     program's own directories are writable, because it keeps its login and its transcripts there, except for
     the parts a later session would load or run (and any script in them), which are made empty first where they
@@ -565,6 +791,10 @@ def sandbox(cwd, read=(), write=(), pins=(), config=None, h: Harness | None = No
     leave over the network, when `closed` only to the hosts its proxy lets it reach; and it can still write
     transcripts and new files into its program's directory."""
     probe = need_sandbox()
+    if sys.platform == "darwin":
+        if closed:
+            need_netns()                # a refusal: none can be made there
+        return seatbelt(cwd, read, write, pins, h, cache)
     if probe.drop:
         guard_self()
     h = h or HARNESSES["claude"]
@@ -634,6 +864,9 @@ def egress_mode(box) -> str | None:
         raise HamError(f"not a setting for an agent's network: {way!r} (its mode is `log` or `closed`)")
     if mode == "closed":
         need_netns()
+    elif sys.platform == "darwin":      # egress.relay ends with the agent by Linux's prctl
+        raise HamError("the proxy that notes the hosts an agent asks for (egress mode `log`) does not run on macOS: "
+                       "use `--egress off`")
     return mode
 
 
@@ -736,21 +969,29 @@ def task_cache(keep, tid) -> Path:
     return mine
 
 
-def own_project(base, cwd) -> list:
-    """Mounts that leave a program's per-directory folders (`Harness.projects`) read-only but for the one of the
-    directory it runs in, named as Claude Code names it, every character but a letter or digit made `-`; and in
-    that one, its memory/ read-only too. A name too long to be that plain is hashed by the program: then nothing
-    is made read-only but every memory/ there is (the program writes its transcripts where it cannot be told)."""
-    base = Path(base)
+def own_folders(base, cwd) -> list:
+    """The folders of the directory `cwd` in a program's `Harness.projects`, each made with its memory/ where it is
+    missing: named as Claude Code names them, every character but a letter or digit made `-`. None when the name is too
+    long to be that plain: the program hashes it."""
     names = [re.sub(r"[^A-Za-z0-9]", "-", p) for p in dict.fromkeys([str(cwd), os.path.realpath(cwd)])]
-    if any(len(n) > 200 for n in names):
-        mems = [d / "memory" for d in base.iterdir() if d.is_dir() and not d.is_symlink()] if base.is_dir() else []
-        return [w for m in mems if m.is_dir() for w in ("--ro-bind", str(m), str(m))]
-    mine = [base / n for n in names]
+    mine = [] if any(len(n) > 200 for n in names) else [Path(base) / n for n in names]
     for d in mine:
         if d.is_symlink():                      # left by an agent: mounted, it would take the mount elsewhere
             d.unlink()
         (d / "memory").mkdir(parents=True, exist_ok=True)
+    return mine
+
+
+def own_project(base, cwd) -> list:
+    """Mounts that leave a program's per-directory folders (`Harness.projects`) read-only but for the one of the
+    directory it runs in (`own_folders`); and in that one, its memory/ read-only too. Where that one is not known,
+    nothing is made read-only but every memory/ there is (the program writes its transcripts where it cannot be
+    told)."""
+    base = Path(base)
+    mine = own_folders(base, cwd)
+    if not mine:
+        mems = [d / "memory" for d in base.iterdir() if d.is_dir() and not d.is_symlink()] if base.is_dir() else []
+        return [w for m in mems if m.is_dir() for w in ("--ro-bind", str(m), str(m))]
     out = ["--ro-bind", str(base), str(base)]
     for d in mine:
         out += ["--bind", str(d), str(d), "--ro-bind", str(d / "memory"), str(d / "memory")]
@@ -991,7 +1232,7 @@ def refuse_root(h: Harness, args):
 
 def boxed(ws, h: Harness, base, box, copy=None, cache=None, task=None, write=(), scratch=None,
           way: WayOut | None = None) -> list:
-    """The bubblewrap command that one agent runs inside (see `sandbox`): its worktree and the node's `box`, the
+    """The sandbox command that one agent runs inside (see `sandbox`): its worktree and the node's `box`, the
     programs it starts (its own, `ham`, and the tools and MCP servers it may call) readable, and what tells git
     where the worktree's repository and hooks are pinned read-only, since the node runs git there afterwards,
     outside the sandbox. `write` are more places it may write (a worker's copy socket); `way`, its way out to the
@@ -1054,7 +1295,8 @@ def probe_commands(h: Harness, base, args, box=None, where=None, timeout=PROBE_T
                 end_tree(p.pid)
             with contextlib.suppress(OSError):
                 os.killpg(p.pid, signal.SIGKILL)
-            out, err = p.communicate()
+            with contextlib.suppress(subprocess.TimeoutExpired):    # on macOS a process can get away with its output
+                out, err = p.communicate(timeout=10)
         except BaseException:
             if box is not None:
                 end_tree(p.pid)
@@ -1092,7 +1334,9 @@ def probe_commands(h: Harness, base, args, box=None, where=None, timeout=PROBE_T
     said = ("…" + said[-600:]) if len(said) > 600 else said
     how = f"it did not finish in {timeout} s" if timed else "it ran no command" if rc == 0 else f"it ended with exit {rc}"
     shut = way.shut_out() if way else []
-    return False, how + (f"; it said: {said}" if said else ", and said nothing") + (
+    nested = (". macOS starts no sandbox inside another: turn off the one this program has of its own, in its settings"
+              if "sandbox_apply" in o + e else "")
+    return False, how + (f"; it said: {said}" if said else ", and said nothing") + nested + (
         f". Its closed network refused {', '.join(shut[:5])}{f' and {len(shut) - 5} more' if len(shut) > 5 else ''}: if "
         "its model is at one of them, allow that one (`ham egress closed --allow HOST`)" if shut else "")
 
@@ -1470,7 +1714,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     turns, usage, refused calls) goes to `logs`, or to the workspace's own logs/. `stop` is an event: once it is
     set the agent is ended, because nobody is waiting for its work any more.
     With `box` ({"read": [...], "write": [...], "host": dir}, as Node.ready makes it; a node's agents have one
-    unless it was started with --no-sandbox) the agent runs inside bubblewrap (`sandbox`), still with no permission
+    unless it was started with --no-sandbox) the agent runs inside the sandbox (`sandbox`), still with no permission
     prompts: the sandbox is the limit. It can write its task's worktree and `write`, and read `read`; `host` is a
     directory of the node's that no agent can write, for the caches and config copies it mounts. With no sandbox
     to be had here, the task is refused (`need_sandbox`), never run outside one. Copies a worker starts (`ham copy`)
@@ -1888,10 +2132,18 @@ def end_tree(top):
     enough where a sandbox has no process numbers of its own: the agent is in another session, and what should end it
     with bwrap (--die-with-parent, a signal the kernel sends) is lost when AppArmor changes its profile as it starts,
     as Ubuntu's does, or when the agent turns it off. All are stopped first, so that none can start another, or
-    leave the tree, between the look and the kill."""
+    leave the tree, between the look and the kill. On macOS nothing but this ends one that started a session of its own,
+    and one whose parent ended before it is under `top` no more: that one goes on, in its sandbox."""
     found = set()
     for _ in range(50):
         under = {}
+        if sys.platform == "darwin":        # there is no /proc there
+            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                for line in subprocess.run(["/bin/ps", "-A", "-o", "pid=", "-o", "ppid="], capture_output=True,
+                                           text=True, timeout=10).stdout.splitlines():
+                    with contextlib.suppress(ValueError):
+                        pid, parent = map(int, line.split())
+                        under.setdefault(parent, []).append(pid)
         with contextlib.suppress(OSError):
             for d in Path("/proc").iterdir():
                 if d.name.isdigit():
