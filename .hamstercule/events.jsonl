@@ -2507,3 +2507,4 @@
 {"t": 1798011092, "event": "submitted", "task": "T038.do", "node": "CrippledJevil-72fa751a", "sha": "b5db8e33f045a5628a91777b22a33deaf69c5dfe"}
 {"t": 1798011092, "event": "task_outside_scope", "task": "T038", "files": ["tests/test_fences.py"]}
 {"t": 1798011107, "event": "compute_done", "job": "Jf0516f28c131", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798011111, "event": "compute_done", "job": "J3dc4f8154533", "executor": "pve1-gpu", "exit": 0}
