@@ -1,0 +1,45 @@
+J2ede740451a0: queued, next to start
+J2ede740451a0: placed on pve1-gpu
+<file job="J2ede740451a0">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+test_a_folder_candidate_gets_the_score_on_the_cluster_that_it_gets_on_the_hub (tests.test_compute_cluster.Cluster.test_a_folder_candidate_gets_the_score_on_the_cluster_that_it_gets_on_the_hub) ... FAIL
+test_a_folder_candidate_with_a_link_is_not_scored_and_the_hub_says_why (tests.test_compute_cluster.Cluster.test_a_folder_candidate_with_a_link_is_not_scored_and_the_hub_says_why) ...
+</file>
+J2ede740451a0: running on pve1-gpu
+<file job="J2ede740451a0">
+FAIL
+
+======================================================================
+FAIL: test_a_folder_candidate_gets_the_score_on_the_cluster_that_it_gets_on_the_hub (tests.test_compute_cluster.Cluster.test_a_folder_candidate_gets_the_score_on_the_cluster_that_it_gets_on_the_hub)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/w/tests/test_compute_cluster.py", line 463, in test_a_folder_candidate_gets_the_score_on_the_cluster_that_it_gets_on_the_hub
+    self.assertEqual((away["score"], away.get("executor")), (342.0, "pve1-gpu"), away)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0.0, 'pve1-gpu') != (342.0, 'pve1-gpu')
+
+First differing element 0:
+0.0
+342.0
+
+- (0.0, 'pve1-gpu')
+?  ^
+
++ (342.0, 'pve1-gpu')
+?  ^^^
+ : {'cmd': 'python3 sum.py .hamstercule/rounds/R001/P1/sol', 'artifact': '.hamstercule/rounds/R001/P1/sol', 'ok': True, 'score': 0.0, 'seconds': 1.0, 'returncode': 0, 'stdout_tail': 'score 0\n', 'stderr_tail': '', 'executor': 'pve1-gpu'}
+
+======================================================================
+FAIL: test_a_folder_candidate_with_a_link_is_not_scored_and_the_hub_says_why (tests.test_compute_cluster.Cluster.test_a_folder_candidate_with_a_link_is_not_scored_and_the_hub_says_why)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/w/tests/test_compute_cluster.py", line 494, in test_a_folder_candidate_with_a_link_is_not_scored_and_the_hub_says_why
+    self.assertEqual(remote.call_count, 2)              # the other two candidates
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 3 != 2
+
+----------------------------------------------------------------------
+Ran 2 tests in 5.435s
+
+FAILED (failures=2)
+</file>

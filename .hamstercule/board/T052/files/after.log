@@ -1,0 +1,65 @@
+J35496cf49996: queued, next to start
+J35496cf49996: placed on pve1-gpu
+<file job="J35496cf49996">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J35496cf49996: running on pve1-gpu
+<file job="J35496cf49996">
+......
+</file>
+<file job="J35496cf49996">
+.
+</file>
+<file job="J35496cf49996">
+.
+</file>
+<file job="J35496cf49996">
+.........
+</file>
+<file job="J35496cf49996">
+...........
+</file>
+<file job="J35496cf49996">
+...
+</file>
+<file job="J35496cf49996">
+...
+</file>
+<file job="J35496cf49996">
+............
+</file>
+<file job="J35496cf49996">
+....
+</file>
+<file job="J35496cf49996">
+...
+</file>
+<file job="J35496cf49996">
+....
+</file>
+<file job="J35496cf49996">
+.....
+</file>
+<file job="J35496cf49996">
+...........................
+</file>
+<file job="J35496cf49996">
+......
+</file>
+<file job="J35496cf49996">
+......
+</file>
+<file job="J35496cf49996">
+................
+</file>
+<file job="J35496cf49996">
+........
+</file>
+<file job="J35496cf49996">
+.......
+</file>
+<file job="J35496cf49996">
+.........
+141 tests in 61s on 4 workers; slowest: test_one_executor_runs_the_jobs_of_both_runs_and_a 8s, test_the_hub_keeps_a_surprising_draft_for_another_ 7s, test_a_heavy_cpu_job_of_one_run_and_a_gpu_job_of_a 7s, test_checks_evaluations_gpu_tasks_and_mcp_agents_u 7s, test_the_held_out_evaluator_has_its_say_and_nothin 6s
+OK
+</file>

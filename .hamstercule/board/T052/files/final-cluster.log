@@ -1,0 +1,32 @@
+Je9458cb1169f: queued, next to start
+Je9458cb1169f: placed on pve1-gpu
+<file job="Je9458cb1169f">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+Je9458cb1169f: running on pve1-gpu
+<file job="Je9458cb1169f">
+.......
+</file>
+<file job="Je9458cb1169f">
+.
+</file>
+<file job="Je9458cb1169f">
+.........
+</file>
+<file job="Je9458cb1169f">
+.
+</file>
+<file job="Je9458cb1169f">
+............
+</file>
+<file job="Je9458cb1169f">
+.
+</file>
+<file job="Je9458cb1169f">
+...
+</file>
+<file job="Je9458cb1169f">
+.
+35 tests in 24s on 4 workers; slowest: test_one_executor_runs_the_jobs_of_both_runs_and_a 8s, test_the_hub_keeps_a_surprising_draft_for_another_ 7s, test_checks_evaluations_gpu_tasks_and_mcp_agents_u 6s, test_a_heavy_cpu_job_of_one_run_and_a_gpu_job_of_a 6s, test_the_board_goes_on_while_scoring_waits_longer_ 4s
+OK
+</file>

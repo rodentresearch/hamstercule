@@ -1,0 +1,1 @@
+{"id": "T052#1", "thread": "T052", "from": "hub", "kind": "hot", "text": "The change touches code every input passes through (board.hot): hamstercule/compute.py, hamstercule/hub.py. It is checked on its own.", "t": 1798048345}

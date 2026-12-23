@@ -1,0 +1,29 @@
+J7f0b3b96c25e: queued, 1 job(s) ahead of it
+J7f0b3b96c25e: placed on pve2-gpu
+<file job="J7f0b3b96c25e">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+..........
+</file>
+<file job="J7f0b3b96c25e">
+..
+</file>
+J7f0b3b96c25e: running on pve2-gpu
+<file job="J7f0b3b96c25e">
+.
+</file>
+<file job="J7f0b3b96c25e">
+..
+</file>
+<file job="J7f0b3b96c25e">
+.........................................
+</file>
+<file job="J7f0b3b96c25e">
+...............
+</file>
+<file job="J7f0b3b96c25e">
+......................................
+----------------------------------------------------------------------
+Ran 109 tests in 16.586s
+
+OK
+</file>
