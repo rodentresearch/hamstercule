@@ -917,3 +917,4 @@
 {"t": 1797998925, "event": "task_open", "task": "T011.do", "cap": "build", "arms": {"seed": false, "map": false, "skill": true, "context": false, "refocus": true}}
 {"t": 1797998925, "event": "leased", "task": "T011.do", "node": "CrippledJevil-72fa751a"}
 {"t": 1797998925, "event": "compute_done", "job": "J757f2e8b5bf1", "executor": "pve1-gpu", "exit": 0}
+{"t": 1797998936, "event": "compute_done", "job": "Jef8c49f5e3ad", "executor": "pve1-gpu", "exit": 0}
