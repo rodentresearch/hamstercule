@@ -1,0 +1,22 @@
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+
+T=100: gain / uniform's           dense      sparse very sparse   depleting   switching    rare big   geo-mean      worst   lucky share
+  uniform                     1.00        1.00        1.00        1.00        1.00        1.00      1.000       1.00          0.25
+  old ucb1                    1.83        1.23        1.35        0.94        1.69        0.88      1.272       0.88          0.93
+  new ucb1                    1.87        1.30        1.39        0.91        1.82        0.89      1.308       0.89          0.28
+  old thompson_beta           1.14        1.00        1.00        1.01        1.01        1.01      1.027       1.00          0.30
+  new thompson_beta           2.05        1.33        1.40        0.83        1.79        0.88      1.306       0.83          0.33
+  old thompson_normal         2.10        1.31        1.34        0.92        1.83        0.89      1.331       0.89          0.49
+  new thompson_normal         1.96        1.33        1.40        0.87        1.74        0.89      1.305       0.87          0.28
+
+T=400: gain / uniform's           dense      sparse very sparse   depleting   switching    rare big   geo-mean      worst   lucky share
+  uniform                     1.00        1.00        1.00        1.00        1.00        1.00      1.000       1.00          0.25
+  old ucb1                    2.03        1.39        1.58        0.92        1.52        0.84      1.320       0.84          0.93
+  new ucb1                    1.91        1.46        1.55        0.98        1.72        0.94      1.377       0.94          0.28
+  old thompson_beta           1.41        1.01        1.01        1.00        1.01        1.04      1.073       1.00          0.30
+  new thompson_beta           2.13        1.51        1.67        0.96        1.63        0.90      1.401       0.90          0.33
+  old thompson_normal         2.18        1.52        1.54        0.97        1.80        0.88      1.412       0.88          0.49
+  new thompson_normal         2.02        1.51        1.65        0.97        1.59        0.92      1.386       0.92          0.28
+
+14 s
+exit 0

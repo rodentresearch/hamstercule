@@ -1,0 +1,11 @@
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+3.13.18
+      133  ACCEPTED IMPOSSIBLE (whole history): only the replay shows it
+    13208  accepted: another archive that can be
+    11504  accepted: the same archive
+   118452  damaged
+    93607  refused
+
+== ACCEPTED IMPOSSIBLE (whole history): only the replay shows it
+[{"version": 1, "mode": "max", "min_delta": 2.0, "baseline": null, "max_history": null, "champion_island": "x", "islands": [{"name": "x", "evaluations": 2, "stagnation": 0, "elites": [{"candidate_id": "c3", "score": 3.0, "descriptor": [1], "step": 2, "parent_ids": ["p"], "model_family": "claude"}], "history": [{"candidate_id": "c1", "score": 3.0, "descriptor": [1], "step": 1, "parent_ids": [], "model_family": null}, {"candidate_id": "c3", "score": 3.0, "descriptor": [1], "step": 2, "parent_ids": ["p"], "model_family": "claude"}]}, {"name": "y", "evaluations": 0, "stagnation": 0, "elites": [], "history": []}]}, "the replay gives", {"version": 1, "mode": "max", "min_delta": 2.0, "baseline": null, "max_history": null, "champion_island": "x", "islands": [{"name": "x", "evaluations": 2, "stagnation": 1, "elites": [{"candidate_id": "c1", "score": 3.0, "descriptor": [1], "step": 1, "parent_ids": [], "model_family": null}], "history": [{"candidate_id": "c1", "score": 3.0, "descriptor": [1], "step": 1, "parent_ids": [], "model_family": null}, {"candidate_id": "c3", "score": 3.0, "descriptor": [1], "step": 2, "parent_ids": ["p"], "model_family": "claude"}]}, {"name": "y", "evaluations": 0, "stagnation": 0, "elites": [], "history": []}]}]
+exit 0

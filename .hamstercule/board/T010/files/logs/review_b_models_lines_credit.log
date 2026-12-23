@@ -1,0 +1,97 @@
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+islands.py md5 8d55db2b5023d8dbeba434fd91c2e1d6 | python 3.13.18
+
+1. Three islands; only i1 can climb (0.4 with claude, 0.1 with gpt, never with gemini). 300 slots, 20 seeds.
+   Mean gains by the order in which the caller lists the models:
+   as written            cla/gpt/gem  93.2  cla/gem/gpt  86.9  gpt/cla/gem  94.3  gpt/gem/cla  97.6  gem/cla/gpt  90.8  gem/gpt/cla  97.2
+   ucb1, ties at random  cla/gpt/gem  96.2  cla/gem/gpt  92.8  gpt/cla/gem  94.2  gpt/gem/cla  94.4  gem/cla/gpt  98.2  gem/gpt/cla  91.2
+   models by thompson    cla/gpt/gem  93.2  cla/gem/gpt  86.9  gpt/cla/gem  94.3  gpt/gem/cla  97.6  gem/cla/gpt  90.8  gem/gpt/cla  97.2
+
+2. Two islands, two models, and only (i0, m1) and (i1, m0) can gain (chance 0.3). 1000 slots, 20 seeds: total gains
+   as written             baseline None: mean 273.6, min 251
+   as written             baseline 0.5: mean 266.1, min 245
+   ucb1, ties at random   baseline None: mean 270.1, min 244
+   ucb1, ties at random   baseline 0.5: mean 267.9, min 238
+   models by thompson     baseline None: mean 273.6, min 251
+   models by thompson     baseline 0.5: mean 266.1, min 245
+
+3. K = M, all pairs gain with chance 0.3: how far from independent is (island, model)? Mean over 20 seeds x 600 slots of
+   the share of an island's slots done by its most used model, weighted by slots, against the model's own share overall
+   as written             K=M=2 baseline None: 0.67 against 0.67
+   as written             K=M=2 baseline 0.5: 0.74 against 0.73
+   as written             K=M=3 baseline None: 0.63 against 0.62
+   as written             K=M=3 baseline 0.5: 0.63 against 0.61
+   as written             K=M=4 baseline None: 0.61 against 0.56
+   as written             K=M=4 baseline 0.5: 0.60 against 0.58
+   ucb1, ties at random   K=M=2 baseline None: 0.68 against 0.67
+   ucb1, ties at random   K=M=2 baseline 0.5: 0.68 against 0.68
+   ucb1, ties at random   K=M=3 baseline None: 0.59 against 0.57
+   ucb1, ties at random   K=M=3 baseline 0.5: 0.61 against 0.58
+   ucb1, ties at random   K=M=4 baseline None: 0.59 against 0.56
+   ucb1, ties at random   K=M=4 baseline 0.5: 0.59 against 0.55
+   models by thompson     K=M=2 baseline None: 0.67 against 0.67
+   models by thompson     K=M=2 baseline 0.5: 0.74 against 0.73
+   models by thompson     K=M=3 baseline None: 0.63 against 0.62
+   models by thompson     K=M=3 baseline 0.5: 0.63 against 0.61
+   models by thompson     K=M=4 baseline None: 0.61 against 0.56
+   models by thompson     K=M=4 baseline 0.5: 0.60 against 0.58
+islands.py md5 8d55db2b5023d8dbeba434fd91c2e1d6 | python 3.13.18
+
+x 50, y 10, z 8; a crossover child is its better parent over again with chance `take`; 200 slots, 20 seeds.
+islands (of y and z) whose own line is extinct at the end; after how many slots of its own (median); niches of its own line left (mean); slots of y and z that start from their own line
+   island in the niche   interval 3  niches 3 take 1.0 climb 0.0 ucb1             extinct  0/40           own niches left 3.0 of 3   own starts 0.36
+   island in the niche   interval 5  niches 3 take 1.0 climb 0.0 ucb1             extinct  0/40           own niches left 3.0 of 3   own starts 0.44
+   island in the niche   interval 5  niches 3 take 1.0 climb 0.0 thompson_beta    extinct  0/40           own niches left 3.0 of 3   own starts 0.43
+   island in the niche   interval 5  niches 3 take 1.0 climb 0.0 thompson_normal  extinct  0/40           own niches left 3.0 of 3   own starts 0.42
+   island in the niche   interval 5  niches 3 take 0.5 climb 0.0 ucb1             extinct  0/40           own niches left 3.0 of 3   own starts 0.54
+   island in the niche   interval 5  niches 3 take 0.5 climb 0.3 ucb1             extinct  0/40           own niches left 3.0 of 3   own starts 0.56
+   island in the niche   interval 5  niches 6 take 0.5 climb 0.3 ucb1             extinct  0/40           own niches left 6.0 of 6   own starts 0.63
+   island in the niche   interval 10 niches 3 take 0.5 climb 0.3 ucb1             extinct  0/40           own niches left 3.0 of 3   own starts 0.70
+   one descriptor space  interval 3  niches 3 take 1.0 climb 0.0 ucb1             extinct 12/40 after 24   own niches left 0.7 of 3   own starts 0.27
+   one descriptor space  interval 5  niches 3 take 1.0 climb 0.0 ucb1             extinct 14/40 after 35   own niches left 0.8 of 3   own starts 0.35
+   one descriptor space  interval 5  niches 3 take 1.0 climb 0.0 thompson_beta    extinct 11/40 after 30   own niches left 0.8 of 3   own starts 0.33
+   one descriptor space  interval 5  niches 3 take 1.0 climb 0.0 thompson_normal  extinct 11/40 after 30   own niches left 0.8 of 3   own starts 0.34
+   one descriptor space  interval 5  niches 3 take 0.5 climb 0.0 ucb1             extinct  7/40 after 50   own niches left 1.1 of 3   own starts 0.48
+   one descriptor space  interval 5  niches 3 take 0.5 climb 0.3 ucb1             extinct  2/40 after 50   own niches left 1.6 of 3   own starts 0.51
+   one descriptor space  interval 5  niches 6 take 0.5 climb 0.3 ucb1             extinct  0/40           own niches left 3.9 of 6   own starts 0.57
+   one descriptor space  interval 10 niches 3 take 0.5 climb 0.3 ucb1             extinct  1/40 after 40   own niches left 1.9 of 3   own starts 0.62
+islands.py md5 8d55db2b5023d8dbeba434fd91c2e1d6 | python 3.13.18
+
+slots to x, the only island that makes anything new, and the best score after 300 slots (start 50); 20 seeds
+   take 1.0 interval 5 ucb1             as written    x gets 0.88  best   89.3   gain credited to x/y/z per run 0.58/0.00/0.00
+   take 1.0 interval 5 ucb1             over parents  x gets 0.88  best   89.3   gain credited to x/y/z per run 0.58/0.00/0.00
+   take 1.0 interval 5 ucb1             none          x gets 0.88  best   89.4   gain credited to x/y/z per run 0.46/0.00/0.00
+   take 1.0 interval 5 thompson_beta    as written    x gets 0.94  best   92.0   gain credited to x/y/z per run 0.61/0.00/0.00
+   take 1.0 interval 5 thompson_beta    over parents  x gets 0.94  best   92.0   gain credited to x/y/z per run 0.61/0.00/0.00
+   take 1.0 interval 5 thompson_beta    none          x gets 0.94  best   91.8   gain credited to x/y/z per run 0.49/0.00/0.00
+   take 1.0 interval 5 thompson_normal  as written    x gets 0.91  best   90.8   gain credited to x/y/z per run 0.59/0.00/0.00
+   take 1.0 interval 5 thompson_normal  over parents  x gets 0.91  best   90.8   gain credited to x/y/z per run 0.59/0.00/0.00
+   take 1.0 interval 5 thompson_normal  none          x gets 0.91  best   91.0   gain credited to x/y/z per run 0.46/0.00/0.00
+   take 1.0 interval 3 ucb1             as written    x gets 0.89  best   90.3   gain credited to x/y/z per run 0.59/0.00/0.00
+   take 1.0 interval 3 ucb1             over parents  x gets 0.89  best   90.3   gain credited to x/y/z per run 0.59/0.00/0.00
+   take 1.0 interval 3 ucb1             none          x gets 0.87  best   88.8   gain credited to x/y/z per run 0.38/0.00/0.00
+   take 1.0 interval 3 thompson_beta    as written    x gets 0.94  best   91.3   gain credited to x/y/z per run 0.60/0.00/0.00
+   take 1.0 interval 3 thompson_beta    over parents  x gets 0.94  best   91.3   gain credited to x/y/z per run 0.60/0.00/0.00
+   take 1.0 interval 3 thompson_beta    none          x gets 0.93  best   90.7   gain credited to x/y/z per run 0.39/0.00/0.00
+   take 1.0 interval 3 thompson_normal  as written    x gets 0.91  best   89.8   gain credited to x/y/z per run 0.58/0.00/0.00
+   take 1.0 interval 3 thompson_normal  over parents  x gets 0.91  best   89.8   gain credited to x/y/z per run 0.58/0.00/0.00
+   take 1.0 interval 3 thompson_normal  none          x gets 0.91  best   90.3   gain credited to x/y/z per run 0.39/0.00/0.00
+   take 0.5 interval 5 ucb1             as written    x gets 0.88  best   89.3   gain credited to x/y/z per run 0.58/0.00/0.00
+   take 0.5 interval 5 ucb1             over parents  x gets 0.88  best   89.3   gain credited to x/y/z per run 0.58/0.00/0.00
+   take 0.5 interval 5 ucb1             none          x gets 0.88  best   89.4   gain credited to x/y/z per run 0.46/0.00/0.00
+   take 0.5 interval 5 thompson_beta    as written    x gets 0.94  best   92.0   gain credited to x/y/z per run 0.61/0.00/0.00
+   take 0.5 interval 5 thompson_beta    over parents  x gets 0.94  best   92.0   gain credited to x/y/z per run 0.61/0.00/0.00
+   take 0.5 interval 5 thompson_beta    none          x gets 0.94  best   91.8   gain credited to x/y/z per run 0.49/0.00/0.00
+   take 0.5 interval 5 thompson_normal  as written    x gets 0.91  best   90.8   gain credited to x/y/z per run 0.59/0.00/0.00
+   take 0.5 interval 5 thompson_normal  over parents  x gets 0.91  best   90.8   gain credited to x/y/z per run 0.59/0.00/0.00
+   take 0.5 interval 5 thompson_normal  none          x gets 0.91  best   91.0   gain credited to x/y/z per run 0.46/0.00/0.00
+   take 0.5 interval 3 ucb1             as written    x gets 0.89  best   90.3   gain credited to x/y/z per run 0.59/0.00/0.00
+   take 0.5 interval 3 ucb1             over parents  x gets 0.89  best   90.3   gain credited to x/y/z per run 0.59/0.00/0.00
+   take 0.5 interval 3 ucb1             none          x gets 0.87  best   88.8   gain credited to x/y/z per run 0.38/0.00/0.00
+   take 0.5 interval 3 thompson_beta    as written    x gets 0.94  best   91.3   gain credited to x/y/z per run 0.60/0.00/0.00
+   take 0.5 interval 3 thompson_beta    over parents  x gets 0.94  best   91.3   gain credited to x/y/z per run 0.60/0.00/0.00
+   take 0.5 interval 3 thompson_beta    none          x gets 0.93  best   90.7   gain credited to x/y/z per run 0.39/0.00/0.00
+   take 0.5 interval 3 thompson_normal  as written    x gets 0.91  best   89.8   gain credited to x/y/z per run 0.58/0.00/0.00
+   take 0.5 interval 3 thompson_normal  over parents  x gets 0.91  best   89.8   gain credited to x/y/z per run 0.58/0.00/0.00
+   take 0.5 interval 3 thompson_normal  none          x gets 0.91  best   90.3   gain credited to x/y/z per run 0.39/0.00/0.00
+exit 0

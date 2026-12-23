@@ -1,0 +1,21 @@
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+149 changes, 1 not noticed, 16 s
+  300: 1 -> 2
+        c = _draw(pool, 1, pressure, _rng(rng, self.step, source, target))[0]
+exit 0
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+149 changes, 1 not noticed, 32 s
+  242: 1 -> 2
+        here, sign = self._island(island), -1 if self.mode == "max" else 1
+exit 0
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+148 changes, 4 not noticed, 17 s
+  124: Lt -> LtE in a < b
+        if a < b and (min(score, incumbent, best) > 0 or max(score, incumbent, best) < 0):
+  242: 1 -> 2
+        here, sign = self._island(island), -1 if self.mode == "max" else 1
+  344: Lt -> LtE in since == len(steps) < i.stagnation < n
+        (since == i.stagnation or since == len(steps) < i.stagnation < n,
+  378: 0 -> 1
+        def __init__(self, arms, decay=0.9, exploration=0.7, seed=0):
+exit 0

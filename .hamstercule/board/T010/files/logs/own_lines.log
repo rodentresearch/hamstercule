@@ -1,0 +1,14 @@
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+as it is                           ucb1             own niches of 40: 21-34, mean 28   slots of x of 1000: 770-867
+as it is                           thompson_beta    own niches of 40: 26-38, mean 32   slots of x of 1000: 839-931
+as it is                           thompson_normal  own niches of 40: 26-34, mean 30   slots of x of 1000: 782-906
+every slot a crossover             ucb1             own niches of 40: 5-18, mean 15   slots of x of 1000: 770-867
+every slot a crossover             thompson_beta    own niches of 40: 14-24, mean 18   slots of x of 1000: 839-931
+every slot a crossover             thompson_normal  own niches of 40: 9-21, mean 15   slots of x of 1000: 782-906
+the champion migrates              ucb1             own niches of 40: 20-33, mean 27   slots of x of 1000: 780-867
+the champion migrates              thompson_beta    own niches of 40: 27-37, mean 31   slots of x of 1000: 842-931
+the champion migrates              thompson_normal  own niches of 40: 24-34, mean 29   slots of x of 1000: 804-906
+and every niche goes to the last   ucb1             own niches of 40: 22-35, mean 28   slots of x of 1000: 822-882
+and every niche goes to the last   thompson_beta    own niches of 40: 26-37, mean 34   slots of x of 1000: 867-942
+and every niche goes to the last   thompson_normal  own niches of 40: 23-35, mean 32   slots of x of 1000: 823-917
+exit 0

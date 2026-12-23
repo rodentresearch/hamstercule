@@ -1,0 +1,7 @@
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+    57849  random states
+    18656  random states let in
+      201  runs
+    12800  updates
+NOTHING WRONG
+exit 0

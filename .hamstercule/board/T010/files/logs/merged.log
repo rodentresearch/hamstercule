@@ -1,0 +1,15 @@
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+hamstercule/islands.py
+hamstercule/meta_pareto.py
+==> a.log <==
+----------------------------------------------------------------------
+Ran 51 tests in 1.944s
+
+OK
+
+==> b.log <==
+----------------------------------------------------------------------
+Ran 109 tests in 15.614s
+
+OK
+exit 0

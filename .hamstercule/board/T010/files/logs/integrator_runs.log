@@ -1,0 +1,5 @@
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+1151 runs, 0 wrong, 51 s
+{'plans': 192620, 'fresh starts': 39731, 'loads': 520771, 'failed': 73718, 'refused': 35979, 'gains': 12900, 'crossovers': 43149, 'migrated': 3579, 'lost': 5994, "migrant is some island's best": 1304}
+Counter()
+exit 0

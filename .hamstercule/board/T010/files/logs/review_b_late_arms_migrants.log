@@ -1,0 +1,85 @@
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+islands.py md5 8d55db2b5023d8dbeba434fd91c2e1d6 | python 3.13.18
+
+1. a model that never gains joins after 2 x `before` slots; rounds of 4. Its share of the next 20 / 50 / 100 / 400 slots, and how many slots in a row at first (mean of 10 seeds)
+   stall: nobody gains
+      ucb1             before=25  0.60  0.42  0.38  0.34   in a row 8
+      ucb1             before=50  0.60  0.44  0.39  0.35   in a row 10
+      ucb1             before=100 0.60  0.44  0.39  0.35   in a row 10
+      ucb1             before=300 0.60  0.44  0.39  0.35   in a row 10
+      thompson_beta    before=25  0.56  0.42  0.38  0.35   in a row 3
+      thompson_beta    before=50  0.54  0.43  0.40  0.35   in a row 4
+      thompson_beta    before=100 0.53  0.42  0.38  0.35   in a row 2
+      thompson_beta    before=300 0.55  0.45  0.39  0.35   in a row 5
+      thompson_normal  before=25  0.49  0.43  0.39  0.35   in a row 2
+      thompson_normal  before=50  0.49  0.40  0.36  0.34   in a row 2
+      thompson_normal  before=100 0.55  0.45  0.38  0.34   in a row 4
+      thompson_normal  before=300 0.49  0.41  0.37  0.34   in a row 4
+   claude gains with chance .2
+      ucb1             before=25  0.14  0.09  0.07  0.06   in a row 2
+      ucb1             before=50  0.12  0.08  0.06  0.06   in a row 1
+      ucb1             before=100 0.11  0.08  0.07  0.06   in a row 1
+      ucb1             before=300 0.12  0.08  0.07  0.06   in a row 1
+      thompson_beta    before=25  0.10  0.05  0.04  0.03   in a row 0
+      thompson_beta    before=50  0.09  0.06  0.04  0.03   in a row 0
+      thompson_beta    before=100 0.07  0.04  0.04  0.03   in a row 0
+      thompson_beta    before=300 0.07  0.05  0.04  0.03   in a row 1
+      thompson_normal  before=25  0.10  0.06  0.05  0.04   in a row 0
+      thompson_normal  before=50  0.11  0.06  0.05  0.04   in a row 0
+      thompson_normal  before=100 0.11  0.06  0.06  0.04   in a row 0
+      thompson_normal  before=300 0.12  0.07  0.05  0.04   in a row 0
+   claude gains every time
+      ucb1             before=25  0.10  0.08  0.06  0.05   in a row 1
+      ucb1             before=50  0.10  0.08  0.06  0.05   in a row 1
+      ucb1             before=100 0.10  0.08  0.06  0.05   in a row 1
+      ucb1             before=300 0.10  0.08  0.06  0.05   in a row 1
+      thompson_beta    before=25  0.05  0.03  0.02  0.02   in a row 0
+      thompson_beta    before=50  0.04  0.03  0.02  0.01   in a row 0
+      thompson_beta    before=100 0.05  0.03  0.03  0.02   in a row 0
+      thompson_beta    before=300 0.04  0.03  0.02  0.02   in a row 0
+      thompson_normal  before=25  0.09  0.06  0.05  0.04   in a row 0
+      thompson_normal  before=50  0.08  0.05  0.04  0.04   in a row 0
+      thompson_normal  before=100 0.10  0.06  0.05  0.04   in a row 0
+      thompson_normal  before=300 0.09  0.05  0.04  0.03   in a row 0
+
+2. `steady` gains 0.001 with chance p at each attempt. `sleeper` gains nothing until slot 100, and 0.1 every time from then on.
+   Slots after slot 100 until the sleeper is tried again (median of 11 seeds, cap 5000), and its share of slots 100-1100
+   p=1.0 ucb1             median wait      2  worst     2  never in 5000: 0/11   share 0.94
+   p=1.0 thompson_beta    median wait     21  worst    96  never in 5000: 0/11   share 0.95
+   p=1.0 thompson_normal  median wait      7  worst    44  never in 5000: 0/11   share 0.95
+   p=0.7 ucb1             median wait      2  worst    14  never in 5000: 0/11   share 0.93
+   p=0.7 thompson_beta    median wait     26  worst    79  never in 5000: 0/11   share 0.95
+   p=0.7 thompson_normal  median wait     11  worst    44  never in 5000: 0/11   share 0.95
+   p=0.5 ucb1             median wait     10  worst    15  never in 5000: 0/11   share 0.93
+   p=0.5 thompson_beta    median wait     11  worst    34  never in 5000: 0/11   share 0.97
+   p=0.5 thompson_normal  median wait      7  worst    44  never in 5000: 0/11   share 0.95
+   p=0.3 ucb1             median wait      2  worst    10  never in 5000: 0/11   share 0.93
+   p=0.3 thompson_beta    median wait      7  worst    27  never in 5000: 0/11   share 0.97
+   p=0.3 thompson_normal  median wait      7  worst    44  never in 5000: 0/11   share 0.95
+islands.py md5 8d55db2b5023d8dbeba434fd91c2e1d6 | python 3.13.18
+
+1. resonance: every K 2..6, interval 1..8, S 1..8, 240 slots of ucb1 in a stall. Islands whose crossovers are not attempts // interval:
+   0 of 240
+
+2. donors, K=4, interval 1, 3000 slots: crossovers by (island, donor), expected all alike; and by migrant's rank at the donor
+   ucb1             min 226 max 265, chi2 5.7 on 8 df; ranks [('1', 1631), ('2', 821), ('3', 548)]
+   thompson_beta    min 230 max 273, chi2 6.0 on 8 df; ranks [('1', 1657), ('2', 812), ('3', 531)]
+   thompson_normal  min 237 max 266, chi2 2.5 on 8 df; ranks [('1', 1644), ('2', 818), ('3', 538)]
+
+3. in a stall, islands whose crossovers are all by one and the same model (ucb1, 600 slots), out of K; '-' none
+   K,M:         2,2   2,3   2,4   3,2   3,3   3,4   4,2   4,3   4,4   5,2   5,3   5,4
+   interval 2     -     -     -     -     -     -     -     -     -     -     -     -
+   interval 3     -     -     -     -     -     -     -     -     -     -     -     -
+   interval 4     -     -     -     -     -     -     -     -     -     -     -     -
+   interval 5     -     -     -     -     -     -     -     -     -     -     -     -
+   interval 6     -     -     -     -     -     -     -     -     -     -     -     -
+
+4. which migrants come back? Donor x has its best and 8 more niches, y has its own niche. A crossover child of y lands in the
+   migrant's niche with chance q[niche] and else in y's own; two of the eight niches are barren (q = 0). Crossovers 1-40, 41-80, 81-160:
+   pressure 1.0: barren niches  13.9% of crossovers; by niche [296, 137, 88, 77, 71, 51, 46, 34]
+   pressure 1.0: barren niches  12.8% of crossovers; by niche [293, 167, 97, 71, 58, 47, 36, 31]
+   pressure 1.0: barren niches  14.5% of crossovers; by niche [579, 274, 185, 163, 113, 102, 115, 69]
+   pressure 0: barren niches  24.1% of crossovers; by niche [106, 91, 93, 104, 107, 104, 106, 89]
+   pressure 0: barren niches  25.6% of crossovers; by niche [99, 104, 98, 107, 99, 93, 102, 98]
+   pressure 0: barren niches  25.2% of crossovers; by niche [210, 167, 195, 202, 184, 208, 233, 201]
+exit 0

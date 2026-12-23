@@ -1,0 +1,16 @@
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+P1 disagreements with gate.better in 200000: old 26621 new 0
+P2 best c3 elites ['c3', 'c1', 'c4']
+P3 ucb1: slots of 400 to an arm lucky once: old 373 new 114
+P3 thompson_beta: slots of 400 to an arm lucky once: old 113 new 111
+P3 thompson_normal: slots of 400 to an arm lucky once: old 201 new 117
+P6 (candidate, is it the best of all, best now) [('a1', True, 'a1'), ('b1', False, 'a1'), ('c1', True, 'c1')]
+P8 distinct default plans in 30 calls: 1
+P11 crossovers by island in 200 stalled slots: old {'v': 39, 'w': 0, 'x': 0, 'y': 0, 'z': 0} new {'v': 8, 'w': 8, 'x': 8, 'y': 8, 'z': 8}
+   300 candidates, max_history None: add 0.02 ms, plan 0.02 ms, load 3 ms, 0.1 MB
+   300 candidates, max_history 50: add 0.01 ms, plan 0.02 ms, load 1 ms, 0.0 MB
+  3000 candidates, max_history None: add 0.09 ms, plan 0.02 ms, load 23 ms, 0.4 MB
+  3000 candidates, max_history 50: add 0.01 ms, plan 0.02 ms, load 1 ms, 0.0 MB
+ 10000 candidates, max_history None: add 0.33 ms, plan 0.02 ms, load 75 ms, 1.4 MB
+ 10000 candidates, max_history 50: add 0.01 ms, plan 0.02 ms, load 1 ms, 0.0 MB
+exit 0

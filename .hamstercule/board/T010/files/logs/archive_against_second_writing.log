@@ -1,0 +1,12 @@
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+3.13.18
+    29822  bad input refused
+     4440  copies of another island's
+    16985  gains
+    38702  id on record refused
+    16734  migrations
+    16154  nobody to migrate
+     9093  runs
+   165363  steps
+NOTHING WRONG
+exit 0

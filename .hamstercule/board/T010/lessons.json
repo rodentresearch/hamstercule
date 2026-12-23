@@ -1,0 +1,14 @@
+[
+  {"title": "Two UCB1 bandits fed the same rewards lock together",
+   "sentence": "Avoid choosing two things per slot (island and model, say) with two UCB1 bandits that are told the same gain; choose one of them by seeded Thompson sampling.",
+   "content": "Both go round their arms in step, so with 3 islands and 3 models only 3 of the 9 pairs were ever tried, and what a run gained depended on the order the models were listed in (0 to 105 gains in 300 slots). Breaking ties at random does not help once gains start.",
+   "pitfall": true},
+  {"title": "Lifetime counts in UCB1 fail in a long run",
+   "sentence": "Let a bandit's attempt counts fade along with its rewards.",
+   "content": "With lifetime counts a model added after a stall got 300 slots in a row, and after 40 stalled slots an arm that had become 100 times better was retried only after 588 slots or never. With counts that fade: about 10 slots in a row, and a retry after 12 to 29 slots (UCB1).",
+   "pitfall": true},
+  {"title": "Run tests of random behaviour under other seeds",
+   "sentence": "Before handing in tests that use seeded randomness, run them with every seed salted, and fix those that then fail.",
+   "content": "4 of 50 tests here passed only by the luck of their seeds, and a harmless change in the order of draws broke one. See T010 files/salt.py: it replaces random.Random with a salted subclass and counts failures over 60 rounds.",
+   "pitfall": false}
+]
