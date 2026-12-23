@@ -1677,3 +1677,4 @@
 {"t": 1798002040, "event": "seed_scored", "task": "T034", "files": ["hamstercule/gates.py", "tests/test_stat_gates.py", "tests/test_team.py", "tests/test_install_reuse.py", "tests/test_join_choice.py"], "changed": [], "recall5": null, "hit": false, "off": false}
 {"t": 1798002044, "event": "compute_done", "job": "J5efe4fcc272c", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798002067, "event": "compute_done", "job": "J4daa31e1665e", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798002071, "event": "compute_job", "job": "Jab661b10b2b9", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T010.do"}
