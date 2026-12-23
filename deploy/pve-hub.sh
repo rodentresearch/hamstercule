@@ -26,6 +26,8 @@ After=network.target
 [Service]
 User=$user
 WorkingDirectory=$home/runs/$run
+# On disk: /tmp is a tmpfs in RAM on Debian 13, too small for the checks' work trees on a small VM.
+Environment=TMPDIR=$home/tmp
 ExecStart=$home/current/bin/ham -C $home/runs/$run hub serve --host 127.0.0.1 --port $port
 Restart=on-failure
 RestartSec=10
@@ -41,6 +43,7 @@ LockPersonality=true
 # Not RestrictNamespaces or ProtectKernelTunables: a [runner] wrap with bwrap or unshare needs namespaces and its own
 # /proc, which the kernel refuses once parts of /proc are mounted over. This user cannot write kernel settings anyway.
 ReadWritePaths=$home/runs/$run
+ReadWritePaths=$home/tmp
 # The hub and the checks it runs reach this machine only: nothing in from the LAN, nothing out.
 IPAddressDeny=any
 IPAddressAllow=localhost
@@ -135,7 +138,8 @@ case "$action" in
     release="$home/releases/$version" dir="$home/runs/$run"
     [ ! -e "$dir" ] || [ -f "$dir/.hamstercule/team.json" ] ||
       die "$dir is there and is not a shared run (a setup that failed half-way?): move it away, then run this again"
-    mkdir -p "$home/releases"
+    mkdir -p "$home/releases" "$home/tmp"      # tmp: the service's TMPDIR
+    chmod 0700 "$home/tmp"
     tmp=$(mktemp -d "$home/releases/.new.XXXXXX")
     trap 'rm -rf "$tmp"' EXIT
     trap 'exit 1' HUP INT TERM      # dash runs the EXIT trap only on an exit
