@@ -699,18 +699,39 @@ def _writer(ws, st, t, v):
     if n > 1:
         prev = (f"\n\nThis is rewrite {n}. The audit of the previous version (`{ws.p('final', f'report.v{n - 1}.md')}`) "
                 f"found errors, listed in `{ws.p('final', f'audit.v{n - 1}.json')}`. Fix every one of them.")
-    rows = [f"- {f['id']}: {f['score']}" + ("" if f["fresh"] else " (not evaluated again)")
+    limited = ws.cfg["eval"]["final_budget"]
+    rows = [f"- {f['id']}: {f['score']}" + ((" (by `eval.final_cmd`)" if limited else "") if f["fresh"] else
+                                            " (by `eval.cmd`, not by `eval.final_cmd`)" if limited else " (not evaluated again)")
             + (f"; approach \"{label(f['approach'])}\"" if f.get("approach") else "") + _reduced(ws, f["id"])
             for f in finalists(ws, st)]
     if noise_gate(ws) and rows:
         rows.append("\nThe champion comes first whatever the others score there, unless it fails (`eval.noise_gate`): one "
                     "more score each does not show that another is better.")
+    if limited:
+        rows.append(f"\n{final_score(ws, st)} Only results marked as scored by `eval.final_cmd` were evaluated again, and "
+                    "only among those did it choose. Say in the report which command the result's score is from.")
     return {"selected": st.get("selected") or "none", "previous": prev, "stop_reason": st.get("stop_reason", ""),
             "finalists": "\n".join(rows) or "- (no verified result)"}
 
 
 def _final_auditor(ws, st, t, v):
-    return {"report": t.ctx["report"], "selected": (st.get("selected") or "none") + _reduced(ws, st.get("selected"))}
+    said = final_score(ws, st).rstrip(".")
+    return {"report": t.ctx["report"], "selected": (st.get("selected") or "none") + _reduced(ws, st.get("selected"))
+            + (f". {said}" if said else "")}
+
+
+def final_score(ws, st) -> str:
+    """With eval.final_budget on: which command gave the score of the run's result, once the last evaluation is over, and
+    how many uses of eval.final_cmd are left. '' with it off."""
+    most, p = ws.cfg["eval"]["final_budget"], st.get("presented") or {}
+    if not most:
+        return ""
+    left = max(0, most - len((st.get("final_uses") or {}).get("entries", [])))
+    said = "" if not p.get("source") else (
+        f"The result {p['source']} was scored by `eval.final_cmd`: {p['score']}. " if p["final"] else
+        f"The result {p['source']} " + ("failed `eval.final_cmd`" if p.get("failed") else "was not scored by `eval.final_cmd`")
+        + f": its score {p['score']} is from `eval.cmd`. ")
+    return said + f"Uses of `eval.final_cmd` left: {left} of {most} (`eval.final_budget`)."
 
 
 def _reduced(ws, source) -> str:
@@ -1055,6 +1076,8 @@ def status_text(ws, st) -> str:
                    f"Held: {', '.join(held) or 'none'}. Open: {', '.join(opened) or 'none'}.")
     if outcome(ws, st):
         out.append(outcome(ws, st))
+    if final_score(ws, st):
+        out.append(final_score(ws, st))
     if st["failed"]:
         out.append(f"Tasks that never produced acceptable output: {', '.join(st['failed'][-8:])}")
     held = [e for e in rec if e.get("held_back")]

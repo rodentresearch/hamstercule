@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import fcntl
 import functools
 import hashlib
 import json
@@ -772,7 +773,10 @@ def finalists(ws, st) -> list:
     """The verified candidates the report may present: the champion and the best other accepted drafts that
     passed the gate and beat the baseline, three at most, each with the score of the fresh evaluation the
     run ends with (None until it has run). Best first by that score. With eval.noise_gate on, the champion first: one
-    more score a side cannot show that another is better, so another takes its place only when it fails there."""
+    more score a side cannot show that another is better, so another takes its place only when it fails there.
+    With eval.final_budget on, `fresh` says that eval.final_cmd scored it. The `lead`, the champion or else the best by
+    eval.cmd, comes first while it has no such score: then nothing is chosen by that command. Once it has one, those
+    without come last."""
     mode, base, champ = ws.cfg["problem"]["mode"], st.get("baseline"), (st.get("champion") or {}).get("source")
     acc = [e for e in archive(ws) if e["status"] == "accepted" and (base is None or gate.better(e["gate_score"], base, mode))]
     acc.sort(key=lambda e: key(e) != champ)     # stable: the champion first, then by score
@@ -785,8 +789,10 @@ def finalists(ws, st) -> list:
         if g is None or g.get("ok"):            # a candidate the last evaluation failed is not presented
             art, score = stands(e)
             out.append({"id": key(e), "artifact": art, "score": g["score"] if g else score,
-                        "fresh": g is not None, "approach": e.get("approach", "")})
+                        "fresh": g is not None, "lead": e is acc[0], "approach": e.get("approach", "")})
     out.sort(key=lambda f: f["score"], reverse=mode != "min")
+    if ws.cfg["eval"]["final_budget"]:
+        out.sort(key=lambda f: (f["fresh"] or not f["lead"], not f["fresh"]))
     return sorted(out, key=lambda f: f["id"] != champ) if stays else out
 
 
@@ -944,7 +950,8 @@ def pending_gates(ws, st, settled_only=False) -> list:
     """What the evaluator has not scored yet: [{path, artifact, source}]. Each result is written once and then
     read from its file. While drafts are written, those are the complete drafts with a candidate; with
     settled_only, only drafts whose prove task is finished for good, because a draft that may still be redone
-    must not be scored: its score would outlive it. At the end of the run, the finalists, once more.
+    must not be scored: its score would outlive it. At the end of the run, the finalists, once more: with
+    eval.final_budget on one at a time, the champion first, and only those a use is left for or that have their score.
     With eval.noise_gate on, once all have a score: those that beat the champion's and were not compared with the
     champion as it is now, each with its gate.json (`weigh`, for `weigh_in`)."""
     from . import replay
@@ -959,7 +966,11 @@ def pending_gates(ws, st, settled_only=False) -> list:
             if not path.exists():
                 todo.append({"path": path, "artifact": art, "source": f["id"], "final": True,
                              "of": reduced.get(f["id"])})
-        return todo
+        if not ws.cfg["eval"]["final_budget"]:
+            return todo
+        if todo and not final_running(ws):      # while one is scored the phase stays, whatever uses are left
+            todo = [job for job in todo if final_open(ws, st, job["artifact"])]
+        return todo[:1]
     for s in slots(ws, r):
         if settled_only and task_field(st, f"{rid(r)}.prove.{s['slot']}", "state") != "done":
             continue
@@ -979,6 +990,84 @@ def pending_gates(ws, st, settled_only=False) -> list:
     return todo or to_weigh
 
 
+def holdout(ws, st) -> gates.HoldoutBudget:
+    """The uses of eval.final_cmd the run has made, against eval.final_budget as it is now."""
+    entries = (st.get("final_uses") or {}).get("entries", [])
+    return gates.HoldoutBudget.from_dict({"max_uses": max(ws.cfg["eval"]["final_budget"], len(entries)), "entries": entries})
+
+
+def final_result(ws, st, artifact) -> dict | None:
+    """What eval.final_cmd, as it is set now, found of exactly this candidate, by its content; None if it never did."""
+    got = (st.get("final_uses") or {}).get("results", {}).get(sealed(ws, artifact))
+    return got if got and got["final_cmd"] == ws.cfg["eval"]["final_cmd"] else None
+
+
+def final_open(ws, st, artifact) -> bool:
+    """Can this candidate get a result of eval.final_cmd: is a use left, or does it have one from before?"""
+    return holdout(ws, st).remaining > 0 or final_result(ws, st, artifact) is not None
+
+
+def final_look(ws, source, artifact) -> dict | None:
+    """Score a candidate with eval.final_cmd under eval.final_budget. The use is saved before the command starts, so one
+    cut short has had its look; a NoVerdict gives it back. A candidate scored before keeps its result (`kept`) and costs
+    nothing. None when no use is left. `run_final` sees to it that no other process is here."""
+    cmd, what = ws.cfg["eval"]["final_cmd"], sealed(ws, artifact)
+    with ws.lock():
+        st = ws.state()
+        known = final_result(ws, st, artifact)
+        if known:
+            return {**known, "kept": True}
+        uses = holdout(ws, st)
+        if uses.exhausted:
+            return None
+        uses.record(f"{source} {what}", cmd, None)
+        st["final_uses"] = {"results": {}, **st.get("final_uses", {}), "entries": list(uses.entries)}
+        ws.save_state(st)
+    try:
+        res = gate.run_eval(ws, artifact, cmd)
+    except gate.NoVerdict:
+        with ws.lock():
+            st = ws.state()
+            st["final_uses"]["entries"].pop()
+            ws.save_state(st)
+        raise
+    with ws.lock():
+        st = ws.state()
+        st["final_uses"]["entries"][-1]["score"] = res["score"]
+        if what and sealed(ws, artifact) == what:       # written to meanwhile: nobody knows what was scored
+            st["final_uses"]["results"][what] = {"final_cmd": cmd, **{k: res[k] for k in (
+                "cmd", "artifact", "ok", "score", "error") if k in res}}
+        ws.save_state(st)
+    return res
+
+
+def final_lock(ws) -> Path:
+    return ws.p("local", "final.lock")
+
+
+def final_running(ws) -> bool:
+    """Is a thread or process in `run_final` now? The lock of one that died is free."""
+    if not final_lock(ws).exists():
+        return False
+    with open(final_lock(ws), "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
+def run_final(ws, todo):
+    """`run_gates` for the run's last evaluation with eval.final_budget on, by one process at a time: another that wants
+    the same candidate scored waits here, and finds it done."""
+    final_lock(ws).parent.mkdir(parents=True, exist_ok=True)
+    with open(final_lock(ws), "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        st, job = ws.state(), todo[0]
+        if st["phase"] == "rescore" and not job["path"].exists() and final_open(ws, st, job["artifact"]):
+            run_gates(ws, todo)
+
+
 def evaluate(ws, job, incumbent) -> dict:
     """Score one candidate with the frozen evaluator. A candidate that would replace the champion is scored
     eval.confirm times in all and its score is the mean: one lucky run of a noisy evaluator promotes nothing.
@@ -986,10 +1075,14 @@ def evaluate(ws, job, incumbent) -> dict:
     scored as it was handed in too, since that command may see what the evaluator did not; the better result counts."""
     cfg, mode = ws.cfg["eval"], ws.cfg["problem"]["mode"]
     if job.get("final"):
-        res, e = gate.run_eval(ws, job["artifact"], cfg["final_cmd"] or None), job.get("of")
+        look = (lambda art: final_look(ws, job["source"], art)) if cfg["final_budget"] else \
+            (lambda art: gate.run_eval(ws, art, cfg["final_cmd"] or None))
+        res, e = look(job["artifact"]), job.get("of")
+        if res is None:         # the candidate changed since `final_open`: the next step looks again
+            raise gate.NoVerdict("no use of eval.final_cmd is left (eval.final_budget)")
         if e and cfg["final_cmd"] and sealed(ws, e["artifact"]) == e["ablation"]["sealed"]:
-            x = gate.run_eval(ws, e["artifact"], cfg["final_cmd"])
-            if x["ok"] and (not res["ok"] or mode != "satisfy" and gate.better(x["score"], res["score"], mode)):
+            x = look(e["artifact"])
+            if x and x["ok"] and (not res["ok"] or mode != "satisfy" and gate.better(x["score"], res["score"], mode)):
                 return {**x, "whole": True}
         return res
     res = gate.run_eval(ws, job["artifact"])
@@ -1200,6 +1293,8 @@ def run_gates(ws, todo):
             if isinstance(res, Exception):
                 continue
             ws.write_json(job["path"], res)
+            if res.get("kept"):         # by `final_look`: nothing ran
+                continue
             ws.event("scored", source=job["source"], ok=bool(res.get("ok")), score=res.get("score"),
                      seconds=res.get("seconds"), **({"final": True} if job.get("final") else {}),
                      **({} if res.get("ok") else {"error": str(res.get("error", ""))[:300]}))
@@ -2222,7 +2317,9 @@ def exit_rescore(ws, st):
     for e in ws.record():
         if (ws.read_json(ws.p("final", f"rescore.{key(e).replace('/', '-')}.json")) or {}).get("whole"):
             put_back(ws, st, e, "eval.final_cmd scores it better, or only passes it, as it was handed in")
-    top = finalists(ws, st)
+    top, limited = finalists(ws, st), ws.cfg["eval"]["final_budget"]
+    if limited:                 # the lead failed eval.final_cmd: one that it never scored does not take its place
+        top = [f for f in top if f["fresh"] or f["lead"]]
     st["selected"] = top[0]["id"] if top else None
     adopt_selected(ws, st)
     champ = st.get("champion") or {}
@@ -2231,6 +2328,9 @@ def exit_rescore(ws, st):
         # every finalist failed the run's last evaluation, the champion too: it stays, and says so
         champ["failed_last_evaluation"] = str(g.get("error") or "failed")[:300]
         ws.event("champion_failed_rescore", source=champ.get("source"), error=champ["failed_last_evaluation"])
+    if limited:                 # for `render.final_score`
+        st["presented"] = {"source": top[0]["id"], "score": top[0]["score"], "final": top[0]["fresh"]} if top else \
+            {"source": champ.get("source"), "score": champ.get("score"), "final": False, "failed": g is not None}
 
 
 def adopt_selected(ws, st):
@@ -2265,7 +2365,9 @@ def exit_final_audit(ws, st):
         st["final_try"] = n + 1
         return "write"
     if report.exists():         # written whole or not at all: a reader never sees half a report
-        ws.write_text(ws.p("final", "report.md"), report.read_text(errors="replace"))
+        said = render.final_score(ws, st)
+        ws.write_text(ws.p("final", "report.md"), report.read_text(errors="replace")
+                      + (f"\n\n---\n\nAdded by the harness: {said}\n" if said else ""))
     st["report_audited"] = passed
     st["status"] = "done"
     forget(st)
@@ -2429,7 +2531,8 @@ def step(ws: Workspace, now=None, gates=True) -> dict:
             return out
         if not gates:
             return view(ws, ws.state(), note="candidates are waiting to be scored")
-        run = run_ablation if "ablate" in out[0] else weigh_in if "weigh" in out[0] else run_gates
+        run = run_ablation if "ablate" in out[0] else weigh_in if "weigh" in out[0] else \
+            run_final if out[0].get("final") and ws.cfg["eval"]["final_budget"] else run_gates
         run(ws, out)            # outside the lock; the next pass finds what was written and moves on
     raise HamError("step() did not settle; state.json is inconsistent")
 
@@ -2668,7 +2771,7 @@ def extend(ws, rounds=0, calls=0):
             raise HamError("still over budget or at target after extending; add more rounds/calls")
         st.update(status="running", phase="plan", round=st["round"] + 1, stop=False, solved=False, final_try=1,
                   phase_since=int(time.time()))
-        for k in ("stop_reason", "selected", "report_audited"):    # the last finish's, not the next one's
+        for k in ("stop_reason", "selected", "presented", "report_audited"):    # the last finish's, not the next one's
             st.pop(k, None)
         archive = ws.p("final", f"upto-{rid(st['round'] - 1)}")
         if ws.p("final").exists() and not archive.exists():
