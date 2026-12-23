@@ -1,0 +1,15 @@
+{
+ "id": "T026.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T026/report.md"
+ },
+ "ctx": {
+  "item": "T026",
+  "part": "do",
+  "kind": "do",
+  "title": "Bind ~/.config/antigravity in Harness(\"agy\") sandbox so Linux agy nodes stay authenticated",
+  "difficulty": "easy"
+ }
+}

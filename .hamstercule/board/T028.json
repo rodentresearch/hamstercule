@@ -1,0 +1,21 @@
+{
+ "id": "T028",
+ "title": "Add opt-in AdaptOrch task topology classifier and cross-family adversarial review policy module",
+ "body": "Building block for Layer 1 & Layer 3 of K013 (Multi-Agent Orchestration Research, grounded in AdaptOrch arXiv:2602.16873, Scaling Laws arXiv:2512.08296, and cross-model <10% defect overlap).\n\nCreate a pure, stdlib-only module hamstercule/topology.py providing:\n1. Topology enum/constants: \"single_agent\", \"lead_subagents\", \"cross_family_review\".\n2. classify_topology(task, hot_paths=(), policy=None) -> TopologyPlan(topology, recommended_subagents, require_cross_review, reasons):\n   - Easy or single-file sequential tasks -> single_agent (recommended_subagents=0) to avoid the 39%-70% sequential multi-agent overhead penalty.\n   - Hard or multi-module (3+ files / wide scope) tasks -> lead_subagents with scaled subagent budget.\n   - Tasks touching hot/security/guarded paths or marked high-risk -> cross_family_review (can combine with lead_subagents for implementation).\n3. review_gate_plan(task, author_family, online_families, policy=None) -> ReviewGateDecision:\n   - When enabled and triggered, emits a structured read-only adversarial review spec with avoid_family=author_family and preferred reviewer family (e.g. gpt/codex or gemini/agy for claude authors).\n   - Degrades cleanly (no deadlock) if no alternate family has been seen online within a configurable window.\n4. Add comprehensive unit tests in tests/test_topology.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1798000251,
+ "scope": [
+  "hamstercule/topology.py",
+  "tests/test_topology.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "hamstercule/topology.py is stdlib-only and classifies each board task into a coordination topology: single_agent (easy/linear/small scope), lead_subagents (hard/multi-file decomposable), or cross_family_review (hot/security-critical/core changes)",
+  "Computes recommended intra-task subagent budget (1 for single_agent, scaled budget for lead_subagents) so sequential easy tasks avoid multi-agent coordination overhead (arXiv:2512.08296) while hard decomposable tasks fan out",
+  "Provides review_gate_plan(task, author_family, online_families, policy) deciding whether a read-only cross-family adversarial review task (with avoid_family=author_family) should run before landing, skipping gracefully when disabled or when no alternate family is available",
+  "tests/test_topology.py covers all three topologies, hot-file triggers, single-agent linear preservation, alternate-family selection, graceful degradation when only one family is online, and strict input validation"
+ ]
+}

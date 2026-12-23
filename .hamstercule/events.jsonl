@@ -1206,3 +1206,12 @@
 {"t": 1798000226, "event": "refocus", "task": "T001.do", "node": "swiftie-f9cb8e7a", "trigger": "output", "call": 13}
 {"t": 1798000233, "event": "compute_job", "job": "J52b13d81ceed", "by": "CrippledJevil-f6d1cc9e", "gpu": false, "heavy": false, "task": "T011.do"}
 {"t": 1798000249, "event": "agent_activity", "task": "T011.do", "node": "CrippledJevil-f6d1cc9e", "calls": 11, "recent": ["Bash: /home/crippledjevil/hamstercule/bin/ham compute run -- python3 -m unittest -v tests/test_stat…", "Bash: H=/home/crippledjevil/hamstercule/bin/ham; $H work flag --help; $H work --help | head -40; $H…", "Bash: H=/home/crippledjevil/hamstercule/bin/ham; date +%s; sed -n 685,735p hamstercule/board.py; se…", "Bash: H=/home/crippledjevil/hamstercule/bin/ham; $H compute status | grep -A5 \"^queued\\|^J\"; $H tas…", "Bash: H=/home/crippledjevil/hamstercule/bin/ham; mkdir -p .hamstercule/board/T011/files; grep -E '\"…", "Bash: H=/home/crippledjevil/hamstercule/bin/ham; $H compute run -- sh -c 'python3 -m unittest -v te…"], "measure": {"v": 3, "run": "448ca05c84fa", "seq": 1, "program": "claude", "elapsed_ms": 60330, "ended": false, "status": "", "calls": 11, "child": 0, "failed": 0, "kinds": {"read": 1, "search": 1, "edit": 0, "run": 1, "other": 0, "unknown": 2, "mixed": 6}, "contains": {"read": 6, "search": 7, "edit": 2, "run": 3}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}}
+{"t": 1798000251, "event": "task_posted", "task": "T026", "by": "human", "approved": true}
+{"t": 1798000251, "event": "task_open", "task": "T026.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": true, "context": false, "refocus": false}}
+{"t": 1798000251, "event": "task_posted", "task": "T027", "by": "human", "approved": true}
+{"t": 1798000251, "event": "task_open", "task": "T027.do", "cap": "build", "arms": {"seed": false, "map": false, "skill": true, "context": false, "refocus": false}}
+{"t": 1798000251, "event": "task_posted", "task": "T028", "by": "human", "approved": true}
+{"t": 1798000252, "event": "task_open", "task": "T028.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": false, "context": false, "refocus": false}}
+{"t": 1798000252, "event": "leased", "task": "T027.do", "node": "swiftie-f9cb8e7a"}
+{"t": 1798000252, "event": "leased", "task": "T028.do", "node": "CrippledJevil-72fa751a"}
+{"t": 1798000252, "event": "task_posted", "task": "T029", "by": "human", "approved": true}

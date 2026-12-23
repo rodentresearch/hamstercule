@@ -1,0 +1,27 @@
+{
+ "id": "T029",
+ "title": "Wire opt-in capability-matched dispatch, soft family affinity, and cross-family review gate into hub and board",
+ "body": "Integration task wiring hamstercule/dispatch.py and hamstercule/topology.py (from K013 Multi-Agent Orchestration Research) into hamstercule/ws.py, hamstercule/hub.py, and hamstercule/board.py.\n\nRequirements:\n1. Add opt-in config sections in hamstercule/ws.py DEFAULTS (all disabled by default so existing tests and runs are 100% unaffected):\n   - board.dispatch: { enabled = false, soft_reserve_seconds = 60, bandit = false, affinity = {} }\n   - board.review_gate: { enabled = false, on_hot = true, on_hard = false, wait_alternate_seconds = 120 }\n2. In hamstercule/hub.py leasing, when board.dispatch.enabled is true, call dispatch.pick_task_for_node(...) using live online members and persisted FamilyBandit state, and update the bandit whenever a board task passes check or is sent back to rework.\n3. In hamstercule/board.py, when board.review_gate.enabled is true and topology.review_gate_plan(...) triggers for a hot/hard task, route through a fast read-only different-family review before merging onto ham/main (failing open/skipping cleanly after wait_alternate_seconds if no alternate family is online, so nothing deadlocks).\n4. Add end-to-end tests in tests/test_orchestration_integration.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [
+  "T007",
+  "T027",
+  "T028"
+ ],
+ "posted_by": "human",
+ "posted": 1798000252,
+ "scope": [
+  "hamstercule/hub.py",
+  "hamstercule/board.py",
+  "hamstercule/ws.py",
+  "tests/test_orchestration_integration.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "All new orchestration features (dispatch affinity/bandit, AdaptOrch topology hints, and cross-family review gate on hot/hard board tasks) are strictly opt-in in config.toml and default to OFF so existing runs behave identically",
+  "When enabled in [board.dispatch], hub leasing uses hamstercule/dispatch.py to prefer matching model families with soft-reservation grace and records check pass/rework outcomes back into the FamilyBandit state",
+  "When enabled in [board.review_gate], hot/hard board submissions spawn a bounded read-only cross-family review task (avoid_family=author_family) before landing, degrading cleanly if no alternate family is online",
+  "tests/test_orchestration_integration.py tests default-off backwards compatibility, soft-affinity routing between claude/codex/agy nodes, bandit feedback on check results, and cross-family review gating end-to-end"
+ ]
+}

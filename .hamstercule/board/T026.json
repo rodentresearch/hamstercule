@@ -1,0 +1,20 @@
+{
+ "id": "T026",
+ "title": "Bind ~/.config/antigravity in Harness(\"agy\") sandbox so Linux agy nodes stay authenticated",
+ "body": "On Linux, Antigravity CLI (agy) stores credential-user-scope under ~/.config/antigravity. Currently Harness(\"agy\") in hamstercule/drive.py mounts state=(\"~/.gemini\",) only, and bwrap replaces /home with a tmpfs — so sandboxed agy nodes fail startup with \"Authentication required. Please visit the URL to log in:\" and crash-loop with exit code 2.\n\nUpdate Harness(\"agy\") in hamstercule/drive.py to include \"~/.config/antigravity\" in its read paths (read-only mount when present, keeping credentials protected from agent writes). Add focused unit tests in tests/test_agy_sandbox.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "human",
+ "posted": 1798000251,
+ "scope": [
+  "hamstercule/drive.py",
+  "tests/test_agy_sandbox.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "Harness(\"agy\") in hamstercule/drive.py includes ~/.config/antigravity in its read mounts (only mounted when present on disk) so Linux bwrap sandboxed agy workers can read credential-user-scope and pass the login probe",
+  "Existing ~/.gemini state, guarded paths, and scratch paths for Harness(\"agy\") remain unchanged, and ~/.config/antigravity is read-only (never writable by sandboxed agents)",
+  "tests/test_agy_sandbox.py verifies sandbox() mounts ~/.config/antigravity read-only when present and omits it cleanly when absent"
+ ]
+}

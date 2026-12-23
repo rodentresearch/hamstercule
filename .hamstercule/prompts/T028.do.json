@@ -1,0 +1,15 @@
+{
+ "id": "T028.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T028/report.md"
+ },
+ "ctx": {
+  "item": "T028",
+  "part": "do",
+  "kind": "do",
+  "title": "Add opt-in AdaptOrch task topology classifier and cross-family adversarial review policy module",
+  "difficulty": "medium"
+ }
+}
