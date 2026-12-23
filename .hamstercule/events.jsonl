@@ -2761,3 +2761,10 @@
 {"t": 1798014629, "event": "compute_job", "job": "J7680c1bd2d43", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798015000, "event": "compute_done", "job": "J7680c1bd2d43", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798015001, "event": "check_ran", "name": "tests", "commit": "239f2d7ac4c2a4c3110b89a694199f812655c037", "ok": true, "seconds": 362, "reused": false}
+{"t": 1798015016, "event": "check_ran", "name": "quick", "commit": "239f2d7ac4c2a4c3110b89a694199f812655c037", "ok": true, "seconds": 15.2, "reused": false}
+{"t": 1798015016, "event": "checked", "task": "T022", "name": "tests", "ok": true, "seconds": 362, "queued": 9}
+{"t": 1798015016, "event": "task_completed", "task": "T022", "by": "swiftie-f9cb8e7a", "commit": "239f2d7ac4c2a4c3110b89a694199f812655c037"}
+{"t": 1798015016, "event": "seed_scored", "task": "T022", "files": ["hamstercule/routing.py", "hamstercule/autoscale.py", "hamstercule/node.py", "hamstercule/drive.py", "INFO.md"], "changed": ["hamstercule/cli.py", "hamstercule/drive.py", "hamstercule/node.py"], "recall5": 0.667, "hit": true, "off": false}
+{"t": 1798015016, "event": "lesson", "id": "K023", "what": "lesson", "title": "A compute job cannot write beside the sources", "summary": "Do not put `python3 -m py_compile` (or anything else that writes into the tree) in front of a `ham compute run` job.", "node": "swiftie-f9cb8e7a"}
+{"t": 1798015016, "event": "lesson", "id": "K024", "what": "lesson", "title": "The hub pauses a whole node for one quitting agent program", "summary": "On a node with several agent programs, do not flag a give-back `quit` or `unexplained` while another program of the node can go on.", "node": "swiftie-f9cb8e7a"}
+{"t": 1798015016, "event": "leased", "task": "T035.do", "node": "swiftie-f9cb8e7a"}
