@@ -2516,3 +2516,7 @@
 {"t": 1798011129, "event": "submitted", "task": "T037.do", "node": "CrippledJevil-f6d1cc9e", "sha": "2d172cbaa303b7362c91efa63debcfdb7d615f5d"}
 {"t": 1798011131, "event": "compute_done", "job": "J6a5b9df2d8bf", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798011183, "event": "compute_job", "job": "Ja2008bcb6211", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T022.do"}
+{"t": 1798011185, "event": "compute_job", "job": "Jf0a61678cf27", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T022.do"}
+{"t": 1798011185, "event": "compute_done", "job": "Jdb7f796c5f62", "executor": "pve1-gpu", "exit": 1}
+{"t": 1798011186, "event": "compute_done", "job": "Jb5f5e8c0345d", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798011186, "event": "compute_job", "job": "Jee17682145c0", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T022.do"}
