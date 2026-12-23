@@ -1253,3 +1253,5 @@
 {"t": 1798000382, "event": "compute_job", "job": "J0ccf36228d0c", "by": "CrippledJevil-f6d1cc9e", "gpu": false, "heavy": false, "task": "T008.do"}
 {"t": 1798000407, "event": "compute_job", "job": "Jedb8bf2832fb", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T027.do"}
 {"t": 1798000412, "event": "compute_done", "job": "Jedb8bf2832fb", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798000417, "event": "compute_done", "job": "J0ccf36228d0c", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798000418, "event": "agent_activity", "task": "T027.do", "node": "swiftie-f9cb8e7a", "calls": 1, "recent": ["Bash: cat > hamstercule/dispatch.py <<'EOF' \"\"\"Dispatch: which open task a polling node should take…"], "measure": {"v": 3, "run": "3de439731a55", "seq": 2, "program": "claude", "elapsed_ms": 165327, "ended": false, "status": "", "calls": 7, "child": 0, "failed": 1, "kinds": {"read": 0, "search": 0, "edit": 0, "run": 0, "other": 0, "unknown": 0, "mixed": 7}, "contains": {"read": 7, "search": 6, "edit": 1, "run": 1}, "first_edit_attempt_ms": 154306, "first_edit_ms": 162346, "before_edit": {"calls": 6, "read": 6, "search": 6, "run": 0}}}
