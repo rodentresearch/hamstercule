@@ -1022,3 +1022,12 @@
 {"t": 1797999231, "event": "task_open", "task": "T009.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": true, "context": false, "refocus": true}}
 {"t": 1797999231, "event": "leased", "task": "T009.do", "node": "swiftie-f9cb8e7a"}
 {"t": 1797999245, "event": "compute_job", "job": "J1407467a7ae2", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T009.do"}
+{"t": 1797999288, "event": "compute_done", "job": "J02418ebc1c3e", "executor": "pve2-gpu", "exit": 1}
+{"t": 1797999288, "event": "check_ran", "name": "tests", "commit": "d64d4e3f427f85fb65c7dfc6c4082f4adbf6463a", "ok": false, "seconds": 110, "reused": false}
+{"t": 1797999288, "event": "check_base_fails", "task": "T010", "name": "tests", "base": "d0baa48d56539c46192f167342b379edfd6d6203", "exit": 1}
+{"t": 1797999288, "event": "checked", "task": "T010", "name": "tests", "ok": false, "seconds": 110, "queued": 15}
+{"t": 1797999288, "event": "task_sent_back", "task": "T010", "why": ["the check `tests` failed on your change merged onto the integration branch (exit 1): tercule'), PosixPath[37 chars]gy')] != [PosixPath('/tmp/tmpyw9uctyl/hamstercule-agy-3'), PosixPat[35 chars]-4')] First differing element 0: PosixPath('/tmp/hamstercule-runs/hamstercule') PosixPath('/tmp/tmpyw9uctyl/hamstercule-agy-3') - [PosixPath('/tmp/hamstercule-runs/hamstercule'), + [PosixPath('/tmp/tmpyw9uctyl/hamstercule-agy-3'), - PosixPath('/tmp/hamstercule-runs/hamstercule-agy')] ? ^^ ^ ^^^^ ------ + PosixPath('/tmp/tmpyw9uctyl/hamstercule-agy-4')] ? ^ ^^^^^^ ^ ++ ---------------------------------------------------------------------- Ran 1 test in 0.036s FAILED (failures=1) FAILED (8)", "the check `tests` fails the same way on the integration branch without this change (d0baa48d5653, exit 1): the failure may not be this change's alone"]}
+{"t": 1797999288, "event": "task_open", "task": "T010.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": true, "context": false, "refocus": true}}
+{"t": 1797999288, "event": "compute_done", "job": "J1407467a7ae2", "executor": "pve2-gpu", "exit": 0}
+{"t": 1797999289, "event": "leased", "task": "T010.do", "node": "CrippledJevil-72fa751a"}
+{"t": 1797999289, "event": "compute_job", "job": "Ja6708169bc7b", "by": "hub", "gpu": false, "heavy": true, "task": null}
