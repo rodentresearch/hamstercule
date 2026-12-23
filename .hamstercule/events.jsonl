@@ -1883,3 +1883,6 @@
 {"t": 1798004350, "event": "compute_job", "job": "J32ece04df6cf", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": true, "task": "T029.do"}
 {"t": 1798004353, "event": "compute_done", "job": "J0fcf1d2afb6d", "executor": "pve1-gpu", "exit": 1}
 {"t": 1798004365, "event": "compute_done", "job": "J24bc21689777", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798004376, "event": "compute_job", "job": "J5a4ac279eb09", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T010.do"}
+{"t": 1798004376, "event": "compute_job", "job": "Jed17ba2cb6cc", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T010.do"}
+{"t": 1798004376, "event": "compute_job", "job": "J47b71f9d202e", "by": "swiftie-f9cb8e7a", "gpu": false, "heavy": false, "task": "T010.do"}
