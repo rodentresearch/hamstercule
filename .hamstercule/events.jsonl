@@ -2544,3 +2544,4 @@
 {"t": 1798011300, "event": "task_completed", "task": "T039", "by": "swiftie-f9cb8e7a", "commit": "5f4293221937e4648013c27a767ee389f25189f1"}
 {"t": 1798011300, "event": "seed_scored", "task": "T039", "files": ["hamstercule/ws.py", "hamstercule/engine.py", "tests/test_next_isolation.py", "tests/test_next_integrated.py", "hamstercule/novelty.py"], "changed": [], "recall5": null, "hit": false, "off": true}
 {"t": 1798011300, "event": "compute_job", "job": "J7683ff1b864e", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798011304, "event": "compute_done", "job": "Jee17682145c0", "executor": "pve1-gpu", "exit": 0}
