@@ -1,0 +1,62 @@
+== walk.py 50 0
+42 walks
+   141 given a review
+    10 given a review, its family made an earlier attempt
+     1 goes on without: … accepted it, but
+    14 goes on without: … had time for it
+    21 goes on without: … handed in no verdict
+    29 goes on without: … is online
+     2 goes on without: … no verdict on it came
+    68 handed in do: refused (its lease was lost)
+   266 handed in do: taken
+    17 handed in review: refused (its lease was lost)
+   109 handed in review: taken
+   102 landed
+    69 reviewed: accept
+    39 reviewed: reject
+  4200 steps
+all the rules held
+
+== walk.py 50 1000
+12 walks
+    34 given a review
+     2 given a review, its family made an earlier attempt
+     4 goes on without: … had time for it
+     3 goes on without: … handed in no verdict
+    16 goes on without: … is online
+    27 handed in do: refused (its lease was lost)
+    80 handed in do: taken
+     3 handed in review: refused (its lease was lost)
+    28 handed in review: taken
+    36 landed
+    16 reviewed: accept
+    12 reviewed: reject
+  1200 steps
+all the rules held
+
+== walk.py 50 1012
+26 walks
+    86 given a review
+     4 given a review, its family made an earlier attempt
+     1 goes on without: … accepted it, but
+    14 goes on without: … had time for it
+    11 goes on without: … handed in no verdict
+    23 goes on without: … is online
+    42 handed in do: refused (its lease was lost)
+   178 handed in do: taken
+     6 handed in review: refused (its lease was lost)
+    65 handed in review: taken
+    68 landed
+    39 reviewed: accept
+    25 reviewed: reject
+  2600 steps
+all the rules held
+
+== walk.py 50 0, on a copy in which a review that was given back too often stays `failed` (`if False:` in board.review),
+   with the walk as it was before its rule for the first pass after a block was corrected
+broken: a failed review stays failed
+30 walks
+3 walks broke a rule
+seed 12 (wait 1200): AssertionError: ['agy'] could review T003: {'state': 'failed', 'attempt': 1, 'try': 1, 'for': 1, 'item': 'T003', 'node': None, 'lease': '26691a7e', 'until': 1003591, 'expiries': 1, 'base': 'bc6f7fc14d8fe21e5218aca1c7f802e17c07821f', 'sub': None, 'opened': 1001091, 'errors': [], 
+seed 1 (wait 120): AssertionError: ['claude', 'codex2'] could review T003: {'state': 'failed', 'attempt': 2, 'try': 1, 'for': 2, 'item': 'T003', 'node': None, 'lease': 'e3262805', 'until': 1003925, 'expiries': 1, 'base': 'cbd71d61b626151d58e4e46db7d649be3e781956', 'sub': None, 'opened': 1002125, 'er
+seed 9 (wait 1200): AssertionError: [] could review T005: {'state': 'failed', 'attempt': 1, 'try': 1, 'for': 1, 'item': 'T005', 'node': None, 'lease': None, 'until': 1022668, 'expiries': 1, 'base': '771c2d8c6e19f6aa2d9ea902d957bebe719e5c43', 'sub': None, 'opened': 1020868, 'errors': [], 'last_node':

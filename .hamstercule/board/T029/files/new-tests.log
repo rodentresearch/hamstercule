@@ -1,0 +1,29 @@
+Jff899f1d48af: queued, next to start
+Jff899f1d48af: placed on pve2-gpu
+<file job="Jff899f1d48af">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+<file job="Jff899f1d48af">
+........
+</file>
+Jff899f1d48af: running on pve2-gpu
+<file job="Jff899f1d48af">
+.
+</file>
+<file job="Jff899f1d48af">
+........
+</file>
+<file job="Jff899f1d48af">
+..
+</file>
+<file job="Jff899f1d48af">
+.......
+</file>
+<file job="Jff899f1d48af">
+......
+</file>
+<file job="Jff899f1d48af">
+..........
+42 tests in 16s on 8 workers; slowest: test_a_family_that_made_an_earlier_attempt_is_aske 7s, test_config_says_which_changes_are_reviewed 7s, test_a_review_that_nobody_takes_or_finishes_holds_ 5s, test_two_free_nodes_never_leave_a_task_to_each_oth 5s, test_a_change_made_again_for_a_conflict_after_its_ 4s
+OK
+</file>

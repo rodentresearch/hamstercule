@@ -1,0 +1,19 @@
+J65fbe143e0fa: queued, next to start; it waits for pve2-gpu
+J65fbe143e0fa: placed on pve2-gpu
+<file job="J65fbe143e0fa">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+                                                         off              on   (median of 3, in ms; tasks given)
+a node that has all it asked for                    0.0  (0)        0.0  (0)
+a free node that new tasks suit                     2.6  (1)        8.9  (1)
+a free node that they do not suit                   2.3  (1)        8.9  (1)
+the same, when nothing is kept any more             2.2  (1)        8.6  (1)
+the same, when all 35 have three places left        2.2  (1)       51.8  (1)
+a free node that asks for eight                    26.8  (4)       37.1  (4)
+</file>
+J65fbe143e0fa: running on pve2-gpu
+<file job="J65fbe143e0fa">
+a node behind the hub's code, others idle         269.8  (0)      291.4  (0)
+</file>
+<file job="J65fbe143e0fa">
+a free node, and every open task clashes          386.0  (0)      395.9  (0)
+</file>

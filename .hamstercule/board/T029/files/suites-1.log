@@ -1,0 +1,53 @@
+Jd3a97403220d: queued, 9 job(s) ahead of it
+Jd3a97403220d: queued, 8 job(s) ahead of it
+Jd3a97403220d: queued, 7 job(s) ahead of it
+Jd3a97403220d: queued, 8 job(s) ahead of it
+Jd3a97403220d: queued, 7 job(s) ahead of it
+Jd3a97403220d: queued, 6 job(s) ahead of it
+Jd3a97403220d: queued, 5 job(s) ahead of it
+Jd3a97403220d: queued, 4 job(s) ahead of it
+Jd3a97403220d: queued, 3 job(s) ahead of it
+Jd3a97403220d: queued, next to start
+Jd3a97403220d: placed on pve2-gpu
+<file job="Jd3a97403220d">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+Jd3a97403220d: running on pve2-gpu
+<file job="Jd3a97403220d">
+.................................
+</file>
+<file job="Jd3a97403220d">
+.........
+</file>
+<file job="Jd3a97403220d">
+...............................................
+</file>
+<file job="Jd3a97403220d">
+........
+</file>
+<file job="Jd3a97403220d">
+.....
+</file>
+<file job="Jd3a97403220d">
+..
+</file>
+<file job="Jd3a97403220d">
+..
+</file>
+<file job="Jd3a97403220d">
+................................
+</file>
+<file job="Jd3a97403220d">
+.
+</file>
+<file job="Jd3a97403220d">
+..........................
+</file>
+<file job="Jd3a97403220d">
+...
+</file>
+<file job="Jd3a97403220d">
+......................
+190 tests in 88s on 8 workers; slowest: test_standing_agents_work_the_board_with_nobody_dr 32s, test_the_board_from_the_command_line 25s, test_two_tracks_repeat_with_feedback_then_stop 19s, test_the_good_land_and_the_bad_go_back_with_any_nu 17s, test_config_says_which_changes_are_reviewed 15s
+OK
+</file>

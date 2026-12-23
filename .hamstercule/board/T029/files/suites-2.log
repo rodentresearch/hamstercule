@@ -1,0 +1,129 @@
+J0d2707828ec5: queued, 2 job(s) ahead of it
+J0d2707828ec5: queued, 1 job(s) ahead of it
+J0d2707828ec5: queued, next to start
+J0d2707828ec5: queued, 1 job(s) ahead of it
+J0d2707828ec5: queued, next to start
+J0d2707828ec5: placed on pve1-gpu
+<file job="J0d2707828ec5">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J0d2707828ec5: running on pve1-gpu
+<file job="J0d2707828ec5">
+........
+</file>
+<file job="J0d2707828ec5">
+......
+</file>
+<file job="J0d2707828ec5">
+..
+</file>
+<file job="J0d2707828ec5">
+........
+</file>
+<file job="J0d2707828ec5">
+....
+</file>
+<file job="J0d2707828ec5">
+....
+</file>
+<file job="J0d2707828ec5">
+.....
+</file>
+<file job="J0d2707828ec5">
+....
+</file>
+<file job="J0d2707828ec5">
+...
+</file>
+<file job="J0d2707828ec5">
+.
+</file>
+<file job="J0d2707828ec5">
+......
+</file>
+<file job="J0d2707828ec5">
+.........
+</file>
+<file job="J0d2707828ec5">
+............
+</file>
+<file job="J0d2707828ec5">
+..
+</file>
+<file job="J0d2707828ec5">
+.......
+</file>
+<file job="J0d2707828ec5">
+.
+</file>
+<file job="J0d2707828ec5">
+....
+</file>
+<file job="J0d2707828ec5">
+....
+</file>
+<file job="J0d2707828ec5">
+......
+</file>
+<file job="J0d2707828ec5">
+..........
+</file>
+<file job="J0d2707828ec5">
+...
+</file>
+<file job="J0d2707828ec5">
+....
+</file>
+<file job="J0d2707828ec5">
+......
+</file>
+<file job="J0d2707828ec5">
+...
+</file>
+<file job="J0d2707828ec5">
+............................
+</file>
+<file job="J0d2707828ec5">
+..
+</file>
+<file job="J0d2707828ec5">
+......
+</file>
+<file job="J0d2707828ec5">
+...
+</file>
+<file job="J0d2707828ec5">
+......
+</file>
+<file job="J0d2707828ec5">
+....
+</file>
+<file job="J0d2707828ec5">
+....
+</file>
+<file job="J0d2707828ec5">
+....
+</file>
+<file job="J0d2707828ec5">
+.
+</file>
+<file job="J0d2707828ec5">
+........
+</file>
+<file job="J0d2707828ec5">
+..................
+</file>
+<file job="J0d2707828ec5">
+..
+</file>
+<file job="J0d2707828ec5">
+...
+</file>
+<file job="J0d2707828ec5">
+.
+</file>
+<file job="J0d2707828ec5">
+...............................................
+259 tests in 152s on 8 workers; slowest: test_a_hostile_marker_is_marked_as_data_wherever_i 49s, test_the_hub_keeps_a_surprising_draft_for_another_ 17s, test_a_hub_of_another_run_restarts_onto_the_clone_ 16s, test_a_timed_out_evaluator_whose_child_holds_its_o 14s, test_the_board_goes_on_while_scoring_waits_longer_ 11s
+OK
+</file>

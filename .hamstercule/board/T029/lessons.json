@@ -1,0 +1,14 @@
+[
+  {
+    "title": "A nested config table needs an entry in ws._TABLES",
+    "sentence": "Add a table like [board.x] to both DEFAULTS and _TABLES in hamstercule/ws.py, and bound its numbers in _BOUNDS under a three-part key.",
+    "content": "load_config lays a section's values over the defaults one level deep. Without the _TABLES entry, a config.toml that sets one key of a nested table replaces the whole default table: the other keys are missing (KeyError where they are read) and a misspelt key is silently ignored.",
+    "pitfall": false
+  },
+  {
+    "title": "A new kind of leased board task has several places in the hub that know tasks by role",
+    "sentence": "When you add a part or role to a board item, check Hub.text_only, barred, eligible, base, on_submit (`brought`), ingest (clear_private) and board.task, issue, rules, prompt and set_scope.",
+    "content": "They tell tasks apart by role or by the .do ending, so a new role falls into the default branch: text_only offers it to members without a clone, on_submit records its node as the author of the item's files, and ingest may clear the author's report.",
+    "pitfall": false
+  }
+]

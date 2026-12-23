@@ -1,0 +1,106 @@
+J4ffed25a7cf7: queued, 5 job(s) ahead of it
+J4ffed25a7cf7: queued, 4 job(s) ahead of it
+J4ffed25a7cf7: queued, 3 job(s) ahead of it
+J4ffed25a7cf7: queued, 4 job(s) ahead of it
+J4ffed25a7cf7: queued, 3 job(s) ahead of it
+J4ffed25a7cf7: queued, 2 job(s) ahead of it
+J4ffed25a7cf7: queued, 1 job(s) ahead of it
+J4ffed25a7cf7: queued, next to start
+J4ffed25a7cf7: placed on pve2-gpu
+<file job="J4ffed25a7cf7">
+[ham] runs in localhost/ham-test:py313, sha256:4142bf6c3734f5d10d6928338980c2487963e87a4f1c8ff45e378dda36c98703
+</file>
+J4ffed25a7cf7: running on pve2-gpu
+<file job="J4ffed25a7cf7">
+.........
+</file>
+<file job="J4ffed25a7cf7">
+.
+</file>
+<file job="J4ffed25a7cf7">
+.....................................
+</file>
+<file job="J4ffed25a7cf7">
+..
+</file>
+<file job="J4ffed25a7cf7">
+............................
+</file>
+<file job="J4ffed25a7cf7">
+.......
+</file>
+<file job="J4ffed25a7cf7">
+.
+</file>
+<file job="J4ffed25a7cf7">
+.
+</file>
+<file job="J4ffed25a7cf7">
+......
+</file>
+<file job="J4ffed25a7cf7">
+....
+</file>
+<file job="J4ffed25a7cf7">
+...
+</file>
+<file job="J4ffed25a7cf7">
+...
+</file>
+<file job="J4ffed25a7cf7">
+........
+</file>
+<file job="J4ffed25a7cf7">
+.........
+</file>
+<file job="J4ffed25a7cf7">
+.........
+</file>
+<file job="J4ffed25a7cf7">
+.........
+</file>
+<file job="J4ffed25a7cf7">
+.........................
+</file>
+<file job="J4ffed25a7cf7">
+.
+</file>
+<file job="J4ffed25a7cf7">
+...........................
+</file>
+<file job="J4ffed25a7cf7">
+...
+</file>
+<file job="J4ffed25a7cf7">
+......
+199 tests in 60s on 8 workers; slowest: test_cli 11s, test_two_provers_of_a_round_do_not_take_the_same_a 10s, test_a_rounds_build_that_names_the_idea 8s, test_one_executor_runs_the_jobs_of_both_runs_and_a 8s, test_an_open_idea_that_no_plan_names_delays_nobody 7s
+OK
+</file>
+<file job="J4ffed25a7cf7">
+..........
+</file>
+<file job="J4ffed25a7cf7">
+..
+</file>
+<file job="J4ffed25a7cf7">
+.
+</file>
+<file job="J4ffed25a7cf7">
+..
+</file>
+<file job="J4ffed25a7cf7">
+.
+</file>
+<file job="J4ffed25a7cf7">
+........................................
+</file>
+<file job="J4ffed25a7cf7">
+................
+</file>
+<file job="J4ffed25a7cf7">
+.....................................
+----------------------------------------------------------------------
+Ran 109 tests in 29.939s
+
+OK
+</file>

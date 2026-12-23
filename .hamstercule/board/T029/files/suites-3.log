@@ -1,0 +1,106 @@
+J22ae49995de8: queued, 3 job(s) ahead of it
+J22ae49995de8: queued, 2 job(s) ahead of it
+J22ae49995de8: queued, 1 job(s) ahead of it
+J22ae49995de8: queued, 2 job(s) ahead of it
+J22ae49995de8: queued, 1 job(s) ahead of it
+J22ae49995de8: queued, next to start
+J22ae49995de8: placed on pve1-gpu
+<file job="J22ae49995de8">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J22ae49995de8: running on pve1-gpu
+<file job="J22ae49995de8">
+.....
+</file>
+<file job="J22ae49995de8">
+...........
+</file>
+<file job="J22ae49995de8">
+..
+</file>
+<file job="J22ae49995de8">
+.........
+</file>
+<file job="J22ae49995de8">
+.....
+</file>
+<file job="J22ae49995de8">
+.
+</file>
+<file job="J22ae49995de8">
+.......
+</file>
+<file job="J22ae49995de8">
+.....
+</file>
+<file job="J22ae49995de8">
+....................................
+</file>
+<file job="J22ae49995de8">
+..............................
+</file>
+<file job="J22ae49995de8">
+.........
+</file>
+<file job="J22ae49995de8">
+.
+</file>
+<file job="J22ae49995de8">
+...
+</file>
+<file job="J22ae49995de8">
+....
+</file>
+<file job="J22ae49995de8">
+.
+</file>
+<file job="J22ae49995de8">
+.
+</file>
+<file job="J22ae49995de8">
+.
+</file>
+<file job="J22ae49995de8">
+...
+</file>
+<file job="J22ae49995de8">
+.
+</file>
+<file job="J22ae49995de8">
+...........
+</file>
+<file job="J22ae49995de8">
+..
+</file>
+<file job="J22ae49995de8">
+...............................
+</file>
+<file job="J22ae49995de8">
+.....
+</file>
+<file job="J22ae49995de8">
+......
+</file>
+<file job="J22ae49995de8">
+........
+</file>
+<file job="J22ae49995de8">
+.
+</file>
+<file job="J22ae49995de8">
+.....
+</file>
+<file job="J22ae49995de8">
+.....
+</file>
+<file job="J22ae49995de8">
+...
+</file>
+<file job="J22ae49995de8">
+..
+</file>
+<file job="J22ae49995de8">
+...
+217 tests in 146s on 8 workers; slowest: test_54_quit_give_backs_of_one_task_leave_it_open_ 32s, test_the_search_finds_the_words_with_the_setting_o 25s, test_the_search_finds_the_words_with_the_setting_o 25s, test_rounds_with_the_app 22s, test_rounds_with_a_login 22s
+OK
+</file>

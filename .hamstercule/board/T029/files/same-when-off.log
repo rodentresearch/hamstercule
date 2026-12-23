@@ -1,0 +1,14 @@
+J28ca2c0934c2: queued, 2 job(s) ahead of it
+J28ca2c0934c2: placed on pve1-gpu
+<file job="J28ca2c0934c2">
+[ham] runs in localhost/ham-test:py313, sha256:13fc895c99bc8b324fc7c085748157493f25292bc688edf9e69a40e2d853da3f
+</file>
+J28ca2c0934c2: running on pve1-gpu
+<file job="J28ca2c0934c2">
+seed 0 lines 132 noisy between two HEAD runs 0 | every line same as HEAD | end {'want': 23, 'leased': 20, 'release': 5, 'hand-in': 11, 'post': 16} {'T001': 'completed', 'T002': 'completed', 'T003': 'completed', 'T004': 'completed', 'T005': 'completed', 'T006': 'completed', 'T007': 'completed', 'T008': 'completed', 'T009': 'completed', 'T010': 'completed', 'T011': 'open', 'T012': 'completed', 'T013': 'o
+seed 1 lines 130 noisy between two HEAD runs 0 | every line same as HEAD | end {'want': 32, 'leased': 17, 'release': 5, 'hand-in': 9, 'post': 14} {'T001': 'completed', 'T002': 'completed', 'T003': 'completed', 'T004': 'completed', 'T005': 'completed', 'T006': 'completed', 'T007': 'open', 'T008': 'completed', 'T009': 'open', 'T010': 'completed', 'T011': 'completed', 'T012': 'open', 'T013': 'open', 'T014
+seed 2 lines 135 noisy between two HEAD runs 0 | every line same as HEAD | end {'want': 20, 'leased': 17, 'release': 3, 'hand-in': 14, 'post': 14} {'T001': 'completed', 'T002': 'completed', 'T003': 'completed', 'T004': 'completed', 'T005': 'completed', 'T006': 'completed', 'T007': 'completed', 'T008': 'completed', 'T009': 'completed', 'T010': 'completed', 'T011': 'completed', 'T012': 'completed', 'T013
+seed 3 lines 127 noisy between two HEAD runs 0 | every line same as HEAD | end {'want': 29, 'leased': 19, 'release': 8, 'hand-in': 6, 'post': 14} {'T001': 'completed', 'T002': 'completed', 'T003': 'completed', 'T004': 'completed', 'T005': 'failed', 'T006': 'completed', 'T007': 'completed', 'T008': 'open', 'T009': 'open', 'T010': 'open', 'T011': 'open', 'T012': 'open', 'T013': 'open', 'T014': 'open'} ba
+seed 4 lines 129 noisy between two HEAD runs 0 | every line same as HEAD | end {'want': 29, 'leased': 21, 'release': 6, 'hand-in': 8, 'post': 16} {'T001': 'completed', 'T002': 'completed', 'T003': 'completed', 'T004': 'open', 'T005': 'completed', 'T006': 'completed', 'T007': 'open', 'T008': 'completed', 'T009': 'completed', 'T010': 'completed', 'T011': 'open', 'T012': 'open', 'T013': 'open', 'T014': 'o
+seed 5 lines 135 noisy between two HEAD runs 0 | every line same as HEAD | end {'want': 22, 'leased': 22, 'release': 5, 'hand-in': 14, 'post': 16} {'T001': 'completed', 'T002': 'completed', 'T003': 'completed', 'T004': 'completed', 'T005': 'completed', 'T006': 'completed', 'T007': 'completed', 'T008': 'completed', 'T009': 'completed', 'T010': 'completed', 'T011': 'completed', 'T012': 'completed', 'T013
+</file>
