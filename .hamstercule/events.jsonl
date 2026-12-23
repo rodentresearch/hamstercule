@@ -3786,3 +3786,5 @@
 {"t": 1798049324, "event": "upstream_landed", "branch": "main", "commit": "9b17114f0b320e00c171fe2430a5a7371e2ce64c"}
 {"t": 1798049475, "event": "lease_expired", "task": "T046.do", "node": "CrippledJevil-f6d1cc9e", "lapsed": true}
 {"t": 1798049686, "event": "lease_expired", "task": "T053.do", "node": "Pommedeterre08314-d1061c99", "lapsed": true}
+{"t": 1798054124, "event": "leased", "task": "T046.do", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1798054124, "event": "leased", "task": "T053.do", "node": "Pommedeterre08314-d1061c99"}
