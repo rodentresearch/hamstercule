@@ -1,0 +1,33 @@
+{
+ "id": "K032",
+ "kind": "lesson",
+ "title": "A finished compute job's upload stops counting against its owner's blob quota: failed its check `tests`",
+ "summary": "The check `tests` failed (exit 1) on the change merged onto the integration branch.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T049.do"
+ ],
+ "by": "hub",
+ "owner": "hub",
+ "t": 1798043230,
+ "status": "open",
+ "chars": 130,
+ "supersedes": [],
+ "trust": "provisional",
+ "behind": [
+  "Pommedeterre08314-d1061c99"
+ ],
+ "origin": {
+  "node": "hub",
+  "owner": "hub",
+  "hub": true,
+  "task": "T049.do",
+  "commit": "23486e95abc6080074728a7e877bcab2dca9a1df"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
