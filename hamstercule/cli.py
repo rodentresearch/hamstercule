@@ -335,8 +335,9 @@ def cmd_loop(args):
 
 
 def cmd_meta(args):
-    """`ham meta run FOLDER|status|archive`: score a proposed patch to the harness itself (meta_analyst.py), where the
-    run's history and its holdout are: on the hub machine, or in a run that is not shared."""
+    """`ham meta propose|run FOLDER|status|archive`: propose or score a patch to the harness itself
+    (meta_analyst.py), where the run's history and its holdout are: on the hub machine, or in a run that is not
+    shared."""
     from . import hub as hubmod, meta_analyst, node as nodemod
     try:
         nodemod.find_node(args.C)
@@ -345,9 +346,17 @@ def cmd_meta(args):
     else:
         _hub_only("node", "`ham meta`")
     ws = _ws(args)
-    if args.action != "run":
+    if args.action != "propose" and (args.out or args.harness or args.agent_cmd):
+        raise HamError("--out, --harness and --agent-cmd are only for `ham meta propose`")
+    if args.action in ("status", "archive"):
         print(meta_analyst.status(ws) if args.action == "status" else meta_analyst.listing(ws))
         return 0
+    if args.action == "propose":
+        if args.folder:
+            raise HamError("usage: ham meta propose [--out FOLDER] [--harness PROGRAM | --agent-cmd COMMAND]")
+        res = meta_analyst.propose(ws, out_dir=args.out, harness=args.harness, agent_cmd=args.agent_cmd,
+                                   out=lambda line: print(line, flush=True))
+        return 0 if res["ok"] else 1
     on = ws.cfg["meta"]["enabled"]
     if on and not args.folder:
         raise HamError("usage: ham meta run FOLDER (with the proposal's proposal.json and patch.diff in it)")
@@ -3501,12 +3510,17 @@ def main(argv=None) -> int:
     p = add("audits", cmd_audits, "list samples, deferred findings, signals, activity alerts and local replay evidence")
     p.add_argument("--json", action="store_true")
     p.add_argument("--run-one", action="store_true", help="run one pending evaluator replay within budget")
-    p = add("meta", cmd_meta, "is a proposed patch to Hamstercule any better ([meta] in config.toml): run FOLDER "
-                              "(stops at the first step that refuses it) | status | archive. On the hub machine")
-    p.add_argument("action", choices=("run", "status", "archive"), help="run: score a proposal, and promote it as "
+    p = add("meta", cmd_meta, "propose or score a patch to Hamstercule itself ([meta] in config.toml): propose | "
+                              "run FOLDER (stops at the first step that refuses it) | status | archive. On the hub "
+                              "machine")
+    p.add_argument("action", choices=("propose", "run", "status", "archive"), help="propose: have one confined agent "
+                   "write a discovery-only proposal ready for `run`.  run: score a proposal, and promote it as "
                    "meta.promote says.  status: is it on, the splits, and the uses of the holdout left.  archive: the "
                    "variants kept")
     p.add_argument("folder", nargs="?", help="run: the folder with the proposal's proposal.json and patch.diff")
+    p.add_argument("--out", metavar="FOLDER", help="propose: where to write manifest.json, proposal.json and "
+                   "patch.diff (default: .hamstercule/meta/cycles/M###)")
+    harness_flags(p)
 
     p = add("hub", cmd_hub, "host shared runs: setup | new REPO | invite EMAIL | link --people N | link off L1 | links | "
             "people | vouch PERSON [--undo] | notes [PERSON] | remove PERSON | runs | init | password | mirror REPO|code-only|everything|off | revoke AGENT | key | serve | cycle | discord URL | require-code [SHA|hub|off] | "

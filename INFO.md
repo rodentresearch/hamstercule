@@ -1952,6 +1952,33 @@ same problem each way with the same budget of agent calls and compare the champi
 beat the controls, the machinery is overhead on that problem. Use a problem the agents cannot solve outright
 and run each setup several times: single runs differ from each other by as much as the setups do.
 
+### Evolving the harness (`ham meta`)
+
+For runs whose project is Hamstercule itself, the opt-in `[meta]` section in `config.toml` (`enabled = false` by
+default; hub machine only) proposes and scores patches to the harness without writing to `ham/main`:
+
+```sh
+ham meta status                                     # on/off, split counts, holdout uses left, Tier B wrap check
+ham meta archive                                    # Pareto-kept variants and what became of the rest
+ham meta propose [--out FOLDER] [--harness P | --agent-cmd CMD]
+                                                    # one confined analyst cycle -> manifest.json, proposal.json, patch.diff
+ham meta run FOLDER                                 # score a proposal and promote as meta.promote says
+```
+
+`ham meta propose` does one cycle and stops: it writes a manifest of discovery material only (items settled before
+`meta.discovery_before`, selected Pareto parents with their diffs and discovery failures, and staged trace paths),
+runs one agent with `hamstercule/prompts/meta_analyst.md` confined by bubblewrap (Linux) or Seatbelt (macOS) over a
+read-only copy of the discovery traces and a single-commit copy of the base scorable files (hiding the real
+repository, `.hamstercule/local/`, `meta.holdout_dir`, newer reports, logs, events, library entries, and git history),
+and validates `proposal.json` and `patch.diff` for `ham meta run` without running replay, spending a holdout use,
+posting a task, or modifying project files. Trace text is fenced and bounded through `lineage.read_trace`.
+
+`ham meta run` stops at the first step that refuses a proposal: the static safety gate (`meta_safety.py`), Tier A
+validation replay (only `BUDGET`, `PER_SOURCE`, `FLOOR`, and `WEIGHTING` in `hamstercule/context.py` can show a gain;
+prompts-only patches and edits to other code or files are refused), Tier B imports and security/fence tests inside
+`[runner] wrap`, the Pareto archive (`.hamstercule/meta/archive.json`), a single holdout use (pass/fail and failed
+gate names only), and `meta.promote` (`archive_only` or `board_pr`, which posts a task that waits for a person).
+
 ## Limits
 
 - The protections are tripwires. An agent can still edit files it was told not to; the harness

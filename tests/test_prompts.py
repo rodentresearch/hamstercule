@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hamstercule import drive, render  # noqa: E402
+from hamstercule import drive, meta_analyst, render  # noqa: E402
 from test_board import BoardTeam  # noqa: E402
 from test_team import Team  # noqa: E402
 
@@ -72,6 +72,17 @@ class Openings(unittest.TestCase):
         self.assertIn(f.name, said)                             # the path comes last
         own = drive.harness(cmd="my-agent run {prompt}")         # its words may be a shell line
         self.assertEqual(drive.first_words(own, task), task["prompt"])
+
+    def test_meta_analyst_prompt_shares_rules_prefix_and_states_scorable_surface(self):
+        base = {"allow_paths": ["hamstercule/context.py", "hamstercule/prompts/*.md"],
+                "scorable": meta_analyst.SCORABLE_NOTE, "discovery_before_utc": "2026-01-01 00:00 UTC"}
+        a = meta_analyst.render_prompt(base, "/d1", "/t1", "/r1", "/o1", "parent A", "T101")
+        b = meta_analyst.render_prompt({**base, "discovery_before_utc": "2026-02-01 00:00 UTC"},
+                                       "/d2", "/t2", "/r2", "/o2", "parent B", "T202")
+        self.assertNotIn("{{", a)
+        self.assertGreater(shared(a, b), a.index("## This cycle"))
+        for name in ("BUDGET", "PER_SOURCE", "FLOOR", "WEIGHTING", "prompts alone"):
+            self.assertIn(name, a)
 
 
 class NoPersonInTheLoop(unittest.TestCase):

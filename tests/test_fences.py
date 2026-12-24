@@ -27,7 +27,8 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
 from hamstercule import (askpeer, board, census, cli, context, engine, feed, gate, hub as hubmod,  # noqa: E402
-                         instructions, library, mcp, messages, node as nodemod, render, seed, sources, web)
+                         instructions, library, mcp, messages, meta_analyst, node as nodemod, render, seed, sources,
+                         web, ws as wsmod)
 from hamstercule.gitio import rev  # noqa: E402
 from test_board import BoardTeam  # noqa: E402
 
@@ -116,6 +117,7 @@ FOLLOWS = {
     "{{start}}": "rounds prompt: prover", "{{tried}}": "rounds prompt: prover",
     "{{gate}}": "rounds prompt: verifier", "{{question}}": "rounds prompt: reviewer",
     "{{finalists}}": "rounds prompt: writer", "{{other_code}}": "rounds prompt: code not in the worktree",
+    "{{parents}}": "meta analyst prompt", "{{discovery_summary}}": "meta analyst prompt",
 }
 
 # What needs no mark, or is open under another output's name, each with the reason, which has to be true: read the
@@ -148,9 +150,10 @@ PLAIN = {
                      "{{out_draft}}", "{{out_feedback}}", "{{out_finds}}", "{{out_intake}}", "{{out_plan}}", "{{out_report}}",
                      "{{out_verdict}}", "{{outputs}}", "{{claim}}", "{{digest}}", "{{draft}}", "{{earlier}}", "{{files}}",
                      "{{ham}}", "{{ledger}}", "{{literature}}", "{{problem}}", "{{proj}}", "{{record}}", "{{report}}",
-                     "{{root}}", "{{rounds}}", "{{slot_dir}}", "{{ws}}"), PATH),
+                     "{{root}}", "{{rounds}}", "{{slot_dir}}", "{{ws}}", "{{manifest}}", "{{discovery_dir}}",
+                     "{{trace_tool}}", "{{out_dir}}"), PATH),
     **dict.fromkeys(("{{checks}}", "{{lens}}", "{{metric}}", "{{protected}}", "{{subreddits}}", "{{topics}}",
-                     "{{x_accounts}}", "{{lit_kind}}"), CONFIG),
+                     "{{x_accounts}}", "{{lit_kind}}", "{{allow_paths}}"), CONFIG),
     **dict.fromkeys(("{{intake_max}}", "{{loop_n}}", "{{loop_tracks}}", "{{max_build}}", "{{max_finds}}",
                      "{{max_loops}}", "{{max_provers}}", "{{prover_minutes}}", "{{round}}", "{{triage_max}}",
                      "{{verifier_minutes}}"), NUMBER),
@@ -163,6 +166,8 @@ PLAIN = {
     "{{target_by}}": "a member's name: letters, digits and dashes (Hub.invite)",
     "{{target_kind}}": "one of the board's kinds",
     "{{since}}": "a date",
+    "{{discovery_before}}": "a date",
+    "{{scorable}}": "the harness's own words",
     "{{champion}}": "a score, ids and a path of plain characters (gate.artifact_path)",
     "{{check_line}}": "the harness's own words, with a check of config.toml",
     "{{compute}}": "machines, from the hub machine's cluster.toml",
@@ -531,6 +536,42 @@ def story(hostile) -> dict:
         ws.append_jsonl(ws.p("local", "audit-results.jsonl"),
                         {"source": "R001/P3", "status": "inconclusive", "reason": m("replayreason")})
         outs["ham audits"] = said(cli.cmd_audits, run_one=False)            # `said` gives json=False
+        # Meta-analyst discovery staging, bounded trace CLI, and prompt rendering on a throwaway workspace.
+        meta_root = Path(tmp) / "meta_ws"
+        (meta_root / ".hamstercule").mkdir(parents=True)
+        (meta_root / ".hamstercule" / "config.toml").write_text("")
+        mws = wsmod.Workspace(meta_root)
+        mws.write_json(mws.p("board", "state.json"), {"version": 1, "tasks": {}, "items": {
+            "T105": {"state": "completed", "done": 100, "landed": "0" * 40}}})
+        mws.write_json(mws.p("board", "T105.json"), {"title": m("metatitle", SHORT)})
+        mws.write_text(mws.p("board", "T105", "report.md"), f"# r\n\n{m('metareport')}\n")
+        mws.append_jsonl(mws.p("events.jsonl"), {"t": 100, "event": "note", "text": m("metaevent")})
+        mws.write_json(mws.p("library", "K105.json"), {
+            "id": "K105", "kind": "finding", "status": "open", "t": 100,
+            "title": m("metalibtitle", SHORT), "summary": m("metalibsummary", SHORT)})
+        mws.write_text(mws.p("library", "K105.md"), m("metalib"))
+        stage_disc, stage_tools = Path(tmp) / "meta_disc", Path(tmp) / "meta_tools"
+        trace_tool = meta_analyst._stage_tools(stage_tools)
+        parent = {"variant_id": "H12345678", "patch_sha": "a" * 64, "parent_ids": [],
+                  "val_metrics": {"quality": 0.5, "efficiency": -10.0, "robustness": 0.5},
+                  "change": ["FLOOR 0.0 to 0.3"], "hypothesis": m("metahyp"),
+                  "failure_traces": [m("metafail")], "diff_text": f"--- a/x\n+++ b/x\n+# {m('metadiff')}\n"}
+        mm, mp, md = meta_analyst._stage_discovery(
+            mws, mws.cfg["meta"], 200.0, [{"id": "T105", "t": 100, "state": "completed"}],
+            {"T105"}, set(), set(), frozenset(), [parent], stage_disc)
+        outs["meta analyst prompt"] = meta_analyst.render_prompt(
+            mm, stage_disc, trace_tool, meta_root, Path(tmp) / "meta_out", mp, md)
+        outs["meta analyst report"] = (stage_disc / "board" / "T105" / "report.md").read_text()
+        outs["meta analyst library"] = (stage_disc / "library" / "K105.md").read_text()
+        outs["meta analyst library index"] = (stage_disc / "library" / "INDEX.md").read_text()
+        outs["meta analyst parent diff"] = (stage_disc / "parents" / "H12345678.diff").read_text()
+        outs["meta analyst events"] = [json.loads(ln) for ln in (stage_disc / "events.jsonl").read_text().splitlines()]
+        tr = subprocess.run([sys.executable, str(trace_tool), "board/T105/report.md", "--mode", "head"],
+                            capture_output=True, text=True, timeout=30,
+                            env={**os.environ, "META_DISCOVERY": str(stage_disc)})
+        if tr.returncode:
+            raise AssertionError(f"trace_cli failed: {tr.stderr}")
+        outs["meta analyst trace"] = tr.stdout
         note = m("note")
         outs["control: bare"] = f"A note from bob:\n{note}"
         outs["control: not defused"] = f"<member-notes>\n- [note] from bob: {note}\n</member-notes>"
