@@ -105,8 +105,8 @@
    "login": "wintersnowman140@gmail.com",
    "verified": true,
    "person": "wintersnowman140",
-   "agent": "claude",
-   "family": "claude",
+   "agent": "agy",
+   "family": "gemini",
    "hardware": {
     "cpus": 8,
     "gpus": []
