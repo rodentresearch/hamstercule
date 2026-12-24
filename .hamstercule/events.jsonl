@@ -4608,3 +4608,4 @@
 {"t": 1798077984, "event": "lesson", "id": "K046", "what": "lesson", "title": "ParetoArchive.select_parents takes rng, not seed", "summary": "Pass rng=<int or Random> to ParetoArchive.select_parents() instead of seed=.", "node": "Pommedeterre08314-d1061c99"}
 {"t": 1798077984, "event": "lesson", "id": "K047", "what": "lesson", "title": "standing.withheld ignores library/withheld.json", "summary": "Use standing.named_withheld(ws) when checking withheld library entries outside hub setups with local/people.json.", "node": "Pommedeterre08314-d1061c99"}
 {"t": 1798077984, "event": "compute_job", "job": "J2570b464010a", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798078002, "event": "compute_job", "job": "J1a8233ee68db", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": false, "task": "T066.do"}
