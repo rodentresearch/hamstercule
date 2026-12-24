@@ -4539,3 +4539,4 @@
 {"t": 1798077308, "event": "seed_scored", "task": "T061", "files": ["hamstercule/engine.py", "hamstercule/drive.py", "hamstercule/mcp.py", "tests/test_multi_harness.py", "hamstercule/render.py"], "changed": ["hamstercule/board.py", "hamstercule/engine.py", "hamstercule/hub.py", "hamstercule/node.py", "tests/test_multi_harness.py"], "recall5": 0.4, "hit": true, "off": true}
 {"t": 1798077309, "event": "compute_job", "job": "J0a7a920f7579", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798077324, "event": "compute_job", "job": "Jcb299b6437f5", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": false, "task": "T068.do"}
+{"t": 1798077348, "event": "compute_done", "job": "Jcb299b6437f5", "executor": "pve1-gpu", "exit": 0}
