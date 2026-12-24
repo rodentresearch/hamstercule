@@ -4889,3 +4889,4 @@
 {"t": 1798126306, "event": "compute_done", "job": "J7235174c64c0", "executor": "pve2-gpu", "exit": 1}
 {"t": 1798126306, "event": "task_posted", "task": "T082", "by": "Pommedeterre08314-d1061c99", "approved": true}
 {"t": 1798126306, "event": "task_open", "task": "T082.do", "cap": "build", "arms": {"seed": true, "map": false, "skill": true, "context": true, "refocus": false}}
+{"t": 1798126313, "event": "compute_job", "job": "J9073d0d82482", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": false, "task": "T078.do"}
