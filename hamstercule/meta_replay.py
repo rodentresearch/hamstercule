@@ -32,7 +32,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from . import context, gate as gate_, meta_safety, selfupdate
+from . import context, gate as gate_, meta_safety, seed, selfupdate
 from .compute import untar
 from .gates import GateReport, HoldoutBudget, evaluate_gates
 from .gitio import git, git_rc, rev
@@ -43,7 +43,18 @@ from .ws import WS, HamError, write_private
 MANIFEST, BUDGET, LOCK = "manifest.json", "budget.json", "budget.lock"      # in the holdout's folder
 SKEW = 60                   # seconds an item's time may be ahead of the clock
 METRICS = ("precision", "recall", "chars_per_task")
+SEED_METRICS = ("mrr", "recall", "precision", "chars_per_task")
 SETTINGS = {"budget": "BUDGET", "per_source": "PER_SOURCE", "floor": "FLOOR", "weighting": "WEIGHTING"}
+SEED_SETTINGS = {
+    "k": "K",
+    "weights": "WEIGHTS",
+    "prose_weights": "PROSE_WEIGHTS",
+    "prior_title": "PRIOR_TITLE",
+    "prior_body": "PRIOR_BODY",
+    "prior_decay": "PRIOR_DECAY",
+}
+SEED_LIST_LENGTHS = {"weights": 3, "prose_weights": 4}
+_SEED_SIGNAL_KEYS = ("mentioned", "by_file", "hist", "by_mod", "named", "in_title")
 SECURITY_TESTS = ("tests/test_fences.py", "tests/test_prompts.py", "tests/test_hostile_outputs.py",
                   "tests/test_security.py")
 TAIL = 4000                 # characters of a step's stdout, and of its stderr, that are kept
@@ -111,13 +122,42 @@ def private_dir(ws, holdout_dir) -> Path:
     return path
 
 
-def settled_items(ws, logs=(), program="claude") -> list:
+def _seed_cases(ws, board_rows) -> dict:
+    """Build offline, strictly chronological `seed_case` records for landed board tasks whose commits resolve."""
+    landed = []
+    for tid, t, sha, d in board_rows:
+        if not isinstance(sha, str) or not sha:
+            continue
+        full = rev(ws.root, sha)
+        parent = rev(ws.root, f"{sha}^1") if full else None
+        if not full or not parent:
+            continue
+        landed.append((t, tid, full, parent, d))
+    if not landed:
+        return {}
+    landed.sort(key=lambda r: (r[0], r[1]))
+    cdir = ws.p("local", "seed")
+    earlier, out = [], {}
+    for t, tid, full, parent, d in landed:
+        title = d.get("title") or tid
+        body = d.get("body") or ""
+        changed = seed._changed_cached(ws.root, full, cdir)
+        files = seed.index(ws.root, parent, cache=cdir)
+        gold = [p for p in changed if p in files]
+        if gold:
+            out[tid] = {**seed.rank_signals(title, body, files, earlier), "gold": gold, "n_files": 5}
+        earlier.append({"id": tid, "title": title, "body": body, "changed": changed})
+    return out
+
+
+def settled_items(ws, logs=(), program="claude", *, seed_cases=True) -> list:
     """What this run has finished, each at the time it settled: board tasks (`T012`) and the attempts in the
     record of its rounds (`R002/P1`). A landed `do` task with a saved log among `logs` (`T###.do.<n>...`, as
     `context.replay` takes them) also gets its `case`: what the context selector could have picked for it and what its
-    agent used."""
+    agent used. When `seed_cases` is true, landed board tasks whose commit and first parent resolve also get their
+    chronological offline `seed_case`."""
     from .board import SETTLED
-    now, out = time.time() + SKEW, []
+    now, out, board_rows = time.time() + SKEW, [], []
     st = ws.read_json(ws.p("board", "state.json")) or {}
     events = [e for e in ws.read_jsonl(ws.p("events.jsonl")) if isinstance(e, dict)] if logs else []
     first = {}
@@ -137,7 +177,14 @@ def settled_items(ws, logs=(), program="claude") -> list:
             case, _ = context.replay_task(ws, st, events, tid, first[tid], program)
             if case:
                 row["case"] = {**case, "used": sorted(map(list, case["used"]))}
+        if seed_cases and item.get("landed"):
+            board_rows.append((tid, t, item.get("landed"), d))
         out.append(row)
+    if seed_cases and board_rows:
+        built = _seed_cases(ws, board_rows)
+        for row in out:
+            if row["id"] in built:
+                row["seed_case"] = built[row["id"]]
     for e in ws.record():
         if _finite(e.get("t")) and e["t"] <= now and e.get("slot") and isinstance(e.get("round"), int):
             out.append({"id": key(e), "t": e["t"], "source": "record", "state": e.get("status"),
@@ -235,16 +282,83 @@ def _public(m) -> Splits:
 
 # --------------------------------------------------------------------------- Tier A: replay, nothing executed
 
-def _policy(p, what):
-    """(a function from an item to its row of METRICS, whether it needs the item's `case`)."""
+def _policy_surface(baseline, candidate) -> str:
+    """Determine whether a pair of policies targets 'context' or 'seed'."""
+    keys = set()
+    for p in (baseline, candidate):
+        if isinstance(p, Mapping):
+            keys |= set(p)
+    if not keys:
+        return "context"
+    in_ctx, in_seed = keys <= set(SETTINGS), keys <= set(SEED_SETTINGS)
+    if in_seed and not in_ctx:
+        return "seed"
+    if in_ctx:
+        return "context"
+    raise ValueError(
+        f"settings must be among {', '.join(SETTINGS)} (context) or {', '.join(SEED_SETTINGS)} (seed), not mixed"
+    )
+
+
+def _seed_number(v, name, what) -> float:
+    if not _finite(v) or v < 0:
+        raise ValueError(f"{what} has an invalid seed setting {name}: expected a non-negative finite number")
+    return float(v)
+
+
+def _valid_seed_settings(p, what) -> dict:
+    if not isinstance(p, Mapping) or set(p) - set(SEED_SETTINGS):
+        raise ValueError(f"{what} must be a function, or settings among {', '.join(SEED_SETTINGS)}")
+    out = {}
+    for k, name in SEED_SETTINGS.items():
+        v = p.get(k, getattr(seed, name))
+        if k in SEED_LIST_LENGTHS:
+            want = SEED_LIST_LENGTHS[k]
+            if not isinstance(v, (list, tuple)) or len(v) != want:
+                raise ValueError(f"{what} has an invalid seed setting {k}: expected {want} numbers")
+            out[k] = [_seed_number(x, k, what) for x in v]
+        else:
+            out[k] = _seed_number(v, k, what)
+    return out
+
+
+def _policy(p, what, surface="context"):
+    """(a function from an item to its row of metrics, whether it needs the item's `case` or `seed_case`)."""
+    metric_names = SEED_METRICS if surface == "seed" else METRICS
+    shares = ("mrr", "recall", "precision") if surface == "seed" else ("precision", "recall")
     if callable(p):
         def given(item):
             row = p(json.loads(_dump(item)))
-            if not isinstance(row, Mapping) or not all(_finite(row.get(k)) for k in METRICS) or \
-                    not all(0 <= row[k] <= 1 for k in ("precision", "recall")) or row["chars_per_task"] < 0:
-                raise ValueError(f"{what} must give {', '.join(METRICS)} for every item: two shares and a count")
-            return {k: float(row[k]) for k in METRICS}
+            if not isinstance(row, Mapping) or not all(_finite(row.get(k)) for k in metric_names) or \
+                    not all(0 <= row[k] <= 1 for k in shares) or row["chars_per_task"] < 0:
+                raise ValueError(f"{what} must give {', '.join(metric_names)} for every item")
+            return {k: float(row[k]) for k in metric_names}
         return given, False
+    if surface == "seed":
+        s = _valid_seed_settings(p, what)
+
+        def seed_replayed(item):
+            sc = item["seed_case"]
+            gold = sc.get("gold")
+            if not isinstance(gold, list) or not gold:
+                raise ValueError("seed_case needs a non-empty list of `gold` paths")
+            k = sc.get("n_files", 5)
+            if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+                raise ValueError("seed_case `n_files` must be a positive whole number")
+            if "files" in sc and isinstance(sc["files"], Mapping):
+                ranked = seed.rank(sc.get("title") or "", sc.get("body") or "", sc["files"],
+                                   sc.get("earlier") or [], n_files=k, settings=s)["ranked"]
+            elif all(key_ in sc for key_ in _SEED_SIGNAL_KEYS):
+                ranked = seed._fuse(sc["mentioned"], sc["by_file"], sc["hist"], sc["by_mod"],
+                                    sc["named"], sc["in_title"], settings=s)
+            else:
+                raise ValueError("seed_case must provide either (files, title, body, earlier) or ranking lists")
+            m = seed.metrics(ranked, gold, k=k)
+            if m is None:
+                raise ValueError("seed_case needs a non-empty list of `gold` paths")
+            return {"mrr": float(m["MRR"]), "recall": float(m[f"R@{k}"]), "precision": float(m[f"P@{k}"]),
+                    "chars_per_task": float(min(k, len(ranked)))}
+        return seed_replayed, True
     if not isinstance(p, Mapping) or set(p) - set(SETTINGS):
         raise ValueError(f"{what} must be a function, or settings among {', '.join(SETTINGS)}")
     s = {k: p.get(k, getattr(context, name)) for k, name in SETTINGS.items()}
@@ -305,32 +419,39 @@ def _slices(items, windows) -> dict:
     return out
 
 
-def run_tier_a(items, baseline, candidate, *, quality="precision", prompts=None, windows=3, min_slice=2) -> dict:
+def run_tier_a(items, baseline, candidate, *, quality=None, prompts=None, windows=3, min_slice=2) -> dict:
     """Replay both sides over the same items (`splits.discovery` or `splits.validation`) and pair the results. The
     same input gives the same output, and all of it is plain JSON.
 
-    `baseline`, `candidate`: settings of the context selector ({"budget", "per_source", "floor", "weighting"}, those
-    left out at today's defaults), scored by `context.measure` on each item's `case`; or a function from an item to
-    its {"precision", "recall", "chars_per_task"}. An item that a side cannot be replayed on is skipped for both.
-    `prompts`: (baseline, candidate) templates for `prompt_pairs`.
+    `baseline`, `candidate`: settings of the context selector (`SETTINGS`, scored by `context.measure` on each item's
+    `case`), settings of the seed ranker (`SEED_SETTINGS`, scored by `seed.rank` / `seed.metrics` on each item's
+    `seed_case`), or a function from an item to its metrics dict. An item that a side cannot be replayed on is skipped
+    for both. `prompts`: (baseline, candidate) templates for `prompt_pairs`.
 
     `pairs[metric]` has the paired lists `gate` tests, in the order of `ids`; `delta` is candidate less baseline.
     `metrics` has, for each side, what a `meta_pareto` archive ranks, higher being better: `quality`, the mean of that
-    metric; `efficiency`, minus the mean characters a task is given (with `prompts`, a mean template's too); and
+    metric; `efficiency`, minus the mean cost per task (characters for context, files for seed, plus prompt chars); and
     `robustness`, the lowest mean quality over all items and every slice (stratum or window) of at least `min_slice`,
     and 0 for a candidate that breaks a prompt."""
-    if quality not in ("precision", "recall"):
-        raise ValueError("quality must be precision or recall")
+    surface = _policy_surface(baseline, candidate)
+    if quality is None:
+        quality = "mrr" if surface == "seed" else "precision"
+    allowed_quality = ("mrr", "recall") if surface == "seed" else ("precision", "recall")
+    if quality not in allowed_quality:
+        raise ValueError(f"quality must be {' or '.join(allowed_quality)}")
     for name, v, least in (("windows", windows, 0), ("min_slice", min_slice, 1)):
         if isinstance(v, bool) or not isinstance(v, int) or v < least:
             raise ValueError(f"{name} must be a whole number of at least {least}")
-    (old, a), (new, b) = _policy(baseline, "baseline"), _policy(candidate, "candidate")
+    (old, a), (new, b) = _policy(baseline, "baseline", surface), _policy(candidate, "candidate", surface)
     every = _clean(items)
-    items = _replayable(every, a or b)
+    items = _replayable(every, a or b, surface)
     if not items:
-        raise ValueError("no item can be replayed: settings need items with a `case`")
+        need = "seed settings need items with a `seed_case`" if surface == "seed" \
+            else "settings need items with a `case`"
+        raise ValueError(f"no item can be replayed: {need}")
+    metric_names = SEED_METRICS if surface == "seed" else METRICS
     rows = [(old(i), new(i)) for i in items]
-    pairs = {m: _pair([r[m] for r, _ in rows], [r[m] for _, r in rows]) for m in METRICS}
+    pairs = {m: _pair([r[m] for r, _ in rows], [r[m] for _, r in rows]) for m in metric_names}
     sides = ("baseline", "candidate")
     slices = {name: {"n": len(at), "counted": len(at) >= min_slice,
                      **{side: statistics.fmean(pairs[quality][side][i] for i in at) for side in sides}}
@@ -345,12 +466,16 @@ def run_tier_a(items, baseline, candidate, *, quality="precision", prompts=None,
             cost += statistics.fmean(about["chars"][side])
             worst = min(worst, *about["contract"][side])
         metrics[side] = {"quality": mean, "efficiency": -cost, "robustness": worst}
-    return {"n": len(items), "skipped": len(every) - len(items), "quality": quality, "ids": [i["id"] for i in items],
-            "metrics": metrics, "pairs": pairs, "slices": slices, "prompts": about}
+    return {"n": len(items), "skipped": len(every) - len(items), "quality": quality, "surface": surface,
+            "ids": [i["id"] for i in items], "metrics": metrics, "pairs": pairs, "slices": slices, "prompts": about}
 
 
-def _replayable(items, needs_case) -> list:
-    return [i for i in items if not needs_case or isinstance(i.get("case"), dict)]
+def _replayable(items, needs_case, surface="context") -> list:
+    if not needs_case:
+        return list(items)
+    if surface == "seed":
+        return [i for i in items if isinstance(i.get("seed_case"), dict) and bool(i["seed_case"].get("gold"))]
+    return [i for i in items if isinstance(i.get("case"), dict)]
 
 
 def _gate_options(options) -> dict:
@@ -363,26 +488,42 @@ def _gate_options(options) -> dict:
 
 def gate(result, metric=None, **options) -> GateReport:
     """T011's gates on what `run_tier_a` gave: is the candidate better on `metric` (default: the result's `quality`)
-    by more than noise? Its mean recall must not be under the baseline's, and it must break no prompt. `options` go
-    to `gates.evaluate_gates` (min_samples, min_delta, confidence, seed, ...)."""
+    by more than noise? For context, mean recall must not fall below baseline. For seed, the paired secondary metric
+    (`recall` when gating `mrr`, `mrr` when gating `recall`) and mean cost must not regress. It must break no prompt.
+    `options` go to `gates.evaluate_gates` (min_samples, min_delta, confidence, seed, ...)."""
+    surface = result.get("surface", "context")
+    metric_names = SEED_METRICS if surface == "seed" else METRICS
     metric = metric or result["quality"]
-    if metric not in METRICS:
-        raise ValueError(f"metric must be one of {', '.join(METRICS)}")
+    if metric not in metric_names:
+        raise ValueError(f"metric must be one of {', '.join(metric_names)}")
     options = _gate_options(options)
-    recall = {side: statistics.fmean(result["pairs"]["recall"][side]) for side in ("baseline", "candidate")}
     if "secondary_threshold" not in options and "secondary_score" not in options:
-        options = {**options, "secondary_score": recall["candidate"], "secondary_mode": "max",
-                   "secondary_threshold": recall["baseline"] - 1e-9}
+        sec = "mrr" if surface == "seed" and metric == "recall" else "recall"
+        sec_scores = {side: statistics.fmean(result["pairs"][sec][side]) for side in ("baseline", "candidate")}
+        options = {**options, "secondary_score": sec_scores["candidate"], "secondary_mode": "max",
+                   "secondary_threshold": sec_scores["baseline"] - 1e-9}
     pair = result["pairs"][metric]
     mode = "min" if metric == "chars_per_task" else "max"
     report = evaluate_gates(pair["candidate"], pair["baseline"], mode, **options)
-    if not result.get("prompts"):
+    extra = []
+    if surface == "seed" and metric != "chars_per_task":
+        cost = {side: statistics.fmean(result["pairs"]["chars_per_task"][side]) for side in ("baseline", "candidate")}
+        limit = cost["baseline"] + 1e-9
+        extra.append({"name": "cost", "passed": cost["candidate"] <= limit, "value": cost["candidate"],
+                      "op": "<=", "threshold": limit})
+    if result.get("prompts"):
+        share = statistics.fmean(result["prompts"]["contract"]["candidate"])
+        extra.append({"name": "prompts", "passed": share >= 1, "value": share, "op": ">=", "threshold": 1.0})
+    if not extra:
         return report
-    share = statistics.fmean(result["prompts"]["contract"]["candidate"])
-    ok = share >= 1
-    row = {"name": "prompts", "passed": ok, "value": share, "op": ">=", "threshold": 1.0}
-    return GateReport(report.passed and ok, [*report.gates, row],
-                      report.summary if ok else f"rejected: the candidate breaks a prompt; {report.summary}")
+    gates = [*report.gates, *extra]
+    ok = report.passed and all(g["passed"] for g in extra)
+    bad = [g["name"] for g in extra if not g["passed"]]
+    if not bad:
+        return GateReport(ok, gates, report.summary)
+    prefix = "rejected: the candidate breaks a prompt; " if "prompts" in bad else \
+        f"rejected: {', '.join(bad)} regressed; "
+    return GateReport(ok, gates, prefix + report.summary)
 
 
 # --------------------------------------------------------------------------- Tier B: the patched harness, wrapped
@@ -558,7 +699,7 @@ def _score_use(where, use, score):
 
 
 def holdout_gate(ws, holdout_dir, candidate_id, baseline, candidate, *, max_uses=1, evaluator="meta_replay.run_tier_a",
-                 metric="precision", prompts=None, **options) -> dict:
+                 metric=None, prompts=None, **options) -> dict:
     """Spend one use of the holdout frozen in `holdout_dir` on this candidate, and say whether it passed `gate` there.
     Raises HoldoutExhausted, with nothing read out, once the uses are spent, and ValueError, with none spent, for
     arguments that could not have given a verdict.
@@ -567,21 +708,28 @@ def holdout_gate(ws, holdout_dir, candidate_id, baseline, candidate, *, max_uses
     "max_uses", "remaining"}. No score is in it, since scores of repeated looks are what a search overfits to; the
     mean gain is kept in the private budget. A replay that broke is no pass, and `error` is only its kind: the
     message could quote an item."""
-    if metric not in METRICS:
-        raise ValueError(f"metric must be one of {', '.join(METRICS)}")
-    options, needs = _gate_options(options), _policy(baseline, "baseline")[1] | _policy(candidate, "candidate")[1]
+    surface = _policy_surface(baseline, candidate)
+    metric_names = SEED_METRICS if surface == "seed" else METRICS
+    if metric is None:
+        metric = "mrr" if surface == "seed" else "precision"
+    if metric not in metric_names:
+        raise ValueError(f"metric must be one of {', '.join(metric_names)}")
+    options = _gate_options(options)
+    needs = _policy(baseline, "baseline", surface)[1] | _policy(candidate, "candidate", surface)[1]
     if prompts is not None:
         prompt_pairs(*prompts)
     where = private_dir(ws, holdout_dir)
     items = _manifest(where)["holdout"]
-    if not _replayable(items, needs):
-        raise ValueError("no item of the holdout can be replayed: settings need items with a `case`")
+    if not _replayable(items, needs, surface):
+        need = "seed settings need items with a `seed_case`" if surface == "seed" \
+            else "settings need items with a `case`"
+        raise ValueError(f"no item of the holdout can be replayed: {need}")
     entry = spend_holdout(ws, holdout_dir, candidate_id, evaluator, max_uses)
     out = {"passed": False, "gates": {}, "error": None, "candidate_id": candidate_id, "use": entry["use"],
            "max_uses": max_uses, "remaining": max_uses - entry["use"]}
+    quality = metric if metric in ("precision", "recall", "mrr") else ("mrr" if surface == "seed" else "precision")
     try:
-        result = run_tier_a(items, baseline, candidate, prompts=prompts,
-                            quality="recall" if metric == "recall" else "precision")
+        result = run_tier_a(items, baseline, candidate, prompts=prompts, quality=quality)
         report, gain = gate(result, metric, **options), statistics.fmean(result["pairs"][metric]["delta"])
     except Exception as e:      # noqa: BLE001  its text may quote an item
         return {**out, "error": type(e).__name__}

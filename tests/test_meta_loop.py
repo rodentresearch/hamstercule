@@ -33,6 +33,14 @@ from test_team import Team, sh  # noqa: E402
 
 TEMPLATE = HERE.parent / "hamstercule" / "templates" / "config.toml"
 SELECTOR, DIR = meta_analyst.SELECTOR, ".hamstercule/local/meta-holdout"
+SEED_SELECTOR = meta_analyst.SEED_SELECTOR
+SEED_BETTER = {SEED_SELECTOR: ("PRIOR_TITLE = 0.25", "PRIOR_TITLE = 0.6")}
+SEED_K_BETTER = {SEED_SELECTOR: ("K = 10", "K = 20")}
+# `a.py` beats `b.py` at baseline (4/11 = 0.364 vs 0.250), while PRIOR_TITLE = 0.6 or K = 20 lifts `b.py` to rank 1.
+SEED_HELP = {"gold": ["b.py"], "mentioned": ["a.py"], "by_file": ["a.py"], "hist": ["a.py"], "by_mod": [],
+             "named": ["b.py"], "in_title": ["b.py"], "n_files": 5}
+SEED_HURT = {"gold": ["a.py"], "mentioned": ["a.py"], "by_file": ["a.py"], "hist": ["a.py"], "by_mod": [],
+             "named": ["b.py"], "in_title": ["b.py"], "n_files": 5}
 ON = {"enabled": True, "discovery_before": "1970-01-01T00:03:20", "val_before": "1970-01-01T00:05:00",  # 200 s, 300 s
       "min_val_tasks": 3, "bootstrap_samples": 200}
 BETTER = {SELECTOR: ("FLOOR = 0.0", "FLOOR = 0.3")}             # drops the notes that share no word with the task
@@ -74,6 +82,13 @@ def freeze(ws, holdout=HELPS, where=DIR, val_before=300):
     meta_replay.build_splits(ws, 200, val_before, where, items=[
         {"id": f"T{n + i}", "t": at + i, "case": case(*how)}
         for n, at, how in ((101, 100, HELPS), (201, 200, HELPS), (901, 300, holdout)) for i in range(4)])
+
+
+def freeze_seed(ws, holdout=SEED_HELP, where=DIR, val_before=300):
+    """Four seed-replay tasks a split, those of the holdout T901 to T904."""
+    meta_replay.build_splits(ws, 200, val_before, where, items=[
+        {"id": f"T{n + i}", "t": at + i, "seed_case": dict(how)}
+        for n, at, how in ((101, 100, SEED_HELP), (201, 200, SEED_HELP), (901, 300, holdout)) for i in range(4)])
 
 
 class Ham:
@@ -186,18 +201,20 @@ class Steps(Ham, unittest.TestCase):
 
     @quick
     def test_what_cannot_be_shown_to_be_better_is_refused_and_never_run(self):
-        turn(self.ws, allow_paths=[SELECTOR, "hamstercule/prompts/*.md", "hamstercule/seed.py"])
+        turn(self.ws, allow_paths=[SELECTOR, "hamstercule/prompts/*.md", SEED_SELECTOR, "hamstercule/feed.py"])
         freeze(self.ws)
         mark = Path(self.tmp.name) / "RAN"
         prompt = {"hamstercule/prompts/planner.md": ("You decide what", "You alone decide what")}
-        seed = {"hamstercule/seed.py": ("import re\n", "import re\n\nX = 1\n"), **BETTER}
+        other = {"hamstercule/feed.py": ("import json\n", "import json\n\nX = 1\n"), **BETTER}
+        both = {**SEED_BETTER, **BETTER}
         for changes, more, why in (
                 ({SELECTOR: ("FLOOR = 0.0", "FLOOR = 0.01")}, {}, r"\(Tier A\): precision 0\.50 to 0\.50.*mean_delta"),
                 ({SELECTOR: ("FLOOR = 0.0", f"FLOOR = 0.3\nopen({str(mark)!r}, 'w')")}, {}, "changes more of its code"),
                 ({SELECTOR: ("FLOOR = 0.0", f"FLOOR = open({str(mark)!r}, 'w')")}, {}, "cannot read the settings"),
                 ({SELECTOR: ("FLOOR = 0.0", "FLOOR = [0.3]")}, {}, "a number or a text"),
                 ({SELECTOR: ('WEIGHTING = "', 'WEIGHTING = "x')}, {}, "does not know"),
-                (seed, {}, "cannot score a change to hamstercule/seed.py"),
+                (other, {}, "cannot score a change to hamstercule/feed.py"),
+                (both, {}, "both hamstercule/context.py and hamstercule/seed.py"),
                 (prompt, {}, "finds a gain only in BUDGET, PER_SOURCE, FLOOR, WEIGHTING"),
                 (BETTER, {"trace_evidence": [{"id": "T901", "finding": "x"}]}, "evidence check: .*the discovery split"),
                 *((BETTER, {"hypothesis": f"as {how} shows"}, "evidence check: .*the discovery split")
@@ -230,6 +247,104 @@ class Steps(Ham, unittest.TestCase):
         self.assertIn("Tier B refuses every proposal", self.ham("meta", "status"))
         self.left(3)
         self.assertIn("empty", self.ham("meta", "archive"))
+
+    @quick
+    def test_seed_ranking_settings_are_scored_archived_and_gated(self):
+        turn(self.ws, allow_paths=[SELECTOR, SEED_SELECTOR, "hamstercule/prompts/*.md"])
+        freeze_seed(self.ws)
+        self.assertIn("seed replay: 4 of 4", self.ham("meta", "status"))
+        said = self.ham("meta", "run", self.propose(
+            SEED_BETTER, hypothesis="stronger title prior lifts named files",
+            trace_evidence=[{"id": "T101", "finding": "title-named file ranked below body match"}]))
+        self.assertRegex(said, r"(?s)safety gate: passed.*Tier A: passed over 4.*MRR 0\.50 to 1\.00.*"
+                               r"Tier B: passed.*archive: kept.*holdout: passed \(use 1 of 3\).*passed every step")
+        listed = self.ham("meta", "archive")
+        for part in ("PRIOR_TITLE 0.25 to 0.6", "MRR 0.50 to 1.00, R@5 1.00 to 1.00", "holdout: passed"):
+            self.assertIn(part, listed)
+        # Same patch written with equivalent float formatting spends no second holdout use.
+        again = self.ham("meta", "run", self.propose(
+            {SEED_SELECTOR: ("PRIOR_TITLE = 0.25", "PRIOR_TITLE = 0.60")},
+            hypothesis="stronger title prior"))
+        self.assertIn("no use of it was spent", again)
+        # A second ranking constant (K) also parses without running code and spends a second holdout use.
+        k_said = self.ham("meta", "run", self.propose(
+            SEED_K_BETTER, hypothesis="higher RRF k softens rank-1 BM25 tie"))
+        self.assertRegex(k_said, r"(?s)MRR 0\.50 to 1\.00.*holdout: passed \(use 2 of 3\)")
+        self.left(1)
+        # Equivalent numeric values inside WEIGHTS normalize to the same variant / no-op.
+        noop = self.propose({SEED_SELECTOR: ("WEIGHTS = [2, 1, 1]", "WEIGHTS = [2.0, 1.0, 1.0]")},
+                            hypothesis="no-op formatting")
+        self.assertIn("leaves them as they are", self.ham("meta", "run", noop, code=1))
+        self.left(1)
+
+    @quick
+    def test_seed_non_ranking_edits_are_refused_without_running_or_spending_holdout(self):
+        turn(self.ws, allow_paths=[SELECTOR, SEED_SELECTOR, "hamstercule/prompts/*.md"])
+        freeze_seed(self.ws)
+        mark = Path(self.tmp.name) / "SEED_RAN"
+        for changes, why in (
+                ({SEED_SELECTOR: ("import re\n", "import re\n\nX = 1\n")}, "changes more of its code"),
+                ({SEED_SELECTOR: ("K = 10", f"K = 20\nopen({str(mark)!r}, 'w')")}, "changes more of its code"),
+                ({SEED_SELECTOR: ("K = 10", f"K = open({str(mark)!r}, 'w')")}, "cannot read the settings"),
+                ({SEED_SELECTOR: ("K = 10", "K = 10\nK = 20")}, "changes more of its code"),
+                ({SEED_SELECTOR: ("K = 10", "K = -1")}, "non-negative finite number"),
+                ({SEED_SELECTOR: ("WEIGHTS = [2, 1, 1]", "WEIGHTS = [2, 1]")}, "list of 3"),
+                ({SEED_SELECTOR: ("PROSE_WEIGHTS = [2.0, 1.0, 1.5, 0.5]", "PROSE_WEIGHTS = [True, 1, 1, 1]")}, "list of 4"),
+                ({SEED_SELECTOR: ("PRIOR_TITLE = 0.25", "PRIOR_TITLE = 0.26")}, r"MRR 0\.50 to 0\.50.*mean_delta")):
+            with self.subTest(why=why):
+                self.assertRegex(self.ham("meta", "run", self.propose(changes, hypothesis="bad seed"), code=1), why)
+        self.assertFalse(mark.exists())
+        self.left(3)
+        self.assertIn("empty", self.ham("meta", "archive"))
+
+    @quick
+    def test_seed_holdout_failure_and_isolation_and_real_git_settled_items(self):
+        # 1. Holdout failure drops the seed variant from the archive and leaks no scores or task IDs.
+        turn(self.ws, allow_paths=[SEED_SELECTOR], holdout_max_uses=1)
+        freeze_seed(self.ws, holdout=SEED_HURT)
+        said = self.ham("meta", "run", self.propose(SEED_BETTER, hypothesis="hurts holdout"), code=1)
+        tail = said.split("refused by the holdout: ")[1]
+        self.assertRegex(tail, r"^it failed \(.*mean_delta.*\); use 1 of 1")
+        self.assertNotRegex(tail, r"\d\.\d")
+        self.assertRegex(self.ham("meta", "archive"), r"0 kept of 1[\s\S]*\(failed the holdout\)")
+        self.left(0, of=1)
+
+        # 2. Full seed_case (with `files`) calls seed.rank / seed.metrics directly.
+        files = {
+            "a.py": [{"q": "alpha_one", "line": 1, "end": 2, "terms": ["alpha_one", "alpha", "one", "two"]}],
+            "b.py": [{"q": "beta", "line": 1, "end": 2, "terms": ["beta"]}],
+        }
+        items = [
+            {"id": f"S{i}", "t": 100 + i, "seed_case": {
+                "title": "update b.py", "body": "alpha_one two", "files": files, "earlier": [], "gold": ["b.py"],
+                "n_files": 5}}
+            for i in range(4)
+        ]
+        out = meta_replay.run_tier_a(items, {"prior_title": 0.0}, {"prior_title": 0.6})
+        self.assertEqual(out["surface"], "seed")
+        self.assertEqual(out["quality"], "mrr")
+        self.assertEqual(out["pairs"]["mrr"]["baseline"], [0.5] * 4)
+        self.assertEqual(out["pairs"]["mrr"]["candidate"], [1.0] * 4)
+        self.assertEqual(out["pairs"]["recall"]["candidate"], [1.0] * 4)
+        self.assertTrue(meta_replay.gate(out, min_samples=2, resamples=200).passed)
+        # Cost regression guard on seed surface.
+        bad_cost = {**out, "pairs": {**out["pairs"], "chars_per_task": {
+            "baseline": [2.0] * 4, "candidate": [5.0] * 4, "delta": [3.0] * 4}}}
+        self.assertIn("cost", meta_replay.gate(bad_cost, min_samples=2, resamples=200).failed_gates)
+        # Recall regression guard on seed surface (gating MRR).
+        bad_recall = {**out, "pairs": {**out["pairs"], "recall": {
+            "baseline": [1.0] * 4, "candidate": [0.5] * 4, "delta": [-0.5] * 4}}}
+        self.assertIn("secondary", meta_replay.gate(bad_recall, min_samples=2, resamples=200).failed_gates)
+
+        # 3. `settled_items` builds chronological offline `seed_case` from real landed git commits.
+        self.commit("hamstercule/prompts/planner.md", "\n<!-- seed commit 1 -->\n")
+        c1 = rev(self.root, "HEAD")
+        self.ws.write_json(self.ws.p("board", "T101.json"), {"title": "planner tweak", "kind": "do"})
+        self.ws.write_json(self.ws.p("board", "state.json"), {"items": {
+            "T101": {"state": "completed", "done": 150, "landed": c1}}})
+        rows = {r["id"]: r for r in meta_replay.settled_items(self.ws)}
+        self.assertIn("seed_case", rows["T101"])
+        self.assertEqual(rows["T101"]["seed_case"]["gold"], ["hamstercule/prompts/planner.md"])
 
     @quick
     def test_one_that_fails_the_holdout_leaves_the_archive_and_gets_no_second_look(self):

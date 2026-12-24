@@ -392,19 +392,21 @@ host_wait_minutes = 5
 # against ham/main, and proposal.json, {"hypothesis": "why it should help"} and, if there are any, "parent_ids":
 # ["H..."] and "trace_evidence": [{"id": "T...", "finding": "..."}]. It stops at the first step that refuses it:
 #   1. the safety gate (meta_safety.py): files outside allow_paths, weaker tests, broken prompts, task ids and more
-#   2. replay on the validation split, the tasks that settled between the two dates below. The patch must pick what
-#      agents used more precisely than ham/main by more than noise, and miss no more of it. Then the patched harness
-#      must import and pass its security and fence tests inside the [runner] wrap; without one that has {cmd} it is
-#      refused
+#   2. replay on the validation split, the tasks that settled between the two dates below. A context.py patch must pick
+#      what agents used more precisely than ham/main by more than noise, and miss no more of it; a seed.py patch must
+#      improve MRR over landed tasks without regressing R@5 or cost. Then the patched harness must import and pass its
+#      security and fence tests inside the [runner] wrap; without one that has {cmd} it is refused
 #   3. the archive, .hamstercule/meta/archive.json: a variant is refused when one kept there is as good in every way and
-#      better in one. What was measured on other tasks, or with other code in context.py, is in an archive of its own
+#      better in one. What was measured on other tasks, or with other code in context.py or seed.py, is in an archive
+#      of its own
 #   4. the holdout, the tasks that settled later: one use of its budget. All it tells is a pass, the names of the gates
 #      that failed, or the kind of an error that stopped it
 #   5. promote, below
-# The replay scores the settings BUDGET, PER_SOURCE, FLOOR and WEIGHTING of hamstercule/context.py, and checks prompt
-# templates (their length, placeholders and fences). A patch that changes other code or another file is refused, and so
-# is one that changes prompts alone: no gain of it would show. `ham meta status` says where all this stands, and
-# `ham meta archive` lists the variants kept.
+# The replay scores BUDGET, PER_SOURCE, FLOOR and WEIGHTING of hamstercule/context.py, or K, WEIGHTS, PROSE_WEIGHTS,
+# PRIOR_TITLE, PRIOR_BODY and PRIOR_DECAY of hamstercule/seed.py, and checks prompt templates (their length,
+# placeholders and fences). A patch that changes other code, both Python files in one patch, or another file is
+# refused, and so is one that changes prompts alone: no gain of it would show. `ham meta status` says where all this
+# stands, and `ham meta archive` lists the variants kept.
 # enabled = false              # true: `ham meta run` works. Nothing runs by itself
 # allow_paths = ["hamstercule/context.py", "hamstercule/prompts/*.md"]     # what a proposal may touch (files, folders
 #                              # or globs). What decides whether a change is good stays closed, whatever this says
