@@ -2084,8 +2084,9 @@ def adopt(ws, st, now):
 def learned(ws, item_id, item, d, now, landed, outcome="", reason=None):
     """An attempt at a task has ended. The lessons its agent was given count it as help if it landed (or, for a
     written answer, was accepted) and as harm if it was sent back for something its agent could have done
-    differently. A landed attempt leaves the lessons its agent wrote; one sent back leaves a pitfall the hub writes
-    from the reason. A merge conflict is nobody's doing, and its callers say nothing here.
+    differently. A landed attempt leaves the lessons its agent wrote; one sent back with a reason in words leaves a
+    pitfall the hub writes from the reason, while a failed check leaves no lesson (its reason stays on the task's
+    thread). A merge conflict is nobody's doing, and its callers say nothing here.
     Where the node said which of them its agent used (`used`), only those are credited or blamed; the others count
     as seen. An attempt from a node that did not say is tallied on every lesson it was given, as before."""
     tid = f"{item_id}.do"
@@ -3060,13 +3061,8 @@ def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
         if res.get("rebase"):
             item["rebase"] = {**res["rebase"], "attempt": item["attempt"]}
         chk = res.get("check") or {}
-        if chk:             # the check's output is a log: the pitfall says which check failed, never what it printed
-            learned(ws, item_id, item, descriptor(ws, item_id) or {"title": item_id}, now, False,
-                    f"failed its check `{chk.get('name')}`",
-                    f"The check `{chk.get('name')}` failed ("
-                    + (f"timed out after {chk['timed_out']}s" if chk.get("timed_out") else f"exit {chk.get('exit')}")
-                    + ") on the change merged onto the integration branch. Run it on the merged result before "
-                    "handing in.")
+        if chk:             # the reason stays on the task's thread; a failed check leaves no lesson, only the tally
+            learned(ws, item_id, item, descriptor(ws, item_id) or {"title": item_id}, now, False)
         elif res.get("merge") in ("nothing", "scan", "weakened"):
             learned(ws, item_id, item, descriptor(ws, item_id) or {"title": item_id}, now, False,
                     {"nothing": "changed nothing", "weakened": "weakened existing tests"}.get(res["merge"],

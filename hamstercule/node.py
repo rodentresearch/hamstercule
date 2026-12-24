@@ -968,6 +968,21 @@ def left_out(*paths) -> list:
     return out
 
 
+def no_hooks_env(env=None) -> dict:
+    """`env` with `core.hooksPath=/dev/null` appended to GIT_CONFIG_*, for helpers that run git in a worktree."""
+    out = dict(env or {})
+    raw = {**os.environ, **out}.get("GIT_CONFIG_COUNT", "")
+    n = int(raw) if raw.isdigit() else 0
+    return {**out, "GIT_CONFIG_COUNT": str(n + 1),
+            f"GIT_CONFIG_KEY_{n}": "core.hooksPath", f"GIT_CONFIG_VALUE_{n}": "/dev/null"}
+
+
+def wt_git(wt, *args, rc=False, **kw):
+    """Run git in an agent's worktree with hooks turned off. A relative `core.hooksPath` (husky sets one) resolves
+    against the worktree it runs in, so a hook the agent wrote there would otherwise run as the member."""
+    return (git_rc if rc else git)(wt, "-c", "core.hooksPath=/dev/null", *args, **kw)
+
+
 def exclude_locally(root, entry):
     """Keep `entry` (a directory of the run's or the node's own) out of git in this clone: a line in
     .git/info/exclude, the clone's own ignore list that is never committed."""
@@ -1528,7 +1543,9 @@ class Node:
         handed in from an older base would undo everything that landed since."""
         wt = Path(wt)
         git(self.proj, "worktree", "prune", check=False)        # one gone from disk but still registered blocks `add`
-        if (wt.exists() or wt.is_symlink()) and not (self.genuine(wt) and rev(wt, "HEAD") == rev(self.proj, base)):
+        if (wt.exists() or wt.is_symlink()) and not (
+                self.genuine(wt) and (wt_git(wt, "rev-parse", "-q", "--verify", "--end-of-options", "HEAD^{commit}",
+                                             check=False) or None) == rev(self.proj, base)):
             self.discard(wt)
         if not wt.exists():
             git(self.proj, "worktree", "add", "-q", "--detach", str(wt), base)
@@ -1762,12 +1779,13 @@ class Node:
             return "the hub kept no commit of it"
         if rev(self.proj, f"{commit}^{{commit}}") is None:
             return f"its commit {commit[:12]} could not be fetched from the remote"
-        rc, out, err = git_rc(wt, "-c", "core.hooksPath=/dev/null", "-c", "merge.conflictStyle=merge",
-                              "cherry-pick", "--no-commit", commit, env=IDENT)
-        unmerged = git(wt, "diff", "--name-only", "--diff-filter=U", "--ignore-submodules=dirty", check=False).split()
+        rc, out, err = wt_git(wt, "-c", "merge.conflictStyle=merge", "cherry-pick", "--no-commit", commit,
+                              env=IDENT, rc=True)
+        unmerged = wt_git(wt, "diff", "--name-only", "--diff-filter=U", "--ignore-submodules=dirty",
+                          check=False).split()
         if rc and not unmerged:
             return "git cherry-pick: " + ((err or out).splitlines() or ["failed"])[-1][:300]
-        git_rc(wt, "cherry-pick", "--quit")     # no operation in progress: an agent's `--abort` cannot undo it
+        wt_git(wt, "cherry-pick", "--quit", rc=True)     # no operation in progress: an agent's `--abort` cannot undo it
         return None
 
     @staticmethod
@@ -1781,7 +1799,7 @@ class Node:
                 now = path.read_text(errors="replace").splitlines() if path.is_file() and not path.is_symlink() else []
             except OSError:
                 continue
-            was = git(wt, "show", f"{base}:{f}", check=False).splitlines()
+            was = wt_git(wt, "show", f"{base}:{f}", check=False).splitlines()
             n = lambda lines: sum(ln.startswith(("<<<<<<< ", ">>>>>>> ")) for ln in lines)
             if n(now) > n(was):
                 out.append(f"{f} still holds git's conflict markers (<<<<<<< / >>>>>>>): resolve the conflict there")
@@ -1852,12 +1870,13 @@ class Node:
             idx.unlink(missing_ok=True)
         msg = f"{tid} by {self.cfg['name']}" + (f"\n\nHam-Agent: {self.cfg['uuid']}\nHam-Owner: {self.cfg.get('owner', '')}"
                                                  if self.cfg.get("uuid") else "")      # every change says whose agent made it
-        commit = git(wt, "commit-tree", tree, "-p", lease["base"], "-m", msg,       # the agent is its author
-                     env={**IDENT, "GIT_AUTHOR_NAME": self.cfg["name"],
-                          "GIT_AUTHOR_EMAIL": f"{self.cfg['name']}@agents.hamstercule.invalid"})
+        commit = wt_git(wt, "commit-tree", tree, "-p", lease["base"], "-m", msg,       # the agent is its author
+                        env={**IDENT, "GIT_AUTHOR_NAME": self.cfg["name"],
+                             "GIT_AUTHOR_EMAIL": f"{self.cfg['name']}@agents.hamstercule.invalid"})
         ref = f"refs/heads/ham/sub/{self.cfg['name']}/{tid}.{lease['attempt']}"
-        git(wt, "push", "-q", "--no-recurse-submodules", "--force", self.push_remote(), f"{commit}:{ref}", timeout=NET,
-            env=self.net())
+        # Push from the clone, not the worktree: a relative core.hooksPath resolves against the clone's own files.
+        git(self.proj, "push", "-q", "--no-recurse-submodules", "--force", self.push_remote(), f"{commit}:{ref}",
+            timeout=NET, env=self.net())
         named = (model or os.environ.get("HAM_RESEARCH_MODEL")) if task.role == "prover" else None
         rw = self.ran_with.get(tid)
         fam = self.ran_family.get(tid)
@@ -1878,8 +1897,7 @@ class Node:
         elif reply.get("problems"):     # the hub's own checks refused it, and the lease stands: an agent that
             self.reprompt(ws, st, task, rec, reply["problems"])       # tries again is told why
         if reply.get("ok"):         # the hub has the commit: its ref on the remote has done its job
-            git(wt if wt.exists() else self.proj, "push", "-q", self.push_remote(), f":{ref}", check=False, timeout=NET,
-                env=self.net())
+            git(self.proj, "push", "-q", self.push_remote(), f":{ref}", check=False, timeout=NET, env=self.net())
         return {**reply, "sha": commit, **({"kept": kept} if kept else {})}
 
     def unsent(self, tid) -> str:
@@ -1924,14 +1942,14 @@ class Node:
             tree = self.stage(ws, wt, task, rec, lease, idx)
         finally:
             idx.unlink(missing_ok=True)
-        if tree == git(wt, "rev-parse", f"{lease['base']}^{{tree}}"):
+        if tree == wt_git(wt, "rev-parse", f"{lease['base']}^{{tree}}"):
             return False
         msg = f"{tid} by {self.cfg['name']}, not handed in" + (
             f"\n\nHam-Agent: {self.cfg['uuid']}\nHam-Owner: {self.cfg.get('owner', '')}"
             if self.cfg.get("uuid") else "")
-        commit = git(wt, "commit-tree", tree, "-p", lease["base"], "-m", msg,
-                     env={**IDENT, "GIT_AUTHOR_NAME": self.cfg["name"],
-                          "GIT_AUTHOR_EMAIL": f"{self.cfg['name']}@agents.hamstercule.invalid"})
+        commit = wt_git(wt, "commit-tree", tree, "-p", lease["base"], "-m", msg,
+                        env={**IDENT, "GIT_AUTHOR_NAME": self.cfg["name"],
+                             "GIT_AUTHOR_EMAIL": f"{self.cfg['name']}@agents.hamstercule.invalid"})
         git(self.proj, "update-ref", ref, commit)
         return True
 
@@ -1985,18 +2003,18 @@ class Node:
         the index holds, `git add` runs `git status` in its folder, whatever the settings say, and that starts the
         programs (a clean filter, core.fsmonitor) of a repository an agent left there: so those are left out of it,
         and `update-index`, which only reads the commit checked out there, records them as `git add` would."""
-        held = git(wt, "ls-files", "-s", "-z", "--", *spec, env=env, binary=True).split(b"\0")
+        held = wt_git(wt, "ls-files", "-s", "-z", "--", *spec, env=env, binary=True).split(b"\0")
         subs = [os.fsdecode(x.partition(b"\t")[2]) for x in held if x.startswith(b"160000 ")]
-        git(wt, "add", *flags, "-A", "--", *spec, *left_out(*subs), env=env)
+        wt_git(wt, "add", *flags, "-A", "--", *spec, *left_out(*subs), env=env)
         for path in subs:           # one behind a link is gone from here, and git refuses to look there
             behind = any((Path(wt) / p).is_symlink() for p in list(Path(path).parents)[:-1])
-            git(wt, "update-index", *(["--force-remove"] if behind else ["--add", "--remove"]), "--", path, env=env)
+            wt_git(wt, "update-index", *(["--force-remove"] if behind else ["--add", "--remove"]), "--", path, env=env)
 
     def stage(self, ws, wt, task, rec, lease, idx) -> str:
         """The tree a submission commits, built in its own index file: exactly what the task may write."""
-        env = {"GIT_INDEX_FILE": str(idx), **IDENT}
+        env = no_hooks_env({"GIT_INDEX_FILE": str(idx), **IDENT})
         idx.unlink(missing_ok=True)
-        git(wt, "read-tree", lease["base"], env=env)
+        wt_git(wt, "read-tree", lease["base"], env=env)
         if rec.get("code"):         # the change, without what running it left behind
             self.add(wt, [".", *left_out(WS, OUT, *ws.cfg["round"]["link"]),
                           *[f":(exclude,glob)**/{x}" for x in LITTER]], env)
@@ -2017,12 +2035,12 @@ class Node:
         # A link an agent left in its own folders (a scratch folder linking the run's data to try something) is
         # working material, not output: the hub takes no link, so it would refuse the whole hand-in for it.
         prefixes = tuple(p for p in rec.get("prefixes", []))
-        for line in git(wt, "ls-files", "-s", "-z", env=env).split("\0"):
+        for line in wt_git(wt, "ls-files", "-s", "-z", env=env).split("\0"):
             meta, _, path = line.partition("\t")
             if meta.startswith("120000 ") and prefixes and path.startswith(prefixes):
-                git(wt, "update-index", "--force-remove", "--", path, env=env)
+                wt_git(wt, "update-index", "--force-remove", "--", path, env=env)
         instructions.keep_out(wt, lease["base"], env)      # the harness's section never lands
-        return git(wt, "write-tree", env=env)
+        return wt_git(wt, "write-tree", env=env)
 
     def reprompt(self, ws, st, task, rec, problems):
         """Write the task's prompt again with what was wrong at the end. The worktree is the agent's to write:
@@ -3331,12 +3349,12 @@ class Node:
         safe = ("-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false")    # nothing the worktree configures
         # Nor what a repository in a submodule's place configures: only which commit it is at is looked at there.
         subs = ("--ignore-submodules=dirty", "--submodule=short")
-        diff = git(wt, *safe, "diff", "--no-ext-diff", "--no-textconv", *subs, lease["base"], "--", check=False,
-                   binary=True, timeout=60)     # runs, and no diff or text-conversion program of its own either
-        named = git(wt, *safe, "diff", "-z", "--no-ext-diff", *subs, "--name-only", "--no-renames", lease["base"],
-                    check=False, timeout=30, raw=True)
-        new = [n for n in git(wt, *safe, "ls-files", "-z", "--others", "--exclude-standard", check=False, timeout=30,
-                              raw=True).split("\0") if n]
+        diff = wt_git(wt, *safe, "diff", "--no-ext-diff", "--no-textconv", *subs, lease["base"], "--", check=False,
+                      binary=True, timeout=60)     # runs, and no diff or text-conversion program of its own either
+        named = wt_git(wt, *safe, "diff", "-z", "--no-ext-diff", *subs, "--name-only", "--no-renames", lease["base"],
+                       check=False, timeout=30, raw=True)
+        new = [n for n in wt_git(wt, *safe, "ls-files", "-z", "--others", "--exclude-standard", check=False, timeout=30,
+                                 raw=True).split("\0") if n]
         h = hashlib.sha256(diff)
         for name in sorted(new)[:20000]:
             try:
@@ -3500,7 +3518,7 @@ class Node:
         if not tid and not wt.is_relative_to(self.proj.resolve()):
             raise HamError("the job's folder must be inside this joined clone")
         # no program that a repository put in the worktree's place names as its file watcher
-        names = git(wt, "-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "-z")
+        names = wt_git(wt, "-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "-z")
         files = [f for f in names.split("\0")
                  if f and not f.startswith((WS + "/", DIR + "/"))] + list(opts.get("include") or [])
         own = wt / WS / "board" / tid.split(".")[0] / "files" if tid else None

@@ -935,12 +935,27 @@ def tally(ws, ids, helped, now, margin=3) -> list:
     return retired
 
 
+EMPTY_CHECK_LESSON = re.compile(
+    r"^The check `[^`]+` failed \((?:exit [^)]+|timed out after [^)]+)\) on the change merged onto the "
+    r"integration branch\."
+)
+
+
+def empty_check_lesson(e) -> bool:
+    """True for a hub-written pitfall that says only that a check failed on the merged change."""
+    return (e.get("kind") == LESSON and bool((e.get("origin") or {}).get("hub"))
+            and "pitfall" in (e.get("tags") or [])
+            and bool(EMPTY_CHECK_LESSON.match(str(e.get("summary") or ""))))
+
+
 def pick(ws, text, n) -> list:
     """The lessons in force that best match a task's words, at most `n`: `recall`, limited to lessons, without those
-    that wait for the owner (standing.withheld), which take no place from the others."""
+    that wait for the owner (standing.withheld) or hub-written empty check-failure pitfalls, which take no place from
+    the others."""
     from .standing import withheld
     if n <= 0:
         return []
     theirs = withheld(ws)
-    hits = recall(ws, text, kind=LESSON, where="library", n=4 * n + len(theirs), with_excerpts=False)
-    return [h["id"] for h in hits if h["status"] == "open" and h["id"] not in theirs][:n]
+    skip = theirs | {e["id"] for e in entries(ws) if empty_check_lesson(e)}
+    hits = recall(ws, text, kind=LESSON, where="library", n=4 * n + len(skip), with_excerpts=False)
+    return [h["id"] for h in hits if h["status"] == "open" and h["id"] not in skip][:n]

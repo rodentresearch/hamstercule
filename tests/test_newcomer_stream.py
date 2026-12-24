@@ -190,7 +190,7 @@ class Entries(unittest.TestCase):
     def test_a_pitfall_with_the_title_of_a_newcomers_task(self):
         m = self.begin()
         i = test_standing.approved(self, m.post(f"{SECRET} tidy calc", body="x", check="tests")["id"])
-        self.hand_in(self.alice, {i: {"write": {"BROKEN": "x\n"}}})
+        self.hand_in(self.alice, {i: {}})
         self.ham("task", "release", i, "--commit", self.item(i)["sub"])
         (e,) = library.entries(self.t.ws)
         self.assertEqual((e["kind"], SECRET in e["title"]), (library.LESSON, True))
