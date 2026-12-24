@@ -4548,3 +4548,4 @@
 {"t": 1798077364, "event": "context_scored", "task": "T068.do", "attempt": 1, "arms": {"seed": true, "map": true, "skill": false, "context": true, "refocus": true}, "handed": 23, "used": 3, "chars": 3269, "used_chars": 1871, "off_task": 0.0, "longest_off": 0}
 {"t": 1798077364, "event": "submitted", "task": "T068.do", "node": "Pommedeterre08314-d1061c99", "sha": "c076eaa79a936af9871a85ccc2d507e7e1efeb9e"}
 {"t": 1798077365, "event": "leased", "task": "T065.do", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1798077370, "event": "compute_job", "job": "J19ce7db53cc0", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": false, "task": "T069.do"}
