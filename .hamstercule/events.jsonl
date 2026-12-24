@@ -4531,3 +4531,5 @@
 {"t": 1798077275, "event": "lease_released", "task": "T064.do", "node": "Pommedeterre08314-d1061c99", "why": "this node is stopping"}
 {"t": 1798077278, "event": "leased", "task": "T068.do", "node": "Pommedeterre08314-d1061c99"}
 {"t": 1798077278, "event": "leased", "task": "T069.do", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1798077285, "event": "compute_done", "job": "J995375a3fa7f", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798077286, "event": "check_ran", "name": "tests", "commit": "6345127ae2c1d5e7eca8ca320caf968a431401b8", "ok": true, "seconds": 309, "reused": false}
