@@ -39,7 +39,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import board, context, drive, library, lineage, meta_replay, meta_safety, render, standing
+from . import board, context, drive, library, lineage, meta_replay, meta_safety, render, seed, standing
 from .gates import HoldoutExhausted
 from .gitio import IDENT, git, git_rc, read_blobs, rev
 from .messages import defuse, label
@@ -48,7 +48,9 @@ from .metrics import LOG_NAME
 from .ws import WS, HamError, globbed, when
 
 SELECTOR = "hamstercule/context.py"
+SEED_SELECTOR = "hamstercule/seed.py"
 NAMES = {name: key for key, name in meta_replay.SETTINGS.items()}   # context.py's name of a setting: the replay's
+SEED_NAMES = {name: key for key, name in meta_replay.SEED_SETTINGS.items()}   # seed.py's name: the replay's
 # Who posts a promoted patch. No agent can have a name with a space in it (Hub.invite), and an agent the roster does not
 # know is a newcomer (standing.stage), so its tasks, and the changes made for them, wait for the run's owner.
 POSTER = "ham meta"
@@ -67,12 +69,16 @@ _GIT_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"
             "HAM_COPY_SOCKET", "HAM_EGRESS")
 _ANALYST_PROMPT = Path(__file__).resolve().parent / "prompts" / "meta_analyst.md"
 SCORABLE_NOTE = (
-    f"`ham meta run` scores only changes to `{SELECTOR}` (optionally alongside `hamstercule/prompts/*.md`). "
+    f"`ham meta run` scores changes to `{SELECTOR}` or `{SEED_SELECTOR}` "
+    "(optionally alongside `hamstercule/prompts/*.md`, never both Python files in one patch). "
     f"Inside `{SELECTOR}`, only the four top-level literal assignments may change: "
     f"{', '.join(f'`{name}`' for name in NAMES)} "
     f"(`WEIGHTING` must be one of {', '.join(repr(k) for k in context.WEIGHTINGS)}). "
-    "At least one of those four settings must change: a patch that changes prompts alone, edits any other code "
-    f"in `{SELECTOR}`, or touches any other file is refused by Tier A."
+    f"Inside `{SEED_SELECTOR}`, only the six top-level literal ranking assignments may change: "
+    f"{', '.join(f'`{name}`' for name in SEED_NAMES)} "
+    "(non-negative finite numbers; `WEIGHTS` has 3 and `PROSE_WEIGHTS` has 4). "
+    "At least one scorable setting must change: a patch that changes prompts alone, edits any other code "
+    f"in `{SELECTOR}` or `{SEED_SELECTOR}`, touches both together, or touches any other file is refused by Tier A."
 )
 _TRACE_CLI = '''"""Bounded, fenced trace reader for the meta-analyst sandbox (uses lineage.read_trace)."""
 import argparse
@@ -237,7 +243,7 @@ def _carry(ws, m, p, hub, out, res):
 
     old, new, code, diff = _measured(ws, base, p.patch, tree)
     p = replace(p, patch=diff, sha=hashlib.sha256(diff.encode()).hexdigest())
-    split = splits(ws, m)
+    split = splits(ws, m, surface=old.surface)
     try:
         budget = _budget(ws, m)
     except ValueError as e:
@@ -255,12 +261,17 @@ def _carry(ws, m, p, hub, out, res):
                                 f"only on what settled before {_day(split.discovery_before)}")
     # Named by the change alone: written another way, or made after an unrelated prompt has changed, it is the same one.
     texts = {path: [side.prompts.get(path) for side in (old, new)] for path in {*old.prompts, *new.prompts}}
-    plain = lambda s: {k: v if isinstance(v, str) or v % 1 else int(v) for k, v in s.items()}   # noqa: E731  3.0 is 3
-    same = json.dumps([plain(old.settings), plain(new.settings), {k: v for k, v in texts.items() if v[0] != v[1]}],
+    plain = lambda s: {k: _plain_val(v) for k, v in s.items()}   # noqa: E731  3.0 is 3
+    changed_prompts = {k: v for k, v in texts.items() if v[0] != v[1]}
+    same = json.dumps([plain(old.settings), plain(new.settings), changed_prompts]
+                      if old.surface == "context"
+                      else [old.target, plain(old.settings), plain(new.settings), changed_prompts],
                       sort_keys=True)
     vid = res["id"] = "H" + hashlib.sha256(same.encode()).hexdigest()[:8]
-    # What was measured on other tasks, or with other code in the selector, says nothing here: that is another archive.
-    basis = hashlib.sha256(f"{split.summary()['validation']['sha256']} {code}".encode()).hexdigest()
+    # What was measured on other tasks, or with other code in the target module, says nothing here: another archive.
+    basis_text = (f"{split.summary()['validation']['sha256']} {code}" if old.surface == "context"
+                  else f"{split.summary()['validation']['sha256']} {old.target} {code}")
+    basis = hashlib.sha256(basis_text.encode()).hexdigest()
     before = Kept(ws, basis).came(vid)
     _not_posted(ws, vid)
     if before.get("holdout") == "failed":
@@ -357,70 +368,113 @@ def _look(ws, m, basis, vid, old, new, prompts, bar, out):
 
 # --------------------------------------------------------------------------- what the replay can score
 
-def _selector(data) -> tuple:
-    """(settings, the rest) of one version of context.py: the four values a replay takes, each assigned once and as a
-    plain value, and a dump of all its other code, without comments. Parsed as Python would, never run."""
+def _plain_val(v):
+    if isinstance(v, list):
+        return [_plain_val(x) for x in v]
+    return v if isinstance(v, str) or v % 1 else int(v)
+
+
+def _parse_settings(data, names, surface) -> tuple:
+    """(settings, the rest) of one version of a scorable module: each setting in `names` assigned once at top level
+    as a plain literal, and a dump of all its other code, without comments. Parsed as Python would, never run."""
     code, got = ast.parse(data), {}
     for node in code.body:
         to = node.targets if isinstance(node, ast.Assign) else []
-        key = NAMES.get(to[0].id) if len(to) == 1 and isinstance(to[0], ast.Name) else None
+        key = names.get(to[0].id) if len(to) == 1 and isinstance(to[0], ast.Name) else None
         if key and key not in got:          # assigned again, it stays in the rest, where it shows
             got[key], node.value = ast.literal_eval(node.value), ast.Constant(None)
-    if len(got) < len(NAMES) or not all(isinstance(v, (int, float, str)) for v in got.values()):
-        raise ValueError(f"each of {', '.join(NAMES)} must be set to a number or a text, on a line of its own")
+    if len(got) < len(names):
+        raise ValueError(f"each of {', '.join(names)} must be set to a number or a text, on a line of its own"
+                         if surface == "context"
+                         else f"each of {', '.join(names)} must be set to a literal value, on a line of its own")
+    if surface == "context":
+        if not all(not isinstance(v, bool) and isinstance(v, (int, float, str)) for v in got.values()):
+            raise ValueError(f"each of {', '.join(names)} must be set to a number or a text, on a line of its own")
+    else:
+        for key, val in got.items():
+            if key in meta_replay.SEED_LIST_LENGTHS:
+                want = meta_replay.SEED_LIST_LENGTHS[key]
+                if not isinstance(val, (list, tuple)) or len(val) != want or not all(
+                        meta_replay._finite(x) and x >= 0 for x in val):
+                    raise ValueError(f"{meta_replay.SEED_SETTINGS[key]} must be a list of {want} non-negative numbers")
+                got[key] = list(val)
+            elif not meta_replay._finite(val) or val < 0:
+                raise ValueError(f"{meta_replay.SEED_SETTINGS[key]} must be a non-negative finite number")
     return got, ast.dump(code)
 
 
+def _selector(data) -> tuple:
+    """(settings, the rest) of one version of context.py: the four values a replay takes, each assigned once and as a
+    plain value, and a dump of all its other code, without comments. Parsed as Python would, never run."""
+    return _parse_settings(data, NAMES, "context")
+
+
 def _measured(ws, base, patch, tree) -> tuple:
-    """(old, new, code, diff). The harness at `base` and with the patch, as far as a replay scores it: the selector's
-    `settings` and the prompt templates (`prompts`, {path: text}), read from the files' text. `code` stands for the rest
-    of the selector, which both have. `diff` is the patch as git writes it, without what a proposal may have around it
-    (a commit's message, its author), which no check has read. Refused when the patch changes anything else, or nothing
-    that a gain could come from."""
+    """(old, new, code, diff). The harness at `base` and with the patch, as far as a replay scores it: either
+    `context.py`'s or `seed.py`'s literal `settings` and the prompt templates (`prompts`, {path: text}), read from the
+    files' text. `code` stands for the rest of the target module, which both have. `diff` is the patch as git writes
+    it, without what a proposal may have around it (a commit's message, its author), which no check has read. Refused
+    when the patch changes anything else, both Python modules at once, or nothing that a gain could come from."""
     with tempfile.TemporaryDirectory(prefix="ham-meta-") as tmp:
         if meta_safety._apply(ws.root, tmp, base, patch)[0] != tree:
             raise HamError("the patch gave another tree than the one the safety gate judged")
         changed = {f.path: f.new for f in meta_safety._touched(tmp, base, tree)}
         diff = git(tmp, "diff-tree", "-p", "--text", "--no-renames", "--no-ext-diff", "--no-textconv",
                    f"{base}^{{tree}}", tree, raw=True)
-    scored = lambda path: path == SELECTOR or globbed([meta_safety.PROMPTS], path)      # noqa: E731
-    rows = git(ws.root, "ls-tree", "-r", "-z", base, "--", SELECTOR, "hamstercule/prompts/", raw=True).split("\0")
+    scored = lambda path: path in (SELECTOR, SEED_SELECTOR) or globbed([meta_safety.PROMPTS], path)  # noqa: E731
+    rows = git(ws.root, "ls-tree", "-r", "-z", base, "--", SELECTOR, SEED_SELECTOR, "hamstercule/prompts/",
+               raw=True).split("\0")
     ids = {path: about.split()[2] for about, _, path in (r.partition("\t") for r in rows if r) if scored(path)}
     blobs = read_blobs(ws.root, ids.values())
     old = {path: blobs[sha] for path, sha in ids.items()}
-    if SELECTOR not in old:
+    if SELECTOR not in old and SEED_SELECTOR not in old:
         raise HamError(f"this project has no {SELECTOR}: `ham meta` scores patches to Hamstercule itself")
     odd = meta_safety._ID.sub("an id", ", ".join(path for path in changed if not scored(path)))
     if odd:
         raise Refused(TIER_A, f"it cannot score a change to {odd}, so nothing would show that it is better")
+    has_ctx, has_seed = SELECTOR in changed, SEED_SELECTOR in changed
+    if has_ctx and has_seed:
+        raise Refused(TIER_A, f"it cannot score changes to both {SELECTOR} and {SEED_SELECTOR} in one patch")
+    if not has_ctx and not has_seed:
+        raise Refused(TIER_A, f"it finds a gain only in {', '.join(NAMES)} of {SELECTOR} or "
+                              f"{', '.join(SEED_NAMES)} of {SEED_SELECTOR}, and the patch leaves them as they are")
+    target, names, surface, mod = ((SEED_SELECTOR, SEED_NAMES, "seed", seed) if has_seed
+                                   else (SELECTOR, NAMES, "context", context))
+    if target not in old:
+        raise HamError(f"this project has no {target}: `ham meta` scores patches to Hamstercule itself")
+    if changed[target] is None:
+        raise Refused(TIER_A, f"it cannot score removing {target}")
     try:
-        was, rest = _selector(old[SELECTOR])
-        running = _selector(Path(context.__file__).read_bytes())[1]
+        was, rest = _parse_settings(old[target], names, surface)
+        running = _parse_settings(Path(mod.__file__).read_bytes(), names, surface)[1]
     except UNREADABLE as e:
-        raise HamError(f"cannot read the settings in {SELECTOR} as it is: {e}")
+        raise HamError(f"cannot read the settings in {target} as it is: {e}")
     if running != rest:
-        raise HamError(f"this hub runs another version of {SELECTOR} than the one the patch is against. The replay "
+        raise HamError(f"this hub runs another version of {target} than the one the patch is against. The replay "
                        "would score code that nobody proposes: bring the hub and ham/main to the same version first")
     new = {**old, **changed}
     try:
-        now, left = _selector(new[SELECTOR])
+        now, left = _parse_settings(new[target], names, surface)
     except UNREADABLE as e:
-        raise Refused(TIER_A, f"it cannot read the settings in {SELECTOR} with the patch: {e}") from None
+        raise Refused(TIER_A, f"it cannot read the settings in {target} with the patch: {e}") from None
     if left != rest:
-        raise Refused(TIER_A, f"it can score {', '.join(NAMES)} in {SELECTOR}, and the patch changes more of its code")
+        raise Refused(TIER_A, f"it can score {', '.join(names)} in {target}, and the patch changes more of its code")
     if now == was:
-        raise Refused(TIER_A, f"it finds a gain only in {', '.join(NAMES)} of {SELECTOR}, and the patch leaves them as "
+        raise Refused(TIER_A, f"it finds a gain only in {', '.join(names)} of {target}, and the patch leaves them as "
                               "they are")
 
     def prompts(files):
-        return {k: v.decode(errors="replace") for k, v in files.items() if k != SELECTOR and v is not None}
-    return (SimpleNamespace(settings=was, prompts=prompts(old)), SimpleNamespace(settings=now, prompts=prompts(new)),
+        return {k: v.decode(errors="replace") for k, v in files.items()
+                if k not in (SELECTOR, SEED_SELECTOR) and v is not None}
+    return (SimpleNamespace(settings=was, prompts=prompts(old), surface=surface, target=target),
+            SimpleNamespace(settings=now, prompts=prompts(new), surface=surface, target=target),
             hashlib.sha256(rest.encode()).hexdigest(), diff)
 
 
 def _change(old, new) -> list:
     """What a patch changes, in a few words each."""
-    return [f"{name} {old.settings[key]} to {new.settings[key]}" for name, key in NAMES.items()
+    names = SEED_NAMES if getattr(old, "surface", "context") == "seed" else NAMES
+    return [f"{name} {old.settings[key]} to {new.settings[key]}" for name, key in names.items()
             if old.settings[key] != new.settings[key]] + [
         path for path in sorted({*old.prompts, *new.prompts}) if old.prompts.get(path) != new.prompts.get(path)]
 
@@ -429,12 +483,19 @@ def _numbers(result, side) -> dict:
     """One side of a replay: what the archive ranks (quality, efficiency, robustness) and what a person reads. Of the
     prompts' length only what the patch adds is a cost here: the rest changes on ham/main from one variant to the next,
     and would make a later one look worse, or better, than it is."""
-    shown = {k: statistics.fmean(result["pairs"][k][side]) for k in ("precision", "recall", "chars_per_task")}
+    metric_names = meta_replay.SEED_METRICS if result.get("surface") == "seed" else meta_replay.METRICS
+    shown = {k: statistics.fmean(result["pairs"][k][side]) for k in metric_names}
     added = result["prompts"]["chars"]["delta"] if result["prompts"] and side == "candidate" else [0]
     return {**result["metrics"][side], **shown, "efficiency": -(shown["chars_per_task"] + statistics.fmean(added))}
 
 
 def _gain(was, now) -> str:
+    if "mrr" in was and "mrr" in now:
+        return (f"MRR {was['mrr']:.2f} to {now['mrr']:.2f}, "
+                f"R@5 {was['recall']:.2f} to {now['recall']:.2f}, "
+                f"P@5 {was['precision']:.2f} to {now['precision']:.2f}, "
+                f"{was['chars_per_task']:,.1f} to {now['chars_per_task']:,.1f} files picked per task, "
+                f"weakest slice {was['robustness']:.2f} to {now['robustness']:.2f}")
     return (f"precision {was['precision']:.2f} to {now['precision']:.2f}, "
             f"recall {was['recall']:.2f} to {now['recall']:.2f}, "
             f"{was['chars_per_task']:,.0f} to {now['chars_per_task']:,.0f} characters picked per task, "
@@ -443,7 +504,7 @@ def _gain(was, now) -> str:
 
 # --------------------------------------------------------------------------- the splits
 
-def history(ws, folders) -> list:
+def history(ws, folders, *, seed_cases=True) -> list:
     """What this run has settled (meta_replay.settled_items), each landed task with what its agent used where one of
     `folders` has a log of it that can be read. Of several it is the longest of the last attempt, which has more than
     one if it was given out again or its agent's session was resumed. Claude Code's logs and Antigravity's."""
@@ -451,12 +512,13 @@ def history(ws, folders) -> list:
             if (m := LOG_NAME.fullmatch(f.name)) and os.access(f, os.R_OK)]
     last = {f.name.partition(".")[0]: f for *_, f in sorted(logs)}
     agy = [f for f in last.values() if b'"step_update"' in f.read_bytes()]          # in a string its quotes are escaped
-    items = meta_replay.settled_items(ws, [f for f in last.values() if f not in agy])
-    cases = {i["id"]: i["case"] for i in meta_replay.settled_items(ws, agy, "agy") if "case" in i} if agy else {}
+    items = meta_replay.settled_items(ws, [f for f in last.values() if f not in agy], seed_cases=seed_cases)
+    cases = ({i["id"]: i["case"] for i in meta_replay.settled_items(ws, agy, "agy", seed_cases=False) if "case" in i}
+             if agy else {})
     return [{**i, "case": cases[i["id"]]} if i["id"] in cases else i for i in items]
 
 
-def splits(ws, m):
+def splits(ws, m, *, surface="context"):
     """The run's history cut into discovery, validation and holdout (meta_replay.build_splits), frozen now if it is not
     yet. HamError, with nothing frozen, while the validation split or the holdout has too few tasks that can be
     replayed: a cut is for good, and a log found later would not count."""
@@ -471,12 +533,15 @@ def splits(ws, m):
             items = cut["discovery"] + cut["validation"] + cut["holdout"]
         else:
             items = history(ws, m["logs"])
+        key = "seed_case" if surface == "seed" else "case"
+        ok = (lambda i: isinstance(i.get(key), dict) and bool(i[key].get("gold"))) if surface == "seed" \
+            else (lambda i: key in i)
         few = [name for name, lo, hi in (("the validation split", a, b), ("the holdout", b, math.inf))
-               if sum("case" in i for i in items if lo <= i["t"] < hi) < m["min_val_tasks"]]
+               if sum(ok(i) for i in items if lo <= i["t"] < hi) < m["min_val_tasks"]]
         if few:
+            what = "landed commit" if surface == "seed" else "agent's log"
             raise HamError(f"too few tasks can be replayed in {' and in '.join(few)}: meta.min_val_tasks = "
-                           f"{m['min_val_tasks']} each. A task counts once it has landed and meta.logs has its agent's "
-                           "log")
+                           f"{m['min_val_tasks']} each. A task counts once it has landed and has its {what}")
         return meta_replay.build_splits(ws, a, b, m["holdout_dir"], items=items)
     except ValueError as e:
         raise HamError(f"[meta] {e}") from None
@@ -653,8 +718,10 @@ def _split_line(ws, m) -> str:
     except (OSError, ValueError) as e:
         return f"unusable: {e}"
     ready = sum("case" in i for i in s.validation)
+    seed_ready = sum(isinstance(i.get("seed_case"), dict) and bool(i["seed_case"].get("gold")) for i in s.validation)
+    extra = f"; seed replay: {seed_ready} of {len(s.validation)}" if seed_ready else ""
     return (f"discovery, before {_day(a)}: {len(s.discovery)} tasks and attempts; validation, from there to {_day(b)}: "
-            f"{len(s.validation)}, of which {ready} can be replayed; holdout, after that: {s.holdout_count}")
+            f"{len(s.validation)}, of which {ready} can be replayed; holdout, after that: {s.holdout_count}{extra}")
 
 
 def _budget(ws, m):
@@ -800,7 +867,7 @@ def _discovery_data(ws, m, cutoff: float) -> tuple[list[dict], set[str], set[str
                 if key:
                     forbidden.add(_norm_id(key))
     else:
-        all_items = history(ws, m["logs"])
+        all_items = history(ws, m["logs"], seed_cases=False)
         items = [i for i in all_items if meta_replay._finite(i.get("t")) and i["t"] < cutoff]
         kept_ids = {i["id"] for i in items}
         for row in all_items:
@@ -883,10 +950,13 @@ def _pick_parents(ws, cutoff: float, forbidden: frozenset[str]) -> list[dict]:
     return out
 
 
-def _stage_repo(ws, base: str, dst: Path):
+def _stage_repo(ws, base: str, dst: Path, allow_paths=None):
     """Create a throwaway repo with a single orphan root commit holding only the base scorable files (no history)."""
-    rows = git(ws.root, "ls-tree", "-r", "-z", base, "--", SELECTOR, "hamstercule/prompts/", raw=True).split("\0")
-    scored = lambda path: (path == SELECTOR or globbed([meta_safety.PROMPTS], path)) and not meta_safety.denied(path)  # noqa: E731
+    want_seed = bool(allow_paths and board.within(allow_paths, [SEED_SELECTOR]))
+    targets = [SELECTOR, *([SEED_SELECTOR] if want_seed else []), "hamstercule/prompts/"]
+    rows = git(ws.root, "ls-tree", "-r", "-z", base, "--", *targets, raw=True).split("\0")
+    scored = lambda path: ((path in (SELECTOR, SEED_SELECTOR) if want_seed else path == SELECTOR)  # noqa: E731
+                           or globbed([meta_safety.PROMPTS], path)) and not meta_safety.denied(path)
     ids = {path: about.split()[2] for about, _, path in (r.partition("\t") for r in rows if r) if scored(path)}
     if SELECTOR not in ids:
         raise HamError(f"this project has no {SELECTOR}: `ham meta` scores patches to Hamstercule itself")
@@ -1171,7 +1241,7 @@ def _stage_discovery(ws, m, cutoff: float, items: list[dict], task_ids: set[str]
     # Replay cases for discovery items that have one, stored out-of-line so manifest.json stays compact.
     manifest_items = []
     for item in items:
-        entry = {k: v for k, v in item.items() if k != "case"}
+        entry = {k: v for k, v in item.items() if k not in ("case", "seed_case")}
         if isinstance(item.get("case"), dict) and not _mentions_forbidden(item["case"], forbidden):
             rel = f"cases/{item['id']}.json"
             _write_json(dst / rel, item["case"])
@@ -1471,7 +1541,7 @@ def propose(ws, out_dir=None, *, harness=None, agent_cmd=None, timeout=None, out
             stage_host = stage_root / "host"
             for d in (stage_out, stage_host):
                 d.mkdir(parents=True, exist_ok=True)
-            _stage_repo(ws, base_rev, stage_repo)
+            _stage_repo(ws, base_rev, stage_repo, allow_paths=m["allow_paths"])
             trace_tool = _stage_tools(stage_tools)
             manifest, parents_text, discovery_text = _stage_discovery(
                 ws, m, cutoff, items, task_ids, attempt_ids, round_ids, forbidden, parents, stage_discovery)

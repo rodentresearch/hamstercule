@@ -345,10 +345,27 @@ def mentions(text, files):
     return named, mentioned
 
 
-def rank(title, body, files, earlier, n_files=5, n_syms=3, exists=None) -> dict:
-    """The seed for one task: `files` from `index`, `earlier` the landed tasks before it, oldest first, each
-    {"id", "title", "body", "changed": [paths], "note", "anchors"}. `exists`: the paths of the task's base tree
-    (default: those of `files`); a WHERE anchor to any other path is left out."""
+def _fuse(mentioned, by_file, hist, by_mod, named, in_title, settings=None):
+    """Rank files from the component lists using the six ranking constants (or `settings` overrides)."""
+    k = K if settings is None or "k" not in settings else settings["k"]
+    weights = WEIGHTS if settings is None or "weights" not in settings else settings["weights"]
+    prose_weights = (PROSE_WEIGHTS if settings is None or "prose_weights" not in settings
+                     else settings["prose_weights"])
+    prior_title = PRIOR_TITLE if settings is None or "prior_title" not in settings else settings["prior_title"]
+    prior_body = PRIOR_BODY if settings is None or "prior_body" not in settings else settings["prior_body"]
+    prior_decay = PRIOR_DECAY if settings is None or "prior_decay" not in settings else settings["prior_decay"]
+    if named:
+        in_title_set = set(in_title)
+        score = _rrf_scores((mentioned, by_file, hist), weights, k=k)
+        for rk, f in enumerate(named):
+            score[f] += (prior_title if f in in_title_set else prior_body) / (1 + prior_decay * rk)
+    else:
+        score = _rrf_scores((mentioned, by_file, hist, by_mod), prose_weights, k=k)
+    return [f for f, _ in sorted(score.items(), key=lambda x: -x[1])]
+
+
+def _rank_signals(title, body, files, earlier):
+    """The setting-independent ranking lists used by `_fuse`, plus the metadata `rank` needs."""
     text = f"{title}\n{title}\n{body}"
     q = words(text)
     paths, file_bm, flat, sym_bm, mod_bm = _indexes(files)
@@ -369,15 +386,28 @@ def rank(title, body, files, earlier, n_files=5, n_syms=3, exists=None) -> dict:
                     agg[f] += hs[i]
         hist = [f for f, _ in sorted(agg.items(), key=lambda x: -x[1])]
     by_mod = []
-    if named:
-        score = _rrf_scores((mentioned, by_file, hist), WEIGHTS)
-        for rk, f in enumerate(named):
-            score[f] += (PRIOR_TITLE if f in in_title else PRIOR_BODY) / (1 + PRIOR_DECAY * rk)
-    else:
+    if not named:
         ms = mod_bm.scores(q)
         by_mod = [paths[i] for i in sorted(range(len(paths)), key=lambda i: -ms[i]) if ms[i] > 0]
-        score = _rrf_scores((mentioned, by_file, hist, by_mod), PROSE_WEIGHTS)
-    ranked = [f for f, _ in sorted(score.items(), key=lambda x: -x[1])]
+    signals = {"mentioned": mentioned, "by_file": by_file, "hist": hist, "by_mod": by_mod,
+               "named": named, "in_title": sorted(in_title)}
+    return text, q, flat, sym_bm, similar, signals
+
+
+def rank_signals(title, body, files, earlier) -> dict:
+    """The setting-independent ranking lists (`mentioned`, `by_file`, `hist`, `by_mod`, `named`, `in_title`)
+    that `rank` feeds to `_fuse`, so offline replay can score ranking constants without re-indexing."""
+    return _rank_signals(title, body, files, earlier)[-1]
+
+
+def rank(title, body, files, earlier, n_files=5, n_syms=3, exists=None, *, settings=None) -> dict:
+    """The seed for one task: `files` from `index`, `earlier` the landed tasks before it, oldest first, each
+    {"id", "title", "body", "changed": [paths], "note", "anchors"}. `exists`: the paths of the task's base tree
+    (default: those of `files`); a WHERE anchor to any other path is left out. `settings`: optional mapping overriding
+    the ranking constants (k, weights, prose_weights, prior_title, prior_body, prior_decay)."""
+    text, q, flat, sym_bm, similar, signals = _rank_signals(title, body, files, earlier)
+    mentioned, hist, by_mod, named = signals["mentioned"], signals["hist"], signals["by_mod"], signals["named"]
+    ranked = _fuse(mentioned, signals["by_file"], hist, by_mod, named, signals["in_title"], settings=settings)
     chosen = ranked[:max(0, n_files)]
     want = set(chosen)
     ss = sym_bm.scores(q) if chosen else []
