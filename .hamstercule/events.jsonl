@@ -4840,3 +4840,5 @@
 {"t": 1798083244, "event": "submitted", "task": "T074.do", "node": "Pommedeterre08314-d1061c99", "sha": "6ae771bc57c47fdf490dfca00c3b2aac96e6d3ba"}
 {"t": 1798083244, "event": "compute_job", "job": "Jd6a6a5d2c6af", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798083249, "event": "upstream_landed", "branch": "main", "commit": "90b12ba74a08309f217f79f5ba41d341706ba38d"}
+{"t": 1798083543, "event": "compute_done", "job": "Jd6a6a5d2c6af", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798083543, "event": "check_ran", "name": "tests", "commit": "5013c15d789d45a0198d42909f55205ce929da7a", "ok": true, "seconds": 289, "reused": false}
