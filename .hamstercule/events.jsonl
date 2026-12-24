@@ -5055,3 +5055,7 @@
 {"t": 1798131095, "event": "compute_job", "job": "Ja62149f65000", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": true, "task": "T079.do"}
 {"t": 1798131116, "event": "compute_done", "job": "J6050518486de", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798131116, "event": "check_ran", "name": "tests", "commit": "ef1c6a315ff473d7faec38d2a6fef8fad4a90720", "ok": true, "seconds": 237, "reused": false}
+{"t": 1798131136, "event": "check_ran", "name": "quick", "commit": "ef1c6a315ff473d7faec38d2a6fef8fad4a90720", "ok": true, "seconds": 20.2, "reused": false}
+{"t": 1798131137, "event": "checked", "task": "T081", "name": "tests", "ok": true, "seconds": 237, "queued": 7}
+{"t": 1798131137, "event": "task_completed", "task": "T081", "by": "Pommedeterre08314-d1061c99", "commit": "ef1c6a315ff473d7faec38d2a6fef8fad4a90720"}
+{"t": 1798131137, "event": "seed_scored", "task": "T081", "files": ["tests/run.py", "tests/test_newcomer_planners.py", "tests/test_security.py", "tests/test_board.py", "hamstercule/httpd.py"], "changed": ["hamstercule/board.py", "hamstercule/templates/config.toml"], "recall5": 0.0, "hit": false, "off": true}
