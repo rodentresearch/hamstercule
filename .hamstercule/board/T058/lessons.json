@@ -1,0 +1,20 @@
+[
+  {
+    "title": "Two waits in Hub.on_want can make two nodes wait for each other",
+    "sentence": "Do narrow the older waits (twin, idle node) for the node a new rule prefers; avoid only adding another predicate to `better`.",
+    "content": "When a rule leaves a task to node A, and the twin or idle rule makes A leave it to B, B leaves it to A again: nobody takes it for spread_seconds. In T058 a claude node with one draft would have left the next claude draft to a gemini node, which leaves claude drafts to claude nodes. A node may leave a task that suits it only to free nodes it suits as well. A test in which one node asks for three tasks while another idles shows it.",
+    "pitfall": true
+  },
+  {
+    "title": "A fading Thompson bandit leaves an arm out for most of a short run",
+    "sentence": "Do give an arm that had none of the last few slots the next one, and count the slots it was only offered.",
+    "content": "In simulated runs of 18 and 36 drafts with one of two arms improving, thompson_beta alone gave the other arm none of the later drafts in 74% and 60% of the runs. With a turn for an arm that had none of the last three slots per arm it was 0%, and the better arm still got 84 to 86%. If slots only offered to an arm do not count, one whose workers have left comes first in every round.",
+    "pitfall": false
+  },
+  {
+    "title": "A test that drives a hub must look at `until` before each node's turn",
+    "sentence": "Avoid relying on Team.play(until=...) to stop right where a phase opens; do check between two nodes' turns.",
+    "content": "Team.play asks `until` once per pass over the nodes. The first node's hand-in opens the next phase, and the second node takes and finishes a task of it in the same pass. The test then finds that task done, and the hub seems to refuse it to everybody.",
+    "pitfall": true
+  }
+]

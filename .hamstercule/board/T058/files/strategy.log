@@ -1,0 +1,98 @@
+
+one of two improves; 6 rounds of 3
+  ucb1        0.9: a wrote  89% of the later drafts, another none of them in   0% of runs;  6.00 halvings
+  beta        0.9: a wrote  97% of the later drafts, another none of them in  74% of runs;  5.79 halvings
+  first+beta  0.8: a wrote  87% of the later drafts, another none of them in   3% of runs;  5.99 halvings
+  last 5+beta 0.9: a wrote  90% of the later drafts, another none of them in  15% of runs;  6.00 halvings
+  last 4+beta 0.9: a wrote  88% of the later drafts, another none of them in   4% of runs;  6.00 halvings
+  engine      0.9: a wrote  84% of the later drafts, another none of them in   0% of runs;  6.00 halvings
+
+one of two improves; 12 rounds of 3
+  ucb1        0.9: a wrote  94% of the later drafts, another none of them in   0% of runs; 12.00 halvings
+  beta        0.9: a wrote  98% of the later drafts, another none of them in  60% of runs; 11.79 halvings
+  first+beta  0.8: a wrote  86% of the later drafts, another none of them in   0% of runs; 11.99 halvings
+  last 5+beta 0.9: a wrote  93% of the later drafts, another none of them in   0% of runs; 12.00 halvings
+  last 4+beta 0.9: a wrote  89% of the later drafts, another none of them in   0% of runs; 12.00 halvings
+  engine      0.9: a wrote  86% of the later drafts, another none of them in   0% of runs; 12.00 halvings
+
+one of three improves, 3 islands; 6 rounds of 3
+  ucb1        0.9: a wrote  78% of the later drafts, another none of them in   0% of runs;  6.00 halvings; 3.0 of 9 pairs
+  beta        0.9: a wrote  94% of the later drafts, another none of them in  95% of runs;  5.22 halvings; 6.0 of 9 pairs
+  first+beta  0.8: a wrote  80% of the later drafts, another none of them in  34% of runs;  5.85 halvings; 6.5 of 9 pairs
+  last 5+beta 0.9: a wrote  95% of the later drafts, another none of them in  97% of runs;  5.99 halvings; 6.1 of 9 pairs
+  last 4+beta 0.9: a wrote  86% of the later drafts, another none of them in  63% of runs;  5.97 halvings; 5.9 of 9 pairs
+  engine      0.9: a wrote  78% of the later drafts, another none of them in  11% of runs;  5.99 halvings; 6.8 of 9 pairs
+
+one of three improves, 3 islands; 12 rounds of 3
+  ucb1        0.9: a wrote  89% of the later drafts, another none of them in   0% of runs; 12.00 halvings; 3.0 of 9 pairs
+  beta        0.9: a wrote  97% of the later drafts, another none of them in  94% of runs; 10.78 halvings; 6.7 of 9 pairs
+  first+beta  0.8: a wrote  84% of the later drafts, another none of them in   0% of runs; 11.84 halvings; 7.4 of 9 pairs
+  last 5+beta 0.9: a wrote  88% of the later drafts, another none of them in   0% of runs; 11.99 halvings; 7.1 of 9 pairs
+  last 4+beta 0.9: a wrote  85% of the later drafts, another none of them in   0% of runs; 11.97 halvings; 7.4 of 9 pairs
+  engine      0.9: a wrote  78% of the later drafts, another none of them in   0% of runs; 11.86 halvings; 7.3 of 9 pairs
+
+0.5 against 0.1; 6 rounds of 3
+  ucb1        0.9: a wrote  78% of the later drafts, another none of them in  18% of runs;  4.54 halvings
+  beta        0.9: a wrote  88% of the later drafts, another none of them in  67% of runs;  4.34 halvings
+  first+beta  0.8: a wrote  79% of the later drafts, another none of them in   9% of runs;  4.27 halvings
+  last 5+beta 0.9: a wrote  82% of the later drafts, another none of them in  21% of runs;  4.29 halvings
+  last 4+beta 0.9: a wrote  79% of the later drafts, another none of them in   6% of runs;  4.27 halvings
+  engine      0.9: a wrote  78% of the later drafts, another none of them in   0% of runs;  4.53 halvings
+
+0.5 against 0.1; 12 rounds of 3
+  ucb1        0.9: a wrote  87% of the later drafts, another none of them in  11% of runs;  9.52 halvings
+  beta        0.9: a wrote  92% of the later drafts, another none of them in  63% of runs;  9.38 halvings
+  first+beta  0.8: a wrote  80% of the later drafts, another none of them in   0% of runs;  9.15 halvings
+  last 5+beta 0.9: a wrote  88% of the later drafts, another none of them in   0% of runs;  9.32 halvings
+  last 4+beta 0.9: a wrote  83% of the later drafts, another none of them in   0% of runs;  9.20 halvings
+  engine      0.9: a wrote  83% of the later drafts, another none of them in   0% of runs;  9.58 halvings
+
+0.5 against 0.1, swapped half way; 6 rounds of 3
+  ucb1        0.9: a wrote  67% of the later drafts, another none of them in  18% of runs;  3.59 halvings
+  beta        0.9: a wrote  81% of the later drafts, another none of them in  61% of runs;  3.06 halvings
+  first+beta  0.8: a wrote  61% of the later drafts, another none of them in   4% of runs;  3.58 halvings
+  last 5+beta 0.9: a wrote  74% of the later drafts, another none of them in  21% of runs;  3.28 halvings
+  last 4+beta 0.9: a wrote  67% of the later drafts, another none of them in   6% of runs;  3.45 halvings
+  engine      0.9: a wrote  61% of the later drafts, another none of them in   0% of runs;  3.88 halvings
+
+0.5 against 0.1, swapped half way; 12 rounds of 3
+  ucb1        0.9: a wrote  68% of the later drafts, another none of them in   4% of runs;  7.46 halvings
+  beta        0.9: a wrote  78% of the later drafts, another none of them in  40% of runs;  6.92 halvings
+  first+beta  0.8: a wrote  45% of the later drafts, another none of them in   0% of runs;  8.09 halvings
+  last 5+beta 0.9: a wrote  64% of the later drafts, another none of them in   0% of runs;  7.38 halvings
+  last 4+beta 0.9: a wrote  58% of the later drafts, another none of them in   0% of runs;  7.62 halvings
+  engine      0.9: a wrote  55% of the later drafts, another none of them in   0% of runs;  8.17 halvings
+
+0.5 against 0.1, and a family that left; 6 rounds of 3
+  ucb1        0.9: a wrote  72% of the later drafts, another none of them in   7% of runs;  4.30 halvings
+  beta        0.9: a wrote  80% of the later drafts, another none of them in  37% of runs;  4.33 halvings
+  first+beta  0.8: a wrote  66% of the later drafts, another none of them in   4% of runs;  4.16 halvings
+  last 5+beta 0.9: a wrote  85% of the later drafts, another none of them in  45% of runs;  4.47 halvings
+  last 4+beta 0.9: a wrote  82% of the later drafts, another none of them in  32% of runs;  4.46 halvings
+  engine      0.9: a wrote  77% of the later drafts, another none of them in   5% of runs;  4.37 halvings
+
+0.5 against 0.1, and a family that left; 12 rounds of 3
+  ucb1        0.9: a wrote  77% of the later drafts, another none of them in   1% of runs;  9.04 halvings
+  beta        0.9: a wrote  88% of the later drafts, another none of them in  36% of runs;  9.30 halvings
+  first+beta  0.8: a wrote  74% of the later drafts, another none of them in   0% of runs;  8.81 halvings
+  last 5+beta 0.9: a wrote  88% of the later drafts, another none of them in   0% of runs;  9.38 halvings
+  last 4+beta 0.9: a wrote  85% of the later drafts, another none of them in   0% of runs;  9.31 halvings
+  engine      0.9: a wrote  81% of the later drafts, another none of them in   0% of runs;  9.26 halvings
+
+0.5 against 0.1, and two that left, 3 islands; 6 rounds of 3
+  ucb1        0.9: a wrote  62% of the later drafts, another none of them in   1% of runs;  3.85 halvings; 5.3 of 6 pairs
+  beta        0.9: a wrote  81% of the later drafts, another none of them in  29% of runs;  4.11 halvings; 5.0 of 6 pairs
+  first+beta  0.8: a wrote  59% of the later drafts, another none of them in   1% of runs;  3.69 halvings; 5.3 of 6 pairs
+  last 5+beta 0.9: a wrote  84% of the later drafts, another none of them in  29% of runs;  4.21 halvings; 5.3 of 6 pairs
+  last 4+beta 0.9: a wrote  84% of the later drafts, another none of them in  29% of runs;  4.21 halvings; 5.3 of 6 pairs
+  engine      0.9: a wrote  79% of the later drafts, another none of them in  21% of runs;  4.02 halvings; 5.0 of 6 pairs
+
+0.5 against 0.1, and two that left, 3 islands; 12 rounds of 3
+  ucb1        0.9: a wrote  64% of the later drafts, another none of them in   0% of runs;  7.91 halvings; 5.6 of 6 pairs
+  beta        0.9: a wrote  88% of the later drafts, another none of them in  14% of runs;  8.59 halvings; 5.5 of 6 pairs
+  first+beta  0.8: a wrote  60% of the later drafts, another none of them in   0% of runs;  7.88 halvings; 5.7 of 6 pairs
+  last 5+beta 0.9: a wrote  86% of the later drafts, another none of them in   5% of runs;  8.74 halvings; 5.6 of 6 pairs
+  last 4+beta 0.9: a wrote  86% of the later drafts, another none of them in   2% of runs;  8.75 halvings; 5.6 of 6 pairs
+  engine      0.9: a wrote  82% of the later drafts, another none of them in   0% of runs;  8.49 halvings; 5.6 of 6 pairs
+
+100 runs each, 4 s

@@ -1,0 +1,15 @@
+R001  P1 explore: for claude, by claude, -9.5;  P2 explore: for gemini, by gemini, -85.5;  P3 explore: for claude, by claude, -9.5;
+R002  P1 explore: for claude, by claude, -2.375;  P2 explore: for claude, by claude, -2.375;  P3 explore: for claude, by claude, -2.375;
+R003  P1 refine: for claude, by claude, -0.5938;  P2 refine: for claude, by claude, -0.5938;  P3 explore: for gemini, by gemini, -5.344;
+R004  P1 refine: for claude, by claude, -0.1484;  P2 refine: for claude, by claude, -0.1484;  P3 explore: for claude, by claude, -0.1484;
+R005  P1 refine: for claude, by claude, -0.03711;  P2 refine: for claude, by claude, -0.03711;  P3 explore: for claude, by claude, -0.03711;
+R006  P1 refine: for gemini, by gemini, -0.0835;  P2 refine: for claude, by claude, -0.009277;  P3 refine: for claude, by claude, -0.009277;
+R007  P1 refine: for claude, by claude, -0.002319;  P2 refine: for claude, by claude, -0.002319;  P3 refine: for claude, by claude, -0.009277;
+R008  P1 refine: for claude, by gemini, -0.005219;  P2 refine: for gemini, by gemini, -0.005219;  P3 refine: for claude, by gemini, -0.02087;
+rounds 5 to 7: {'claude': 8, 'gemini': 1}
+- R007/P1 **accepted**, gate -0.0023193359375 ★champion on D1, meant for claude, taken by claude: good attempt
+- R007/P2 **accepted**, gate -0.0023193359375 on D3, meant for claude, taken by claude: good attempt
+- R007/P3 **scored**, gate -0.00927734375 on D2, meant for claude, taken by claude: good attempt
+- R008/P1 **scored**, gate -0.005218505859375 on D1, meant for claude, taken by gemini: regress attempt
+- R008/P2 **scored**, gate -0.005218505859375 on D3, meant for gemini, taken by gemini: regress attempt
+- R008/P3 **scored**, gate -0.0208740234375 on D2, meant for claude, taken by gemini: regress attempt
