@@ -1,0 +1,18 @@
+{
+ "id": "T080",
+ "title": "ham agent names the sandbox it really uses and does not promise updates the hub does not offer",
+ "body": "Two things `ham agent` says when it starts are wrong, both in hamstercule/cli.py.\n\n1. `_in_sandbox` always says \"each in a bubblewrap sandbox\". On macOS the agents run under Seatbelt (`sandbox-exec`, `drive.seatbelt`), and there is no bubblewrap. A member who checks what protects their machine is told something untrue. The help of `--no-sandbox` says the same.\n2. `_agent_nodes` ends its line with \"follows the hub\" whenever the clone could be moved. On a run whose hub offers no code (`[team] self_update = false`, as on this run; `Hub.code_offer` gives None) the node never updates itself, and the log still says it follows. A member turned `follow_clone` on here and would have waited for updates that never come.\n\nWanted:\n- The sandbox line and the help name the sandbox really used on this platform.\n- The start line promises only what is known then, such as \"will follow the hub's code when it offers any\", and once the first replies have come without a `code` offer the node says one time that this hub offers none, so its code moves only when the clone does (`git merge --ff-only`, which `clone_moved` in hamstercule/node.py notices). No repeated lines, and nothing more is said on a hub that does offer code.\n\nOnly the words change: not when code moves, nor how agents are sandboxed. Tests that look for the present words need their text updated.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798126255,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/cli.py",
+  "hamstercule/node.py",
+  "hamstercule/selfupdate.py",
+  "tests/test_agent_start_lines.py"
+ ],
+ "difficulty": "easy"
+}

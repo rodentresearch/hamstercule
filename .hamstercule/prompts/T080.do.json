@@ -1,0 +1,15 @@
+{
+ "id": "T080.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T080/report.md"
+ },
+ "ctx": {
+  "item": "T080",
+  "part": "do",
+  "kind": "do",
+  "title": "ham agent names the sandbox it really uses and does not promise updates the hub does not offer",
+  "difficulty": "easy"
+ }
+}
