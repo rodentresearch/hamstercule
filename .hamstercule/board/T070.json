@@ -1,0 +1,19 @@
+{
+ "id": "T070",
+ "title": "Another attempt is told a way to reuse the last one that works in the sandbox",
+ "body": "The text for another attempt at a task (hamstercule/board.py, near \"That attempt is commit\") tells the agent that `git cherry-pick -n <commit>` brings the last attempt into its worktree. In the sandbox that always fails: cherry-pick must lock the index, which is under the clone's .git, and that is read-only there (`Unable to create '.../index.lock': Read-only file system`). Lesson K042 records it.\n\nWanted: the text gives a command that works both in the sandbox and without one, such as\n\n    git diff $(git merge-base HEAD <commit>) <commit> | git apply\n\nIt says to try `git apply --check` first, since a patch that no longer fits is refused whole and leaves no conflict markers, and what to do then: take over the parts by hand from `git show <commit>`, keeping what the integration branch has gained since. Use `git diff --binary` if an attempt may hold binary files.\n\nLook for the same advice elsewhere in the prompts and texts for agents (hamstercule/prompts, render.py) and name in the report any that lies outside the scope. The node's own cherry-pick in node.py runs outside the sandbox and stays.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798076547,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/board.py",
+  "tests/test_rework_text.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "The command in the text brings the last attempt into a worktree whose .git is read-only"
+ ]
+}

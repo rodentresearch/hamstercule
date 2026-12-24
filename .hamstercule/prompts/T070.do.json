@@ -1,0 +1,15 @@
+{
+ "id": "T070.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T070/report.md"
+ },
+ "ctx": {
+  "item": "T070",
+  "part": "do",
+  "kind": "do",
+  "title": "Another attempt is told a way to reuse the last one that works in the sandbox",
+  "difficulty": "easy"
+ }
+}

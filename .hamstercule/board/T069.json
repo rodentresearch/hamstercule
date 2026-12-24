@@ -1,0 +1,21 @@
+{
+ "id": "T069",
+ "title": "One test that fails only under load no longer fails the whole suite",
+ "body": "The check `tests` runs about 1,800 tests at 16 at once, each once. One test that fails only because the machine is busy fails the whole check: the change is sent back, an agent works on it again, and another full run of 4 to 10 minutes follows. That happened to T049 and T046 on 2026-12-23, with one failed test each.\n\nWanted, in tests/run.py: after the parallel part has ended, the tests that failed run once more, one at a time with nothing beside them. If all of them pass then, the suite passes, and the output names each as FLAKY, with its first error, on lines that cannot be missed near the end. If one fails again, the suite fails as now and shows both errors.\n\nLimits:\n- No second run when more than 3 tests failed: that is a broken change.\n- A test that timed out is not run again. The hub stops the whole check after 600 s, so the second runs must not push a run past that: give them a short total time, and count what did not fit as failed.\n- `--no-retry` turns it off, for someone hunting for a flaky test.\n- The exit code is 0 only when every test has passed at least once.\n\nKeep the output format otherwise: the hub shows the tail of it.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798076546,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "tests/run.py",
+  "tests/test_run_retry.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "A test that fails once and passes alone: exit 0, and the output names it as FLAKY with its first error",
+  "A test that fails twice: exit 1",
+  "Four failed tests: exit 1 with no second run"
+ ]
+}
