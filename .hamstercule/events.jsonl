@@ -4668,3 +4668,5 @@
 {"t": 1798079375, "event": "seed_scored", "task": "T063", "files": ["tests/test_agents.py", "tests/test_parallel_queue.py", "hamstercule/ws.py", "hamstercule/compute.py", "hamstercule/drive.py"], "changed": ["tests/test_agents.py", "tests/test_parallel_queue.py"], "recall5": 1.0, "hit": true, "off": true}
 {"t": 1798079375, "event": "compute_job", "job": "J1a0002aabf6a", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798079489, "event": "upstream_landed", "branch": "main", "commit": "3f845681221d9b8e26b6c4416b6e8ba92eb4911a"}
+{"t": 1798079640, "event": "compute_done", "job": "J1a0002aabf6a", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798079640, "event": "check_ran", "name": "tests", "commit": "0e9e262feaa915cc2fabf945c7781b2857a5e160", "ok": true, "seconds": 255, "reused": false}
