@@ -4865,3 +4865,5 @@
 {"t": 1798125670, "event": "context_scored", "task": "T075.do", "attempt": 1, "arms": {"seed": false, "map": false, "skill": true, "context": false, "refocus": true}, "handed": 0, "used": 0, "chars": 0, "used_chars": 0, "off_task": 0.125, "longest_off": 1}
 {"t": 1798125670, "event": "submitted", "task": "T075.do", "node": "Pommedeterre08314-d1061c99", "sha": "a4f6d946979650ad5322dcddc80af03651f075a3"}
 {"t": 1798125670, "event": "compute_job", "job": "J6c167a17b952", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798125909, "event": "compute_done", "job": "J6c167a17b952", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798125909, "event": "check_ran", "name": "tests", "commit": "e7b2fbe4ec9a76a70f4c54efedd7a6a54dd1bc9b", "ok": true, "seconds": 233, "reused": false}
