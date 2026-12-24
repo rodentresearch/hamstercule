@@ -1499,19 +1499,35 @@ class StandingAgent(unittest.TestCase):
             t.post(f"explain thing {i}", kind="research")
         t.hub.handle([])
         starts, release, fourth, working, beside = [], threading.Event(), threading.Event(), set(), []
-        n, ended = t.nodes["alice"], []
+        lock, second_in = threading.Lock(), threading.Event()
+        n, ended, asked, beat_done = t.nodes["alice"], [], [], []
         done_with = n.done_with
         n.done_with = lambda tid: (ended.append(time.monotonic()), done_with(tid))[1]   # a work thread's last step
+        beat = n.beat
+        n.beat = lambda *a, **k: (r := beat(*a, **k), beat_done.append(time.monotonic()), r)[2]
+        ask = n.ask
+        n.ask = lambda *a, **k: (asked.append(time.monotonic()), ask(*a, **k))[1]
 
         def agent(task):
-            starts.append(task["id"])
-            if len(starts) == 4:            # the slot the first freed, filled: is the second still at work?
-                beside.append((starts[1] in working, time.monotonic() - ended[0] if ended else None))
-                fourth.set()
-            if task["id"] != starts[0]:     # the first is done at once (and handed back); the rest keep working
-                working.add(task["id"])
+            tid = task["id"]
+            with lock:
+                first = starts[0] if starts else tid
+                if tid != first:                # the first is done at once (and handed back); the rest keep working
+                    working.add(tid)
+                    second_in.set()
+                starts.append(tid)
+                if len(starts) == 4:            # the slot the first freed, filled: is the second still at work?
+                    ref = max([ended[0]] + beat_done) if ended else None
+                    # time spent idle in nap(2) before ask(), excluding git/tar/worktree/beat
+                    gap = max(0.0, asked[-1] - ref) if ref is not None and asked else None
+                    beside.append((starts[1] in working, gap))
+                    fourth.set()
+            if tid == first:
+                second_in.wait(10)              # let the second enter `working` before the first can finish
+            else:
                 release.wait(30)
-                working.discard(task["id"])
+                with lock:
+                    working.discard(tid)
             return "x"
         self.serve(t, 2, agent, release)
         # the first twice (it is tried again), then one beside the second
