@@ -4867,3 +4867,7 @@
 {"t": 1798125670, "event": "compute_job", "job": "J6c167a17b952", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798125909, "event": "compute_done", "job": "J6c167a17b952", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798125909, "event": "check_ran", "name": "tests", "commit": "e7b2fbe4ec9a76a70f4c54efedd7a6a54dd1bc9b", "ok": true, "seconds": 233, "reused": false}
+{"t": 1798125938, "event": "check_ran", "name": "quick", "commit": "e7b2fbe4ec9a76a70f4c54efedd7a6a54dd1bc9b", "ok": true, "seconds": 28.8, "reused": false}
+{"t": 1798125938, "event": "checked", "task": "T075", "name": "tests", "ok": true, "seconds": 233, "queued": 6}
+{"t": 1798125938, "event": "task_completed", "task": "T075", "by": "Pommedeterre08314-d1061c99", "commit": "e7b2fbe4ec9a76a70f4c54efedd7a6a54dd1bc9b"}
+{"t": 1798125938, "event": "seed_scored", "task": "T075", "files": ["hamstercule/ws.py", "hamstercule/meta_analyst.py", "hamstercule/templates/config.toml", "tests/test_meta_loop.py", "hamstercule/metrics.py"], "changed": ["hamstercule/meta_analyst.py", "hamstercule/templates/config.toml", "hamstercule/ws.py", "tests/test_meta_loop.py"], "recall5": 1.0, "hit": true, "off": true}
