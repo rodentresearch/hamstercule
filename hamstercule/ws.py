@@ -36,7 +36,7 @@ DEFAULTS = {
     "round": {"provers": 3, "solo_verifiers": 1,
               "lenses": ["reproduction and validity", "methodology, leakage and scope"],
               "max_ledger_entries": 4, "retries": 1, "link": [],
-              "prove_deadline_minutes": 0, "explore": 1, "spread": 4, "islands": 0, "control": "",
+              "prove_deadline_minutes": 0, "explore": 1, "spread": 4, "islands": 0, "family_bandit": False, "control": "",
               "independent_dead_ends": False, "audit_percent": 0, "audit_runs_per_day": 0, "audit_tolerance": 0.0,
               "blind_pair_percent": 0, "revisit_percent": 0, "gap_limit": 0.0, "min_comparisons": 5,
               "skip_repeats": False, "repeat_similarity": 0.95},

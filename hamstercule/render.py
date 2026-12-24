@@ -1031,15 +1031,21 @@ def digest(ws, st) -> str:
 
 
 def round_summary(ws, st, added=()) -> str:
+    from .board import family_name
     from .engine import island_state, islands_on
     r = st["round"]
     rd = ws.p("rounds", rid(r))
+    rows = ws.read_json(rd / "results.json", [])
+    shared = any(e.get("prefer_family") for e in rows)      # did round.family_bandit have families to choose from?
     at = island_state(ws, st, ws.record())[2] if islands_on(ws) else None
     out = [f"# Round {r} summary", "", f"- {champion_line(st)}",
            f"- Champion improved this round: {'yes' if st.get('improved') else 'no'}; stall count {st['stall']}.", "",
            "## Attempts", ""]
-    for e in ws.read_json(rd / "results.json", []):
+    for e in rows:
         where = "" if at is None else f", island {at.get(key(e), 'none')}"
+        if shared:
+            where += (f", meant for {e.get('prefer_family') or 'no family'}, "
+                      f"taken by {family_name(e.get('family')) or 'no known family'}")
         out.append(f"- {_attempt_line(e)} on {e['direction']}{where}: {clip(e['summary'] or e['method'], 300)}")
         out += [f"  - It also had a parent from island {at[k]}: {k}" for k in e.get("also") or []
                 if at and at.get(k) not in (None, at.get(key(e)))]
