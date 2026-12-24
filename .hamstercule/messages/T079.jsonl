@@ -1,1 +1,2 @@
 {"id": "T079#1", "thread": "T079", "from": "Pommedeterre08314-d1061c99", "kind": "released", "text": "this node is stopping", "t": 1798131186}
+{"id": "T079#2", "thread": "T079", "from": "hub", "kind": "hot", "text": "The change touches code every input passes through (board.hot): hamstercule/hub.py. It is checked on its own.", "t": 1798148227}
