@@ -333,6 +333,10 @@ verifier_minutes = 20
 # [board.checks]
 # tests = "python3 -m pytest -q"
 # train = { cmd = "python3 train.py --smoke", compute = "gpu", vram_gb = 6, timeout = 600 }   # on the cluster
+# A passing check may print a summary line `FLAKY (n): name1, name2` (positive n) for tests that passed only on
+# retry. The hub records those names (capped and escaped) as a `check_flaky` event and a note on the task (for a
+# batch, for the batch without blaming one change); the change still lands. `ham metrics` and the status page list
+# the most frequently flaky tests.
 
 [loop]
 tracks = 3                  # independent tracks proposed by one brainstorm, at most

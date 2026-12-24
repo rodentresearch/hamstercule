@@ -22,7 +22,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import board, compute, engine, invites, library, mcp, messages, peers, render, selfupdate, standing
+from . import board, compute, engine, invites, library, mcp, messages, metrics, peers, render, selfupdate, standing
 from .hub import CODE, log_line
 from .ws import HamError
 
@@ -232,6 +232,8 @@ def status_json(hub) -> dict:
             "loop": loop_line(ws),
             "cluster": hub.compute.panel() if compute.inventory_path(ws) else [],
             "code": {**selfupdate.status(hub), "floor": hub.code_floor_view()},
+            "flaky": [{**r, "last_minutes": (now - r["last_t"]) // 60 if r.get("last_t") is not None else None}
+                      for r in metrics.flaky_tests(ws.read_jsonl(ws.p("events.jsonl")))["tests"][:20]],
             "models": model_rows, **agents_now(hub, team, seen, now, models)}
 
 
@@ -458,6 +460,13 @@ def status_html(hub) -> str:
         f"<details><summary class=dim>{len(older)} older finished task{'s' * (len(older) != 1)}</summary>"
         + grid(older, board_cols) + "</details>" if older else "")
     cards.append(section("board", "Board", board_body, f"{len(s['board'])} tasks"))
+    if s["flaky"]:
+        cards.append(section("flaky", "Flaky tests", grid(s["flaky"], [
+            ("test", lambda r: f"<code>{esc(r['test'])}</code>"),
+            ("check", lambda r: esc(", ".join(r.get("checks") or []))),
+            ("count", "count", True),
+            ("last", lambda r: esc(ago(r.get("last_minutes")) or ""))]),
+            len(s["flaky"])))
     if s["cluster"]:
         cards.append(section("cluster", "Compute cluster", grid(s["cluster"], [
             ("executor", lambda e: f"<b>{esc(e['executor'])}</b>"), ("host", "host"),

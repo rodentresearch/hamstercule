@@ -22,7 +22,7 @@ from collections import Counter
 from fractions import Fraction
 from pathlib import Path
 
-from . import board, feed, gitio, monitor, standing, stream
+from . import board, feed, gitio, messages, monitor, standing, stream
 from .engine import family, superseded
 from .hub import MEASURE_KINDS, measure
 
@@ -1181,6 +1181,48 @@ def give_back_lines(g) -> list:
     return out
 
 
+def flaky_tests(ev) -> dict:
+    """Passing checks whose output carried a `FLAKY (n): ...` summary line (`check_flaky`), most-frequent first."""
+    counts, by_check, last = Counter(), {}, {}
+    events = 0
+    for e in ev:
+        if e.get("event") != "check_flaky":
+            continue
+        names = e.get("tests")
+        if not isinstance(names, list):
+            continue
+        events += 1
+        cname = messages.terminal(" ".join(str(e.get("name") or "").split()))[:board.FLAKY_MAX_NAME]
+        t = e.get("t")
+        seen = set()
+        for raw in names[:board.FLAKY_MAX_TESTS]:
+            name = messages.terminal(" ".join(str(raw).split()))[:board.FLAKY_MAX_NAME]
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            counts[name] += 1
+            if cname:
+                by_check.setdefault(name, Counter())[cname] += 1
+            if isinstance(t, (int, float)) and t >= last.get(name, 0):
+                last[name] = int(t)
+    rows = [{"test": name, "count": n, "checks": sorted(by_check.get(name, {})), "last_t": last.get(name)}
+            for name, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+    return {"events": events, "total": sum(counts.values()), "tests": rows}
+
+
+def flaky_lines(f) -> list:
+    """The 'Flaky tests' lines of `text`."""
+    if not f or not f.get("tests"):
+        return ["Flaky tests: no check has passed with flaky retries yet (check_flaky)."]
+    out = [f"Flaky tests ({f['events']} passing check run(s) with retries, most frequent first):"]
+    for r in f["tests"][:20]:
+        where = f" [{', '.join(messages.terminal(c) for c in r['checks'])}]" if r.get("checks") else ""
+        out.append(f"  {r['count']}x {messages.terminal(r['test'])}{where}")
+    if len(f["tests"]) > 20:
+        out.append(f"  ... and {len(f['tests']) - 20} more")
+    return out
+
+
 def weakened_tests(ev) -> dict:
     """The "Weakened tests" block (T220): changes the hub marked for removing asserts or tests from test files that
     existed before them, or skipping them (`task_weakened`, one per hand-in), how many of those were sent back for
@@ -1562,6 +1604,7 @@ def compute(ws) -> dict:
     out["activity"] = monitor.alerts(ev, int(time.time()))
     out["termination_lag"] = termination_lag(ev)
     out["weakened_tests"] = weakened_tests(ev)
+    out["flaky_tests"] = flaky_tests(ev)
     out["newcomers"] = newcomers(ev)
     out["agents"] = mask(out["agents"])     # last: baseline read the unmasked blocks; text and --json see these
     out["not_measured"] = NOT_MEASURED
@@ -1624,6 +1667,7 @@ def text(m) -> str:
     lines += give_back_lines(m.get("give_backs"))
     lines += termination_lag_lines(m.get("termination_lag"))
     lines += weakened_lines(m.get("weakened_tests"))
+    lines += flaky_lines(m.get("flaky_tests"))
     lines += newcomers_lines(m.get("newcomers"))
     lines += activity_lines(m.get("activity"))
     lines.append("Not measured here:")
