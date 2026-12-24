@@ -6,7 +6,9 @@ to the hub over HTTP, and its work reaches the hub as pushed git commits.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import dataclasses
+import errno
 import fcntl
 import hashlib
 import http.client
@@ -20,6 +22,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tarfile
 import threading
 import time
@@ -1033,6 +1036,98 @@ def unpack(data, dest):
         raise HamError(f"the hub's published state could not be unpacked into {dest}: {e}")
 
 
+@contextlib.contextmanager
+def _state_lock(dest: Path, wait: float = 60):
+    """Serialize clean refreshes of `dest` across threads and processes without holding Node's edit lock."""
+    path = dest / f"{WS}.lock"
+    fd = None
+    for _ in range(3):
+        for flags in (os.O_RDWR | os.O_CREAT, os.O_RDONLY):
+            try:
+                fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+                break
+            except OSError:
+                continue
+        if fd is not None:
+            st = os.fstat(fd)
+            if stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
+                break
+            os.close(fd)
+            fd = None
+        with contextlib.suppress(OSError):
+            clear(path)
+    else:
+        raise HamError(f"cannot take the state lock at {path}: something keeps replacing it")
+    try:
+        deadline = time.time() + wait
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.time() > deadline:
+                    raise HamError(f"the state lock ({path}) has been held for over {wait}s by another process")
+                time.sleep(0.02)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _exchange_paths(a: Path, b: Path) -> bool:
+    """Atomically swap two entries `a` and `b` on the same filesystem. Returns False when the kernel or
+    filesystem does not support atomic directory exchange."""
+    if sys.platform == "linux":
+        try:
+            libc = ctypes.CDLL(None, use_errno=True)
+            fn = libc.renameat2
+        except (OSError, AttributeError):
+            return False
+        fn.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+        fn.restype = ctypes.c_int
+        rc = fn(-100, os.fsencode(a), -100, os.fsencode(b), 2)   # AT_FDCWD, RENAME_EXCHANGE
+    elif sys.platform == "darwin":
+        try:
+            libc = ctypes.CDLL(None, use_errno=True)
+            fn = libc.renamex_np
+        except (OSError, AttributeError):
+            return False
+        fn.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+        fn.restype = ctypes.c_int
+        rc = fn(os.fsencode(a), os.fsencode(b), 2)               # RENAME_SWAP
+    else:
+        return False
+    if rc == 0:
+        return True
+    err = ctypes.get_errno()
+    if err in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP, errno.ENOTSUP):
+        return False
+    raise OSError(err, os.strerror(err), str(a), None, str(b))
+
+
+def _swap_path(staged: Path, live: Path, backup: Path):
+    """Put directory `staged` at `live`, swapping atomically when `live` already exists."""
+    if not os.path.lexists(live):
+        os.rename(staged, live)
+        return
+    try:
+        if _exchange_paths(staged, live):
+            return
+    except FileNotFoundError:
+        os.rename(staged, live)
+        return
+    os.rename(live, backup)
+    try:
+        os.rename(staged, live)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            if not os.path.lexists(live):
+                os.rename(backup, live)
+        raise
+    finally:
+        if os.path.lexists(live):
+            clear(backup)
+
+
 _HEAD: dict = {}
 
 
@@ -1322,12 +1417,36 @@ class Node:
 
     def materialise(self, dest, clean=False, tar=None) -> Workspace:
         """Unpack the hub's published workspace into dest/.hamstercule and open it. `tar` is its archive, when
-        one caller unpacks it in several places."""
+        one caller unpacks it in several places. With `clean`, unpack beside dest/.hamstercule and swap it in
+        under a lock so readers see either the whole old copy or the whole new one."""
         dest = Path(dest)
-        if clean:
-            clear(dest / WS)
         dest.mkdir(parents=True, exist_ok=True)
-        unpack(tar or self.archive(), dest)
+        if not clean:
+            unpack(tar or self.archive(), dest)
+            return Workspace(dest)
+        live = dest / WS
+        tmp_prefix, old_prefix = f"{WS}.tmp.", f"{WS}.old."
+        with _state_lock(dest):
+            if not os.path.lexists(live):
+                for p in sorted(dest.iterdir()):
+                    if p.name.startswith(old_prefix):
+                        with contextlib.suppress(OSError):
+                            os.rename(p, live)
+                            break
+            for p in list(dest.iterdir()):
+                if p.name.startswith((tmp_prefix, old_prefix)):
+                    clear(p)
+            tag = f"{os.getpid()}.{threading.get_ident()}.{os.urandom(4).hex()}"
+            stage = dest / f"{tmp_prefix}{tag}"
+            stage.mkdir(mode=0o700)
+            try:
+                unpack(tar or self.archive(), stage)
+                staged = stage / WS
+                if not staged.is_dir() or staged.is_symlink():
+                    raise HamError(f"the hub's published state holds no {WS} directory: nothing of it was replaced")
+                _swap_path(staged, live, dest / f"{old_prefix}{tag}")
+            finally:
+                clear(stage)
         return Workspace(dest)
 
     def archive(self) -> bytes:
