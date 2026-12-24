@@ -5033,3 +5033,4 @@
 {"t": 1798130357, "event": "checked", "task": "T082", "name": "tests", "ok": true, "seconds": 234, "queued": 10}
 {"t": 1798130357, "event": "compute_job", "job": "J580e5fb9104a", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798130370, "event": "compute_done", "job": "Jdcde43c5fbde", "executor": "pve2-gpu", "exit": 1}
+{"t": 1798130385, "event": "compute_job", "job": "J9c107eb9b416", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": false, "task": "T081.do"}
