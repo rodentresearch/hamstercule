@@ -440,20 +440,37 @@ def kept_jobs(jobs) -> str:
     return "\n".join(out)
 
 
-def takeover(task_id, held_by, why, beat, files, rules_, open_=(), pointers=(), jobs=()) -> str:
+def takeover(task_id, held_by, why, beat, files, rules_, open_=(), pointers=(), jobs=(), kept=None) -> str:
     """The note the hub leaves on a task whose lease ended unfinished, for whoever takes it next. It is written
     from the hub's own records (the lease, the last heartbeat, the task's history), never from an earlier note:
     the holder's own words appear once, quoted, as a pointer. Did / now true / kept / open / pointers, then the
     rules. `jobs`: the lease's compute jobs that ended with exit 0 and whose outputs the hub still has; the next
-    holder fetches them (`ham compute fetch JOB`) instead of running them again."""
+    holder fetches them (`ham compute fetch JOB`) instead of running them again. `kept`: `{sha, base, ref}` of
+    unfinished, unchecked work the attempt left behind and the hub kept."""
     did = f"{held_by} held {task_id}" + (f"; its last heartbeat said it had changed {', '.join(files[:12])}"
                                           + (f" and {len(files) - 12} more" if len(files) > 12 else "")
                                           if files else "; its heartbeats named no changed files")
+    if kept:
+        now_true = (f"Nothing of that attempt was handed in, so a new holder starts from the commit its own lease "
+                    f"names; the unfinished, unchecked work the attempt left behind is kept as commit `{kept['sha']}` "
+                    f"(below)" + (", and the outputs of its finished compute jobs are kept too (below)."
+                                  if jobs else "."))
+    else:
+        now_true = ("Nothing of that attempt was handed in, so a new holder starts from the commit its own lease "
+                    "names, without those changes"
+                    + (", but with the outputs of its finished compute jobs, which the hub keeps (below)."
+                       if jobs else "."))
     out = [f"Takeover note for {task_id}, written by the hub from its lease table and heartbeats.", "",
            f"Did: {did}.",
-           f"Now true: {why}, as the hub's lease table and heartbeats show. Nothing of that attempt was handed in, so "
-           "a new holder starts from the commit its own lease names, without those changes"
-           + (", but with the outputs of its finished compute jobs, which the hub keeps (below)." if jobs else ".")]
+           f"Now true: {why}, as the hub's lease table and heartbeats show. {now_true}"]
+    if kept:
+        sha, base = kept["sha"], kept["base"]
+        ref = f", ref `{kept['ref']}`" if kept.get("ref") else ""
+        out.append(
+            f"Kept work: unfinished and unchecked commit `{sha}` (on `{base}`){ref}. It was never handed in or "
+            f"checked, and you decide whether to use it. To inspect it: `git diff {base} {sha}`. To bring it into "
+            f"your worktree (do not use `git cherry-pick`, which fails when `.git` is read-only): "
+            f"`git diff {base} {sha} | git apply --check` then `git diff {base} {sha} | git apply`.")
     if jobs:
         out += [f"Kept: {len(jobs)} compute job(s) of that lease ended with exit 0, and the hub still has their "
                 "outputs. Reuse them instead of running the jobs again: `ham compute fetch JOB` puts a job's outputs "

@@ -1272,7 +1272,8 @@ class Node:
             rc, _, err = git_rc(self.proj, "fetch", "-q", "--no-tags", self.cfg["remote"],
                                 "+refs/heads/ham/state:refs/ham/state", "+refs/heads/ham/champion:refs/ham/champion",
                                 "+refs/heads/ham/draft/*:refs/ham/draft/*", "+refs/heads/ham/main:refs/ham/main",
-                                "+refs/heads/ham/try/*:refs/ham/try/*", timeout=NET, env=self.net())
+                                "+refs/heads/ham/try/*:refs/ham/try/*",
+                                "+refs/heads/ham/wip/*:refs/ham/wip/*", timeout=NET, env=self.net())
             said = f" (git fetch: {err.splitlines()[-1][:300]})" if rc and err.strip() else ""
             if rev(self.proj, "refs/ham/state") is None:
                 raise HamError(f"no shared run on remote {self.cfg['remote']!r} (ham/state is missing): "
@@ -1925,10 +1926,58 @@ class Node:
             idx.unlink(missing_ok=True)
         if tree == git(wt, "rev-parse", f"{lease['base']}^{{tree}}"):
             return False
-        commit = git(wt, "commit-tree", tree, "-p", lease["base"], "-m", f"{tid} by {self.cfg['name']}, not handed in",
-                     env=IDENT)
+        msg = f"{tid} by {self.cfg['name']}, not handed in" + (
+            f"\n\nHam-Agent: {self.cfg['uuid']}\nHam-Owner: {self.cfg.get('owner', '')}"
+            if self.cfg.get("uuid") else "")
+        commit = git(wt, "commit-tree", tree, "-p", lease["base"], "-m", msg,
+                     env={**IDENT, "GIT_AUTHOR_NAME": self.cfg["name"],
+                          "GIT_AUTHOR_EMAIL": f"{self.cfg['name']}@agents.hamstercule.invalid"})
         git(self.proj, "update-ref", ref, commit)
         return True
+
+    def keep_unsent(self, tid, out=None) -> tuple[str, str, str]:
+        """Keep what an agent did on `tid` via `unsent`, and push the commit under `ham/sub/<name>/unsent.*` so
+        the hub can keep it for the next holder. Returns `(local_kept, commit_sha, remote_ref)`. Never raises:
+        if keeping or sending fails, the task is given back all the same."""
+        if not hasattr(self, "dir"):
+            return "", "", ""
+        try:
+            kept = self.unsent(tid)
+        except Exception as e:                  # noqa: BLE001
+            if out:
+                out(f"{tid}: could not keep what its agent did ({type(e).__name__}: {e})")
+            return "", "", ""
+        if not kept:
+            return "", "", ""
+        if out:
+            out(f"{tid}: what its agent did is kept in {self.proj} as {kept}"
+                + (f" (`git show {kept}`)" if kept.startswith("refs/") else ""))
+        if not kept.startswith("refs/"):
+            return kept, "", ""
+        try:
+            lease = self.cfg["leases"].get(tid)
+            sha = rev(self.proj, kept)
+            if not lease or not sha or not HEX40.fullmatch(sha):
+                return kept, "", ""
+            ref = f"refs/heads/ham/sub/{self.cfg['name']}/unsent.{tid}.{lease['attempt']}"
+            limit = min(NET, 15) if getattr(self, "closing", False) else NET
+            git(self.proj, "push", "-q", "--no-recurse-submodules", "--force", self.push_remote(), f"{sha}:{ref}",
+                timeout=limit, env=self.net())
+            return kept, sha, ref
+        except Exception as e:                  # noqa: BLE001  sending failing never stops the give-back
+            if out:
+                out(f"{tid}: kept commit {kept} could not be sent to the hub ({e}); kept on this node")
+            return kept, "", ""
+
+    def drop_unsent_ref(self, ref):
+        """Remove a temporary `ham/sub/<name>/unsent.*` ref once the hub has answered the release."""
+        if not ref:
+            return
+        try:
+            limit = min(NET, 15) if getattr(self, "closing", False) else NET
+            git(self.proj, "push", "-q", self.push_remote(), f":{ref}", check=False, timeout=limit, env=self.net())
+        except Exception:                       # noqa: BLE001
+            pass
 
     @staticmethod
     def add(wt, spec, env, *flags):
@@ -1987,20 +2036,21 @@ class Node:
             write_plain(path, retried(text, errors) if text is not None else self.prompt(ws, st, task, rec, errors))
 
     def release(self, tid, why=None, stuck=False, refused=False, blocked=False, used=None, unexplained=False,
-                quit=None):
+                quit=None, kept=None):
         """Hand a task back. `why` goes on the event log and the task's thread; `stuck` says its agent was stopped
         for repeating itself, `refused` that its agent was refused calls it needed, `blocked` that it could run no
         command: the hub counts each as it counts a stalled lease, and a blocked one goes to another node.
         `unexplained`: the `why` only describes a give-back the node cannot account for (its agent's output was not
         valid, or the task failed on this node), and the hub counts it as one with no `why` (T213). `quit`: the
         measure of a run whose agent quit at once (quit_at_once): the hub counts it against this node, not the task
-        (T218)."""
+        (T218). `kept`: the full commit id of unfinished work already pushed under `ham/sub/<name>/`."""
         lease = self.cfg["leases"].get(tid)
         if lease:
             self.send("release", {"task": tid, "lease": lease["lease"], **({"why": why} if why else {}),
                                   **({"unexplained": True} if unexplained and why else {}),
                                   **({"stuck": True} if stuck else {}), **({"refused": True} if refused else {}),
                                   **({"blocked": True} if blocked else {}), **(used or {}),
+                                  **({"kept": kept} if kept else {}),
                                   **({"quit": True, "elapsed_ms": int(quit.get("elapsed_ms") or 0),
                                       "calls": int(quit.get("calls") or 0)} if quit else {})})
         self.drop(tid)
@@ -2171,6 +2221,11 @@ class Node:
                     + (f" (`git show {kept}`)" if kept.startswith("refs/") else ""))
             return f"; what its agent did is kept on the node as {kept}" if kept else ""
 
+        def give_back(tid, **kw):
+            _, sha, ref = self.keep_unsent(tid, out)
+            self.release(tid, **({"kept": sha} if sha else {}), **kw)
+            self.drop_unsent_ref(ref)
+
         def work(t):
             try:
                 res, denied, attempt, waits, used = {}, [], 0, 0, {}
@@ -2219,13 +2274,13 @@ class Node:
                         return
                     if getattr(self, "closing", False):     # ended because this node is stopping: what it did
                         out(f"{t['id']} handed back: this node is stopping")    # is unfinished; the task is free
-                        self.release(t["id"], why="this node is stopping", **told())     # said: not counted
+                        give_back(t["id"], why="this node is stopping", **told())     # said: not counted
                         return
                     loop = getattr(ran, "loop", None)
                     if loop:            # going round in a circle: run again, it would most likely do the same
                         out(f"{t['id']} handed back: its agent was stopped, as {loop}")
-                        self.release(t["id"], why=f"its agent ({self.program(t).name}) was stopped as stuck: {loop}",
-                                     stuck=True, **told())
+                        give_back(t["id"], why=f"its agent ({self.program(t).name}) was stopped as stuck: {loop}",
+                                  stuck=True, **told())
                         return
                     limited = getattr(ran, "limited", None)
                     if limited:         # nothing it did counts, and the next task would fail the same way: hand
@@ -2239,7 +2294,7 @@ class Node:
                             then = time.strftime("%H:%M", time.localtime(limited["until"]))
                             say = f"{name} takes no task until {then}"
                         out(f"{t['id']} handed back: this node's {name} account is out of usage; {say}{go_on(t)}")
-                        self.release(t["id"], why=f"this node's {name} account is out of usage", **told())
+                        give_back(t["id"], why=f"this node's {name} account is out of usage", **told())
                         return
                     login = getattr(ran, "login", None)
                     if login:           # every task would end the same: stop, and say what is wrong
@@ -2294,7 +2349,10 @@ class Node:
                             out(f"{t['id']} not handed in: it waited for its own compute job, and "
                                 + (why if t["id"] in self.cfg["leases"] else "its lease ended"))
                             if t["id"] in self.cfg["leases"]:
-                                self.release(t["id"], why=why, **told())
+                                if ending() and not fatal.is_set():
+                                    give_back(t["id"], why=why, **told())
+                                else:
+                                    self.release(t["id"], why=why, **told())
                             return
                         waits += 1                  # its own job had not run: waited for, and the agent answers
                         attempt -= 1                # from it, which is not a second try
