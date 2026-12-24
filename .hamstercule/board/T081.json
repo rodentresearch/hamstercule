@@ -1,0 +1,17 @@
+{
+ "id": "T081",
+ "title": "A change to the script a check runs is guarded",
+ "body": "`board.guarded` marks a change that touches files which decide how a check runs: it is checked on its own, never in a batch, and said on the task. The default list has conftest.py, pytest.ini, jest configs and the like, but not the script the check itself runs.\n\nOn this run the check is `python3 tests/run.py -j 16`, and tests/run.py is not guarded. T069 changed how that script decides pass or fail. It was judged by its own changed version, in one batch with T068, with no `guarded` note. The `weakened` mark does not see it either: `board.test_counts` of a diff that turns `return 1 if failed else 0` into `return 0` finds nothing. So a change that made the runner always succeed would land with no word said, and every change after it would pass.\n\nWanted:\n- A tracked file named in the command of a check in `[board.checks]` counts as guarded, without anybody listing it. Read the words of the command (shlex) and keep those that are files on the base; a command that cannot be parsed adds nothing. Only files named outright: do not follow imports.\n- For a change to such a file, the check also runs with the base's version of that file on the changed tree, and the change goes back if that fails while its own version passes. If the base's version cannot run there (an option it does not know, say), the task says so and the change is not blamed for it. If this second run turns out to need more than a small change to `run_check`, leave it out, do the first part, and say so.\n- A check that names test files outright (this run's `quick` lists six) must not make every edit of those tests guarded: files that match `board.tests` and define tests themselves are left out. tests/run.py matches `tests/**` but defines none, and stays in.\n\nStart at the place in hamstercule/board.py that sets `item[\"guarded\"]`, and `within`.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798126272,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/board.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_guarded_runner.py"
+ ],
+ "difficulty": "hard"
+}

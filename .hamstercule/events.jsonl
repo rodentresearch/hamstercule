@@ -4883,3 +4883,5 @@
 {"t": 1798126255, "event": "task_posted", "task": "T080", "by": "Pommedeterre08314-d1061c99", "approved": true}
 {"t": 1798126255, "event": "task_open", "task": "T080.do", "cap": "build", "arms": {"seed": true, "map": true, "skill": true, "context": true, "refocus": false}}
 {"t": 1798126261, "event": "leased", "task": "T078.do", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1798126272, "event": "task_posted", "task": "T081", "by": "Pommedeterre08314-d1061c99", "approved": true}
+{"t": 1798126272, "event": "task_open", "task": "T081.do", "cap": "build", "arms": {"seed": false, "map": true, "skill": true, "context": true, "refocus": false}}

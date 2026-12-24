@@ -1,0 +1,15 @@
+{
+ "id": "T081.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T081/report.md"
+ },
+ "ctx": {
+  "item": "T081",
+  "part": "do",
+  "kind": "do",
+  "title": "A change to the script a check runs is guarded",
+  "difficulty": "hard"
+ }
+}
