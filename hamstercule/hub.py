@@ -479,6 +479,7 @@ class Hub:
         self._code, self._code_flushed, self._code_guard = None, {}, threading.Lock()   # what each node runs
         self._models, self._models_flushed, self._models_guard = None, {}, threading.Lock()     # with which models
         self._stale_told, self._tell_stale, self._ahead = set(), True, {}   # node_stale events logged; (offer, commit) -> ahead of it
+        self._upstream_deferred, self._board_working = None, 0  # no-file-change upstream waiting for board.work
         if self.ws.team() is None:
             raise HamError("this workspace has no team: run `ham hub init` first")
         private_dir(self.ws.p("local"))
@@ -2866,10 +2867,121 @@ class Hub:
                 t["pr_url"] = url
                 self.save_team(t)
 
+    def _checking_now(self, st) -> bool:
+        """Whether board.work (here) or a check (here or in another process) is currently running."""
+        return bool(getattr(self, "_board_working", 0)) or bool(st.get("checks"))
+
+    def _upstream_moved(self):
+        with self.publishing:
+            self.pushed = None
+        self.dirty.set()
+
+    def _take_upstream_locked(self, now) -> bool:
+        """Apply a deferred upstream commit while the caller holds `self.ws.lock()`. Returns whether ham/main moved."""
+        team = self.team() or {}
+        up, mirror = team.get("upstream"), team.get("mirror")
+        theirs = rev(self.root, "refs/ham/upstream") if up and mirror else None
+        if not (up and mirror and theirs):
+            self._upstream_deferred = None
+            return False
+        return self._merge_upstream_locked(up, theirs, now, defer=False)
+
+    def _merge_upstream_locked(self, up, theirs, now, defer) -> bool:
+        """Merge fetched commit `theirs` from `up` onto ham/main; caller holds `self.ws.lock()`. When `defer` is True
+        and bringing `theirs` in would leave ham/main's tree unchanged while checks run, record it in
+        `_upstream_deferred` and leave ham/main where it is. Returns whether ham/main moved."""
+        main = rev(self.root, board.MAIN)
+        if not main or git_rc(self.root, "merge-base", "--is-ancestor", theirs, main)[0] == 0:
+            self._upstream_deferred = None
+            return False
+        main_tree = git(self.root, "rev-parse", f"{main}^{{tree}}")
+        turn = Turn(self)
+        st = turn.board
+        busy = defer and self._checking_now(st)
+        waiting = st.get("upstream_unmerged") or {}
+        if waiting.get("commit") == theirs:
+            state = (st["items"].get(waiting["item"]) or {}).get("state")
+            if state == "completed":
+                if busy:
+                    self._upstream_deferred = theirs
+                    return False
+                new = git(self.root, "commit-tree", main_tree, "-p", main, "-p", theirs, "-m",
+                          f"{up} brought onto the integration branch (resolved in {waiting['item']})", env=IDENT)
+                if git_rc(self.root, "update-ref", board.MAIN, new, main)[0] == 0:
+                    st.pop("upstream_unmerged", None)
+                    self._upstream_deferred = None
+                    self.ws.event("upstream_landed", branch=up, commit=new)
+                    turn.save()
+                    return True
+                self._upstream_deferred = None if defer else theirs
+                turn.save()
+                return False
+            if state in (*board.LIVE, "proposed"):
+                self._upstream_deferred = None
+                return False
+            st.pop("upstream_unmerged", None)
+        if git_rc(self.root, "merge-base", "--is-ancestor", main, theirs)[0] == 0 and not \
+                git(self.root, "ls-tree", "--name-only", theirs, WS, check=False):    # nothing of its own yet:
+            if busy and git(self.root, "rev-parse", f"{theirs}^{{tree}}") == main_tree:
+                self._upstream_deferred = theirs
+                turn.save()
+                return False
+            if git_rc(self.root, "update-ref", board.MAIN, theirs, main)[0] == 0:     # just move along
+                self._upstream_deferred = None
+                self.ws.event("upstream_landed", branch=up, commit=theirs)
+                turn.save()
+                return True
+            self._upstream_deferred = None if defer else theirs
+            turn.save()
+            return False
+        rc, out, _ = git_rc(self.root, "merge-tree", "--write-tree", "--name-only", main, theirs)
+        lines = out.splitlines()
+        if rc == 0 and lines:
+            tree = lines[0]
+            if git(self.root, "ls-tree", "--name-only", tree, WS, check=False):      # never the workspace
+                idx = self.ws.p("local", "index.upstream")
+                env = {"GIT_INDEX_FILE": str(idx), **IDENT}
+                git(self.root, "read-tree", tree, env=env)
+                git(self.root, "rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch", "--", WS, env=env)
+                tree = git(self.root, "write-tree", env=env)
+                idx.unlink(missing_ok=True)
+            if busy and tree == main_tree:
+                self._upstream_deferred = theirs
+                turn.save()
+                return False
+            new = git(self.root, "commit-tree", tree, "-p", main, "-p", theirs, "-m",
+                      f"{up} brought onto the integration branch", env=IDENT)
+            if git_rc(self.root, "update-ref", board.MAIN, new, main)[0] == 0:
+                self._upstream_deferred = None
+                self.ws.event("upstream_landed", branch=up, commit=new)
+                turn.save()
+                return True
+            self._upstream_deferred = None if defer else theirs
+            turn.save()
+            return False
+        elif rc == 1:
+            names = [ln for ln in lines[1:lines.index("")] if ln] if "" in lines else lines[1:]
+            item = board.post(
+                self.ws, st, f"Bring {up} onto the integration branch",
+                f"Someone pushed to the project's branch `{up}` on GitHub, and it conflicts with what has landed on "
+                f"the integration branch since, in {', '.join(names[:12])}.\n\nTheir branch is commit {theirs} "
+                f"(`git show {theirs}:<path>` prints a file; `git log {main}..{theirs}` lists what they did). "
+                "Your worktree starts from the integration branch. Bring their changes onto it: keep what both "
+                "sides meant, and where they disagree say in your report what you chose and why.",
+                kind="do", by="hub", now=now)
+            st["upstream_unmerged"] = {"commit": theirs, "item": item, "files": names[:12]}
+            self._upstream_deferred = None
+            self.ws.event("upstream_unmerged", branch=up, task=item, files=names[:12])
+        else:
+            self._upstream_deferred = None
+        turn.save()
+        return False
+
     def track_upstream(self, now=None):
         """Bring the project's own branch onto ham/main when someone pushes to it on GitHub, so every new task starts
         from it. A clean merge lands at once; a conflict becomes a board task, and once that has landed the branch
-        is recorded as merged."""
+        is recorded as merged. A commit that brings no file change waits while checks run, so a passed check is not
+        thrown away for it, and is taken in as soon as a check finishes or none is running."""
         team, now = self.team() or {}, self.clock() if now is None else now
         up, mirror = team.get("upstream"), team.get("mirror")
         if not (up and mirror) or now - getattr(self, "_upstream_at", 0) < 60:
@@ -2883,65 +2995,16 @@ class Hub:
         if git_rc(self.root, "fetch", "-q", "--no-tags", target,
                   f"+refs/heads/{up}:refs/ham/upstream", env=env, timeout=NET)[0]:
             return
-        theirs, main = rev(self.root, "refs/ham/upstream"), rev(self.root, board.MAIN)
+        theirs = rev(self.root, "refs/ham/upstream")
         if theirs != before:
-            with self.publishing:
-                self.pushed = None                  # prune retired task branches even when ham/main did not move
-            self.dirty.set()
-        if not (theirs and main) or git_rc(self.root, "merge-base", "--is-ancestor", theirs, main)[0] == 0:
+            self._upstream_moved()          # prune retired task branches even when ham/main did not move
+        if not theirs:
+            self._upstream_deferred = None
             return
         with self.ws.lock():
-            turn = Turn(self)
-            st = turn.board
-            waiting = st.get("upstream_unmerged") or {}
-            if waiting.get("commit") == theirs:
-                state = (st["items"].get(waiting["item"]) or {}).get("state")
-                if state == "completed":
-                    tree = git(self.root, "rev-parse", f"{main}^{{tree}}")      # resolved by hand: record it as merged
-                    new = git(self.root, "commit-tree", tree, "-p", main, "-p", theirs, "-m",
-                              f"{up} brought onto the integration branch (resolved in {waiting['item']})", env=IDENT)
-                    if git_rc(self.root, "update-ref", board.MAIN, new, main)[0] == 0:
-                        st.pop("upstream_unmerged", None)
-                        self.ws.event("upstream_landed", branch=up, commit=new)
-                    turn.save()
-                    return
-                if state in (*board.LIVE, "proposed"):
-                    return
-                st.pop("upstream_unmerged", None)
-            if git_rc(self.root, "merge-base", "--is-ancestor", main, theirs)[0] == 0 and not \
-                    git(self.root, "ls-tree", "--name-only", theirs, WS, check=False):    # nothing of its own yet:
-                if git_rc(self.root, "update-ref", board.MAIN, theirs, main)[0] == 0:     # just move along
-                    self.ws.event("upstream_landed", branch=up, commit=theirs)
-                turn.save()
-                return
-            rc, out, _ = git_rc(self.root, "merge-tree", "--write-tree", "--name-only", main, theirs)
-            lines = out.splitlines()
-            if rc == 0 and lines:
-                tree = lines[0]
-                if git(self.root, "ls-tree", "--name-only", tree, WS, check=False):      # never the workspace
-                    idx = self.ws.p("local", "index.upstream")
-                    env = {"GIT_INDEX_FILE": str(idx), **IDENT}
-                    git(self.root, "read-tree", tree, env=env)
-                    git(self.root, "rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch", "--", WS, env=env)
-                    tree = git(self.root, "write-tree", env=env)
-                    idx.unlink(missing_ok=True)
-                new = git(self.root, "commit-tree", tree, "-p", main, "-p", theirs, "-m",
-                          f"{up} brought onto the integration branch", env=IDENT)
-                if git_rc(self.root, "update-ref", board.MAIN, new, main)[0] == 0:
-                    self.ws.event("upstream_landed", branch=up, commit=new)
-            elif rc == 1:
-                names = [ln for ln in lines[1:lines.index("")] if ln] if "" in lines else lines[1:]
-                item = board.post(
-                    self.ws, st, f"Bring {up} onto the integration branch",
-                    f"Someone pushed to the project's branch `{up}` on GitHub, and it conflicts with what has landed on "
-                    f"the integration branch since, in {', '.join(names[:12])}.\n\nTheir branch is commit {theirs} "
-                    f"(`git show {theirs}:<path>` prints a file; `git log {main}..{theirs}` lists what they did). "
-                    "Your worktree starts from the integration branch. Bring their changes onto it: keep what both "
-                    "sides meant, and where they disagree say in your report what you chose and why.",
-                    kind="do", by="hub", now=now)
-                st["upstream_unmerged"] = {"commit": theirs, "item": item, "files": names[:12]}
-                self.ws.event("upstream_unmerged", branch=up, task=item, files=names[:12])
-            turn.save()
+            moved = self._merge_upstream_locked(up, theirs, now, defer=True)
+        if moved:
+            self._upstream_moved()
 
     def announce(self):
         """Tell whoever waits which generation is now out: read from what was pushed, not from memory, so nobody
