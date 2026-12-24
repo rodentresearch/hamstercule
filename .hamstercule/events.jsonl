@@ -4950,3 +4950,5 @@
 {"t": 1798127067, "event": "task_completed", "task": "T078", "by": "Pommedeterre08314-d1061c99", "commit": "97aba18e71a464369678d5a2e3684d862839c052"}
 {"t": 1798127067, "event": "seed_scored", "task": "T078", "files": ["tests/test_board.py", "hamstercule/messages.py", "INFO.md", "hamstercule/drive.py", "hamstercule/httpd.py"], "changed": ["tests/test_board.py"], "recall5": 1.0, "hit": true, "off": false}
 {"t": 1798127067, "event": "compute_job", "job": "Jc2e5eb69f66f", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798127375, "event": "compute_done", "job": "Jc2e5eb69f66f", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798127376, "event": "check_ran", "name": "tests", "commit": "9dd28507101138de914f8b99e530cdc8ef8d1dd4", "ok": true, "seconds": 299, "reused": false}
