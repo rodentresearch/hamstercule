@@ -38,6 +38,8 @@ import types
 import traceback
 import uuid
 
+from pathlib import Path
+
 from . import board, dispatch, engine, feed, gate, githubapp, library, messages, render, selfupdate, standing
 from .gitio import (CHAMPION, IDENT, NET, STATE, blob_sizes, git, git_rc, read_blobs, rev,  # noqa: F401
                     scrub_url, strip_workspace)  # (re-exported)
@@ -3137,13 +3139,14 @@ class Hub:
             if why:
                 raise gate.NoVerdict(why)
 
-    def offload_eval(self, cmd, artifact, private=False) -> dict | None:
+    def offload_eval(self, cmd, artifact, private=False, root=None) -> dict | None:
         """Score a candidate on the cluster when [eval] compute asks for it and there are executors: the
         project's tracked files and the artifact go as the job's files. Else in GitHub Actions when the checks run
         there (actions.score). None: score it here, as always. A job the machinery lost raises NoVerdict, and so does
         a folder that cannot be sent whole; one its executor timed out is a result, as a candidate can hang. A
         `private` command, which reads what only the hub may hold, goes nowhere: None, or NoVerdict when the checks
-        run on GitHub and the owner has not let it run here (`private_on_hub`)."""
+        run on GitHub and the owner has not let it run here (`private_on_hub`). `root`: score that scratch checkout
+        instead of the hub's working tree (repo-commit ablation)."""
         from . import actions, compute
         if private:
             if (self.team() or {}).get("check_on") == "github" and self.ws.cfg["eval"].get("private_on_hub") is not True:
@@ -3152,20 +3155,27 @@ class Hub:
         e = self.ws.cfg["eval"]
         spec = {"compute": e.get("compute") or "", "vram_gb": float(e.get("vram_gb") or 0), "timeout": int(e["timeout"])}
         where = board.place(self, spec)
+        src = self.root if root is None else Path(root)
+        other_root = root is not None and src.resolve() != self.root.resolve()
         if where == "github":
+            if other_root:
+                raise gate.NoVerdict("repo-commit ablation cannot run in GitHub Actions: it evaluates a scratch worktree")
             return actions.score_eval(self, cmd, artifact)
         if where != "cluster":
             return None
-        files = [f for f in git(self.root, "ls-files", "-z").split("\0") if f and not f.startswith(WS + "/")]
-        t0, at = time.time(), self.root / artifact
+        ls_args = ("ls-files", "-z", "--cached", "--others") if other_root else ("ls-files", "-z")
+        files = list(dict.fromkeys(f for f in git(src, *ls_args).split("\0") if f and not f.startswith(WS + "/")))
+        t0, at = time.time(), src / artifact
         folder = at.is_dir() or at.is_symlink()         # a link is refused below, whatever it leads to
         try:
             if folder:
-                whole = actions._artifact_files(self.ws, artifact)
-                whole += [d.relative_to(self.root).as_posix() for d in (at, *at.rglob("*")) if d.is_dir()]
-                tar = compute.tar_files(self.root, [f for f in files if not f.startswith(artifact + "/")], whole)
+                src_ws = types.SimpleNamespace(root=src) if other_root else self.ws
+                whole = actions._artifact_files(src_ws, artifact)
+                whole += [d.relative_to(src).as_posix() for d in (at, *at.rglob("*")) if d.is_dir()]
+                tar = compute.tar_files(src, [f for f in files if not f.startswith(artifact + "/")], whole)
             else:
-                tar = compute.tar_files(self.root, [*files, artifact])
+                extra = [artifact] if artifact and artifact not in files and (at.is_file() or at.is_symlink()) else []
+                tar = compute.tar_files(src, [*files, *extra])
             # the variable is set in the command, as in GitHub Actions: a job carries no environment of its own
             got = board.run_remote(self, spec, tar, f"export HAM_ARTIFACT={shlex.quote(artifact)}; {cmd}", "eval")
         except OSError as e:
