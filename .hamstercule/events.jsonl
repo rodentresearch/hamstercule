@@ -4780,3 +4780,4 @@
 {"t": 1798081239, "event": "task_outside_scope", "task": "T071", "files": ["tests/test_handoffs.py", "tests/test_newcomer_stream.py"]}
 {"t": 1798081262, "event": "compute_job", "job": "J14c03f3667b9", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": false, "task": "T073.do"}
 {"t": 1798081272, "event": "compute_done", "job": "J14c03f3667b9", "executor": "pve1-gpu", "exit": 1}
+{"t": 1798081286, "event": "compute_job", "job": "J043be6379110", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": false, "task": "T073.do"}
