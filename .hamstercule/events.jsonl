@@ -4795,3 +4795,5 @@
 {"t": 1798081442, "event": "check_ran", "name": "quick", "commit": "45517fd0a32a2e42bd7976192627748d3b9f8114", "ok": true, "seconds": 20.4, "reused": false}
 {"t": 1798081442, "event": "checked", "task": "T067", "name": "tests", "ok": true, "seconds": 323, "queued": 8}
 {"t": 1798081442, "event": "compute_job", "job": "Jf614e463ab7f", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798081793, "event": "compute_done", "job": "Jf614e463ab7f", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798081794, "event": "check_ran", "name": "tests", "commit": "476dad8416a1d1851c5faf3c01d153fe0954f026", "ok": true, "seconds": 341, "reused": false}
