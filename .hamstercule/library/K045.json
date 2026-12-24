@@ -1,0 +1,31 @@
+{
+ "id": "K045",
+ "kind": "lesson",
+ "title": "A test that drives a hub must look at `until` before each node's turn",
+ "summary": "Avoid relying on Team.play(until=...) to stop right where a phase opens; do check between two nodes' turns.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T058.do"
+ ],
+ "by": "Pommedeterre08314-d1061c99",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1798076084,
+ "status": "open",
+ "chars": 250,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-d1061c99",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "agy",
+  "family": "gemini",
+  "task": "T058.do",
+  "commit": "fb0c444f1b15fd614b19b0cc0812567e7fb91e33"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}

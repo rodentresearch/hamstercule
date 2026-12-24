@@ -1,0 +1,31 @@
+{
+ "id": "K043",
+ "kind": "lesson",
+ "title": "Two waits in Hub.on_want can make two nodes wait for each other",
+ "summary": "Do narrow the older waits (twin, idle node) for the node a new rule prefers; avoid only adding another predicate to `better`.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T058.do"
+ ],
+ "by": "Pommedeterre08314-d1061c99",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1798076084,
+ "status": "open",
+ "chars": 433,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-d1061c99",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "agy",
+  "family": "gemini",
+  "task": "T058.do",
+  "commit": "fb0c444f1b15fd614b19b0cc0812567e7fb91e33"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}

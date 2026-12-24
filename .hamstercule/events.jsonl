@@ -4440,3 +4440,12 @@
 {"t": 1798076085, "event": "compute_job", "job": "J0d4864ed39ae", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798076382, "event": "compute_done", "job": "J0d4864ed39ae", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798076383, "event": "check_ran", "name": "tests", "commit": "fb0c444f1b15fd614b19b0cc0812567e7fb91e33", "ok": true, "seconds": 289, "reused": false}
+{"t": 1798076403, "event": "check_ran", "name": "quick", "commit": "fb0c444f1b15fd614b19b0cc0812567e7fb91e33", "ok": true, "seconds": 20.5, "reused": false}
+{"t": 1798076403, "event": "checked", "task": "T058", "name": "tests", "ok": true, "seconds": 289, "queued": 8}
+{"t": 1798076403, "event": "task_completed", "task": "T058", "by": "Pommedeterre08314-d1061c99", "commit": "fb0c444f1b15fd614b19b0cc0812567e7fb91e33"}
+{"t": 1798076403, "event": "seed_scored", "task": "T058", "files": ["hamstercule/engine.py", "INFO.md", "tests/test_island_rounds.py", "hamstercule/islands.py", "hamstercule/render.py"], "changed": ["INFO.md", "hamstercule/engine.py", "hamstercule/hub.py", "hamstercule/render.py", "hamstercule/templates/config.toml", "hamstercule/ws.py"], "recall5": 0.5, "hit": true, "off": false}
+{"t": 1798076403, "event": "lesson", "id": "K043", "what": "lesson", "title": "Two waits in Hub.on_want can make two nodes wait for each other", "summary": "Do narrow the older waits (twin, idle node) for the node a new rule prefers; avoid only adding another predicate to `better`.", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1798076403, "event": "lesson", "id": "K044", "what": "lesson", "title": "A fading Thompson bandit leaves an arm out for most of a short run", "summary": "Do give an arm that had none of the last few slots the next one, and count the slots it was only offered.", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1798076403, "event": "lesson", "id": "K045", "what": "lesson", "title": "A test that drives a hub must look at `until` before each node's turn", "summary": "Avoid relying on Team.play(until=...) to stop right where a phase opens; do check between two nodes' turns.", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1798076404, "event": "leased", "task": "T061.do", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1798076404, "event": "leased", "task": "T059.do", "node": "Pommedeterre08314-d1061c99"}
