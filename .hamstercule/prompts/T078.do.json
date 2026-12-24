@@ -1,0 +1,15 @@
+{
+ "id": "T078.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T078/report.md"
+ },
+ "ctx": {
+  "item": "T078",
+  "part": "do",
+  "kind": "do",
+  "title": "The test of refilling a freed slot no longer depends on the machine's speed",
+  "difficulty": "easy"
+ }
+}

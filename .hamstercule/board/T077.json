@@ -1,0 +1,19 @@
+{
+ "id": "T077",
+ "title": "Tests that pass only on a retry are reported, not hidden",
+ "body": "Since T069, `tests/run.py` runs up to 3 failed tests again alone, and passes if they then pass. It prints `FLAKY (n): names`, but nobody sees it: the check is `ok`, and no event, message or page mentions it.\n\nIt has already happened. T065's check (.hamstercule/board/T065/check.1.json, ok: true) holds `FLAKY (1): test_board.StandingAgent.test_a_slot_that_frees_up_is_filled_while_the_other_agent_still_works` with an AssertionError. No event or message says so. A race that a change introduces would land the same silent way.\n\nWanted: when a check passes and its output has such a line, the hub records which tests were flaky (an event with task, check and test names, and a note on the task), and a person can see which tests are flaky most often, in `ham metrics` or on the status page, whichever fits the present code better. The change still lands: this only reports.\n\nNotes: the summary line is the interface, so any project's check may print it; document it where `[board.checks]` is described in hamstercule/templates/config.toml. The output comes from code under test: cap the number and length of names, and escape them where shown. `keep_result` drops `log` from kept results, so read the line when the check has run; a reused result must not be counted twice. In a batch, say it for the batch and do not blame one change.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798126247,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/board.py",
+  "hamstercule/metrics.py",
+  "hamstercule/httpd.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_flaky_report.py"
+ ],
+ "difficulty": "medium"
+}

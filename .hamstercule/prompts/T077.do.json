@@ -1,0 +1,15 @@
+{
+ "id": "T077.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T077/report.md"
+ },
+ "ctx": {
+  "item": "T077",
+  "part": "do",
+  "kind": "do",
+  "title": "Tests that pass only on a retry are reported, not hidden",
+  "difficulty": "medium"
+ }
+}

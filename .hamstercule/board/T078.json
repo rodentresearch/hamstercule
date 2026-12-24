@@ -1,0 +1,15 @@
+{
+ "id": "T078",
+ "title": "The test of refilling a freed slot no longer depends on the machine's speed",
+ "body": "`tests/test_board.py`, `StandingAgent.test_a_slot_that_frees_up_is_filled_while_the_other_agent_still_works`, fails for reasons that have nothing to do with the change being checked, in two ways:\n\n1. On a MacBook Air it failed 4 of 4 times run alone (`python3 -m unittest test_board.StandingAgent.<name>` in tests/), at `self.assertLess(after, 0.5)` with 0.71, 1.03, 0.68 and 0.71 s; and 12 of 12 times when several copies ran at once (0.68 to 1.32 s). So an agent on a Mac that runs the tests near hamstercule/node.py always sees a failure.\n2. On the cluster it failed in T065's check at `self.assertTrue(still)` and passed when retried. Probable cause, not proven: `starts.append(task[\"id\"])` comes before `working.add(task[\"id\"])`, so the fourth start can look at `working` before the second agent has put itself there.\n\nWanted: the test still proves what T195 asked for, that a freed slot is filled as the first agent's thread ends and not at the serve loop's next 2 s pass, but does not depend on the machine's speed. Prefer an order of events, or a comparison with that pass, over a larger number of seconds: a limit near 2 s would no longer tell the two apart. First find where the 0.7 s goes on a Mac; if it is real waiting in node.py and not git or process start-up, say so in the report instead of hiding it.\n\nShow that the repaired test fails when the wake-up at the end of a task's thread is taken out of node.py, and passes 20 times in a row with it.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798126249,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "tests/test_board.py"
+ ],
+ "difficulty": "easy"
+}
