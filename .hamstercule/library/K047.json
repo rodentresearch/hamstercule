@@ -1,0 +1,31 @@
+{
+ "id": "K047",
+ "kind": "lesson",
+ "title": "standing.withheld ignores library/withheld.json",
+ "summary": "Use standing.named_withheld(ws) when checking withheld library entries outside hub setups with local/people.json.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T059.do"
+ ],
+ "by": "Pommedeterre08314-d1061c99",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1798076969,
+ "status": "open",
+ "chars": 229,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-d1061c99",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "agy",
+  "family": "gemini",
+  "task": "T059.do",
+  "commit": "6bcc3430f42f884c0dca830d5977451e7fb53684"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
