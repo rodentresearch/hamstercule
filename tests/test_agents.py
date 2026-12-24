@@ -77,12 +77,14 @@ class WorkerCopies(unittest.TestCase):
                 "import os, pathlib, subprocess, sys, time\n"
                 "if 'HAM_COPY_SOCKET' in os.environ:\n"
                 " subprocess.Popen([sys.executable, '-m', 'hamstercule', 'copy', '--prompt', 'slow part'])\n"
-                " until = time.monotonic() + 5\n"
-                " while not pathlib.Path('pid').exists() and time.monotonic() < until: time.sleep(.02)\n"
+                " until = time.monotonic() + 20\n"
+                " while not (pathlib.Path('pid').exists() and pathlib.Path('pid').read_text().strip()) "
+                "and time.monotonic() < until: time.sleep(.02)\n"
                 "else:\n"
-                " pathlib.Path('pid').write_text(str(os.getpid()))\n"
+                " pathlib.Path('pid.tmp').write_text(str(os.getpid()))\n"
+                " os.replace('pid.tmp', 'pid')\n"
                 " time.sleep(60)\n")
-            ws = SimpleNamespace(root=root, cfg={"drive": {"task_timeout": 10, "stream": False,
+            ws = SimpleNamespace(root=root, cfg={"drive": {"task_timeout": 30, "stream": False,
                 "agy": {"exe": [sys.executable, str(fake)]}}, "board": {"copies": 2}})
             with unittest.mock.patch.dict(os.environ, {"PYTHONPATH": str(HERE.parent)}):
                 done = drive.run_task(ws, {"id": "T1.do", "attempt": 1, "role": "worker", "prompt": "parent"},
@@ -97,7 +99,9 @@ class WorkerCopies(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             fake = root / "agent.py"
-            fake.write_text("import os, pathlib, time\npathlib.Path('pid').write_text(str(os.getpid()))\n"
+            fake.write_text("import os, pathlib, time\n"
+                            "pathlib.Path('pid.tmp').write_text(str(os.getpid()))\n"
+                            "os.replace('pid.tmp', 'pid')\n"
                             "time.sleep(60)\n")
             ws = SimpleNamespace(root=root, cfg={"drive": {"task_timeout": 60, "stream": False,
                 "codex": {"exe": [sys.executable, str(fake)]}}, "board": {"copies": 1}})
@@ -108,11 +112,15 @@ class WorkerCopies(unittest.TestCase):
                 worker = threading.Thread(target=lambda: replies.append(drive.worker_copy("slow part")))
                 worker.start()
                 try:
-                    until = time.monotonic() + 5
-                    while not (root / "pid").exists() and time.monotonic() < until:
-                        time.sleep(0.02)
-                    self.assertTrue((root / "pid").exists())
-                    pid = int((root / "pid").read_text())
+                    until = time.monotonic() + 20
+                    pid_text = ""
+                    while not pid_text and time.monotonic() < until:
+                        if (root / "pid").exists():
+                            pid_text = (root / "pid").read_text().strip()
+                        if not pid_text:
+                            time.sleep(0.02)
+                    self.assertTrue(pid_text)
+                    pid = int(pid_text)
                     with self.assertRaisesRegex(HamError, "cap reached"):
                         drive.worker_copy("another part")
                 finally:
