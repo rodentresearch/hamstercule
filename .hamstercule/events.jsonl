@@ -4842,3 +4842,6 @@
 {"t": 1798083249, "event": "upstream_landed", "branch": "main", "commit": "90b12ba74a08309f217f79f5ba41d341706ba38d"}
 {"t": 1798083543, "event": "compute_done", "job": "Jd6a6a5d2c6af", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798083543, "event": "check_ran", "name": "tests", "commit": "5013c15d789d45a0198d42909f55205ce929da7a", "ok": true, "seconds": 289, "reused": false}
+{"t": 1798083569, "event": "check_ran", "name": "quick", "commit": "5013c15d789d45a0198d42909f55205ce929da7a", "ok": true, "seconds": 25.3, "reused": false}
+{"t": 1798083569, "event": "checked", "task": "T074", "name": "tests", "ok": true, "seconds": 289, "queued": 10}
+{"t": 1798083569, "event": "compute_job", "job": "Jeaa5422ce974", "by": "hub", "gpu": false, "heavy": true, "task": null}
