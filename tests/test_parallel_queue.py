@@ -246,16 +246,34 @@ class Prefixes(Waiting):
         self.assertEqual((got["ok"], got["together_with"]), (True, ids[1:12]))
 
     def test_four_slots_are_much_faster_than_one(self):
-        took = {}
+        got = {}
         for slots in (1, 4):
             self.doCleanups()
             self.setUp()
             self.ws.cfg["board"]["parallel"] = slots
             self.numbered(16, {8, 15})          # 9 checks one after another, or 3 rounds of up to four
-            t0 = time.monotonic()
-            board.work(Hub(self.ws, seconds=.3), 100)
-            took[slots] = time.monotonic() - t0
-        self.assertGreater(took[1] / took[4], 1.5, took)
+            rounds, bar, real_at_once = [], [None], board.at_once
+
+            def during(name, commit, files):
+                if bar[0] is not None:
+                    bar[0].wait(10)             # passed only when every check in the round runs at once
+
+            def at_once(calls):
+                rounds.append(len(calls))
+                bar[0] = threading.Barrier(len(calls)) if len(calls) > 1 else None
+                try:
+                    return real_at_once(calls)
+                finally:
+                    bar[0] = None
+
+            hub = Hub(self.ws, during=during)
+            with unittest.mock.patch.object(board, "at_once", at_once):
+                board.work(hub, 100)
+            got[slots] = (len(rounds) or len(hub.runs), hub.peak, rounds)
+        self.assertEqual(got[1][1], 1, got)
+        self.assertGreater(got[1][0], got[4][0], got)
+        self.assertEqual(got[4][1], 4, got)
+        self.assertEqual(got[4][0], 3, got)
 
     def test_checks_on_the_hubs_own_machine_run_one_at_a_time(self):
         ids, hub = self.numbered(8, {2}), Hub(self.ws, seconds=.02, where="hub")
