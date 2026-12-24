@@ -1,0 +1,15 @@
+{
+ "id": "T079.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T079/report.md"
+ },
+ "ctx": {
+  "item": "T079",
+  "part": "do",
+  "kind": "do",
+  "title": "The status page tells offline agents from idle ones and names all of an agent's programs",
+  "difficulty": "medium"
+ }
+}

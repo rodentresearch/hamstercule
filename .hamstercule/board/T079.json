@@ -1,0 +1,19 @@
+{
+ "id": "T079",
+ "title": "The status page tells offline agents from idle ones and names all of an agent's programs",
+ "body": "On the status page a member's agent that was switched off looks the same as one ready for work, and an agent with several programs shows one.\n\nSeen on 23 December by a member: \"0 working of 7\", and all seven cards said `idle: waiting for a task it can take`. One was last seen 6 minutes ago and stopped on purpose; the others 3 hours to a day ago. `httpd.agent_card` writes that text for every agent that holds nothing, whatever `last_seen_minutes` is; `httpd.agent_card` with last_seen_minutes=1440 gives it too. The same member asked where their Claude was: the node runs `agy` first and `claude` second (`harnesses` in node.json), and the card says only `agy`.\n\nWanted:\n- An agent not heard from within `ONLINE_MINUTES` (hamstercule/httpd.py has it, and the members table uses it) is shown as offline with when it was last seen, below those that are there; and the headline counts working and online agents, not every agent that ever joined.\n- A node that stops on purpose (`ham agent --stop`, Ctrl-C) tells the hub, so it shows as stopped at once. It must not hold up the stop when the hub cannot be reached, and restarting onto new code is not a stop.\n- A node with several programs says which, in order of preference, and the card and `ham status` show them, such as `agy, then claude`.\n\nA hub must accept nodes that send none of this, and the other way round. What a node sends is untrusted: only known program names, capped and escaped. Do not change which work a node is given: the `agent` and family fields used for that stay as they are (see T061).\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798126253,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/httpd.py",
+  "hamstercule/hub.py",
+  "hamstercule/node.py",
+  "hamstercule/cli.py",
+  "tests/test_agent_presence.py"
+ ],
+ "difficulty": "medium"
+}
