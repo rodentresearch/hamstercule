@@ -1,0 +1,15 @@
+{
+ "id": "T064.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T064/report.md"
+ },
+ "ctx": {
+  "item": "T064",
+  "part": "do",
+  "kind": "do",
+  "title": "An agent that waits for its subagents is no longer stopped as stuck",
+  "difficulty": "medium"
+ }
+}

@@ -1,0 +1,21 @@
+{
+ "id": "T065",
+ "title": "A change waits, and is not sent back, when its check fails the same way without it",
+ "body": "On 2026-12-22 the check `tests` failed on ham/main itself (d0baa48d5). In 47 minutes the hub sent 21 changes back for it, over 8 tasks (T008 and T011 again and again). It knew each time: `board.blamed` runs the check on the base, sees it fail with the same exit code, writes check_base_fails, and sends the change back all the same. An agent then does the task again for nothing. That was 21 of the run's 26 send-backs.\n\nWanted: when `blamed` finds that the check fails the same way on the base, the change is not sent back. It stays handed in and waits, and is checked again when ham/main has moved to a commit the failed base result does not cover. No rework attempt starts, no bounce is counted (`bounce`, `board.max_rework`), and no lesson is blamed or written for it (`learned`). The board and `ham task show` say what it waits for. The maintainers' thread gets one note per base commit and check, not one per change.\n\nTake care of:\n- The change that repairs the branch must be able to land. It passes the check merged onto the broken base, so it must not wait behind held changes, and a held change must not block the files it needs (`busy_scopes`, `blocking`).\n- The same exit code does not prove the same failure. If the change adds failures of its own, say so where the output allows it; otherwise it is judged once the base is repaired.\n- A person can still cancel or reopen a held task, and a hub restart loses nothing.\n- When the base passes, or its result is unknown, everything stays as it is now.\nBoth callers of `blamed` need this: the single check and the prefix queue.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798076541,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/board.py",
+  "tests/test_base_fails.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "The base fails check X and so does change A: A waits, no new attempt is handed out, and the maintainers get one note",
+  "A change that repairs the base lands while others wait, and then the waiting ones are checked again without an agent",
+  "The base passes and A fails: A is sent back as now"
+ ]
+}

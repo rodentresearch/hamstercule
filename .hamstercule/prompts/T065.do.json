@@ -1,0 +1,15 @@
+{
+ "id": "T065.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T065/report.md"
+ },
+ "ctx": {
+  "item": "T065",
+  "part": "do",
+  "kind": "do",
+  "title": "A change waits, and is not sent back, when its check fails the same way without it",
+  "difficulty": "hard"
+ }
+}

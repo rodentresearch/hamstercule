@@ -1,0 +1,21 @@
+{
+ "id": "T064",
+ "title": "An agent that waits for its subagents is no longer stopped as stuck",
+ "body": "`Stream.step` in hamstercule/stream.py ends a run as stuck when its last 5 tool calls hold one call with one result 3 times. A call that only looks at whether others are done gives the same result until they are, so an agent that waits for its subagents is killed. It happened twice on this run, both with `ListAgents`: T046 on 2026-12-23 08:56 after 82 minutes of work, and T061 at 19:01 after 33 minutes. In both the agent did different, useful calls between the looks (reading, editing its report, tests by reading). Nothing was handed in, and both tasks started over.\n\nWanted: calls that only wait or ask for the state of other work do not end a run at `loop_repeats` in `loop_window`. Look up which tools those are for each program that stream.py reads (for Claude Code at least ListAgents, and the ones that read a background task's state or output), and keep them in one named set. A run that does nothing but such calls must still end at some point, at a clearly higher limit, so that a wait for something that never comes does not hold a lease for the whole task time.\n\nWhat must not change: every other call is judged as now, `loop_repeats = 0` still turns it off, and no new setting is added. An ordinary shell command repeated with the same output still counts.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798076540,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/stream.py",
+  "tests/test_stream.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "ListAgents three times with one result, with other calls between them: the run goes on",
+  "One shell command three times with the same output in five calls: the run is stopped, as now",
+  "A run that only repeats a waiting call for ever is stopped in the end"
+ ]
+}
