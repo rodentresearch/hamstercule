@@ -1157,19 +1157,35 @@ class Activity:
         return out or None
 
 
+# Tools that only wait or ask for the state or output of other work: checking again returns the same result until
+# that work finishes, so they do not trip the ordinary `repeats`-in-`window` loop check. A run that repeats them
+# without doing anything else is still ended at Stream.WAIT_LIMIT.
+WAITING = frozenset({
+    # Claude Code
+    "ListAgents", "TaskOutput", "BashOutput", "AgentOutputTool", "TaskList", "TaskGet", "ScheduleWakeup",
+    # Antigravity
+    "command_status", "manage_task", "manage_subagents",
+    # Codex (multi-agent; on_codex currently forwards only shell, mcp_tool_call and web_search items to step)
+    "wait_agent", "list_agents",
+})
+
+
 class Stream:
     """One run's JSON lines, fed as they are written. `kind` is the program's format: claude, agy or codex.
     `repeats` and `window`: a run whose last `window` tool calls hold one call (the tool, what it was given, what
     it got back) `repeats` times is going round in a circle, and `loop` says so. `repeats` 0 never says it.
+    Calls in `WAITING` are checked instead at `max(WAIT_LIMIT, repeats)` repeats with no other call in between.
     What is kept of a call is a digest of what it was given and its one-line summary, never the call itself (a
     Write's whole file), and the calls still open, the events already counted and an unfinished line are capped."""
     MAX_LINE = 32 << 20             # bytes: a longer line than this is no event the node needs, and is skipped
     MAX_OPEN = 1000                 # calls started and not yet finished, and events remembered as counted
+    WAIT_LIMIT = 20                 # identical WAITING calls with no other call in between before stopping
 
     def __init__(self, kind, activity=None, repeats=3, window=5, root=None):
         self.kind, self.activity = kind, activity or Activity(root)
         self.root, self.repeats = root, repeats
         self.steps = deque(maxlen=max(1, window))
+        self.waits = {}                 # waiting call key -> count since the last non-waiting call
         self.buf, self.session, self.results, self.status, self.loop = b"", None, 0, None, None
         self.pending, self.seen, self.acked, self.skipping = {}, {}, set(), False
         self.anon = {}                  # Codex items with no id, started and not yet completed, by what they were given
@@ -1226,7 +1242,17 @@ class Stream:
         if not self.repeats or self.loop:
             return
         key = digest(name, args, output)
-        self.steps.append((key, line or brief(name, args, self.root)))
+        what = line or brief(name, args, self.root)
+        if name in WAITING:
+            n = self.waits[key] = self.waits.get(key, 0) + 1
+            if len(self.waits) > self.MAX_OPEN:
+                del self.waits[next(iter(self.waits))]
+            if n >= max(self.WAIT_LIMIT, self.repeats):
+                self.loop = (f"it made the same waiting call with the same result {n} times "
+                             f"without doing anything else ({what})")
+            return
+        self.waits.clear()
+        self.steps.append((key, what))
         same = [s for s in self.steps if s[0] == key]
         if len(same) >= self.repeats:
             self.loop = (f"it made the same call with the same result {len(same)} times in its last "

@@ -177,6 +177,40 @@ class Parsing(unittest.TestCase):
                     **({"tool_info": info} if info else {})}}).encode() + b"\n")
         self.assertIsNone(s.loop)
 
+    def test_waiting_calls_do_not_stop_a_run_until_the_higher_limit(self):
+        def feed(s, calls):
+            for n, (name, args, out) in enumerate(calls):
+                s.feed(J(use(f"w{n}", name, args), got(f"w{n}", out)).encode())
+            return s.loop
+
+        poll = ("ListAgents", {}, "1 agent running")
+        # Interleaved with useful calls: goes on past loop_repeats in loop_window.
+        s = stream.Stream("claude", repeats=3, window=5)
+        self.assertIsNone(feed(s, [poll, ("Read", {"file_path": "a.py"}, "x"), poll,
+                                   ("Edit", {"file_path": "a.py", "old_string": "a", "new_string": "b"}, "ok"), poll]))
+        # An ordinary shell command repeated 3 times with the same output still stops, even with polls between.
+        cmd = ("Bash", {"command": "pytest -q"}, "1 failed")
+        s = stream.Stream("claude", repeats=3, window=5)
+        self.assertIn("Bash: pytest -q", feed(s, [cmd, poll, cmd, poll, cmd]))
+        # Repeating only a waiting call stops at the higher limit.
+        s = stream.Stream("claude", repeats=3, window=5)
+        self.assertIsNone(feed(s, [poll] * (stream.Stream.WAIT_LIMIT - 1)))
+        self.assertIn("ListAgents", feed(s, [poll]))
+        # Alternating waiting calls with no other work also stops.
+        s = stream.Stream("claude", repeats=3, window=5)
+        self.assertIn("ListAgents", feed(s, [poll, ("TaskOutput", {"task_id": "t1"}, "running")]
+                                         * stream.Stream.WAIT_LIMIT))
+        # Antigravity waiting tool is exempted below WAIT_LIMIT too.
+        a = stream.Stream("agy", repeats=3, window=5)
+        for i in range(4):
+            a.feed(json.dumps({"type": "step_update", "step_index": i, "state": "DONE", "step_type": "tool",
+                               "tool_info": {"name": "command_status", "parameters": {"CommandId": "c1"},
+                                             "output": "RUNNING"}}).encode() + b"\n")
+        self.assertIsNone(a.loop)
+        # loop_repeats = 0 turns off the waiting limit as well.
+        s = stream.Stream("claude", repeats=0, window=5)
+        self.assertIsNone(feed(s, [poll] * (stream.Stream.WAIT_LIMIT + 5)))
+
 
 class Classify(unittest.TestCase):
     """Each tool call sorted by what it was given, before brief() shortens it."""
