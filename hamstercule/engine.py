@@ -2283,13 +2283,18 @@ def hold(ws, st, e, families):
     jump = surprise(ws, st, e["gate_score"])
     if not jump:
         return
+    from .board import family_name
+    same = lambda f: family_name(f) or f                                    # noqa: E731
     made = (who(ws, st, f"{rid(e['round'])}.prove.{e['slot']}") or {}).get("family")
+    canon = same(made)
     members = ((ws.team() or {}).get("members") or {}).values()
-    others = {m.get("family") for m in members if "verify" in m.get("roles", []) and m.get("qualified")} - {None, made}
+    others = {same(m.get("family")) for m in members
+              if "verify" in m.get("roles", []) and m.get("qualified")} - {None, "", canon}
+    other = sorted(f for f in families if f and same(f) != canon)
     said = (f"Its gain over the champion ({jump['gain']:g}) is more than {jump['factor']:g} times the largest gain "
             f"an earlier champion made ({jump['largest']:g}).")
-    if made and families - {made}:
-        e["surprise"] = said + f" A verifier of another model family ({', '.join(sorted(families - {made}))}) accepted it."
+    if made and other:
+        e["surprise"] = said + f" A verifier of another model family ({', '.join(other)}) accepted it."
     elif made and others:
         why = (said + f" Only verifiers of its prover's own model family ({made}) accepted it, and a jump like this "
                "needs one of another family: not promoted. A person should look at it (`ham status`).")
@@ -2555,8 +2560,9 @@ def who(ws, st, tid) -> dict | None:
     if not rec.get("node"):
         return None
     m = ((ws.team() or {}).get("members") or {}).get(rec["node"]) or {}
+    family = rec.get("family") or m.get("family")
     return {"node": rec["node"], "owner": m.get("owner") or rec["node"], "agent": m.get("agent"),
-            **({"family": m["family"]} if m.get("family") else {}),
+            **({"family": family} if family else {}),
             **({"self_check": True} if rec.get("self_check") else {})}
 
 
