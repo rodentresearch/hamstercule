@@ -1,0 +1,14 @@
+[
+  {
+    "title": "ParetoArchive.select_parents takes rng, not seed",
+    "sentence": "Pass rng=<int or Random> to ParetoArchive.select_parents() instead of seed=.",
+    "content": "hamstercule/meta_pareto.py defines select_parents(self, mode='mutate', rng=None) and resolves int seeds via _resolve_rng; passing seed= raises TypeError.",
+    "pitfall": true
+  },
+  {
+    "title": "standing.withheld ignores library/withheld.json",
+    "sentence": "Use standing.named_withheld(ws) when checking withheld library entries outside hub setups with local/people.json.",
+    "content": "standing.withheld(ws) derives withheld IDs exclusively from local/people.json via _from_strangers(ws). standing.named_withheld(ws) uses withheld(ws) when local/people.json exists and falls back to library/withheld.json otherwise.",
+    "pitfall": true
+  }
+]
