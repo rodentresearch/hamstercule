@@ -4810,3 +4810,5 @@
 {"t": 1798082187, "event": "seed_scored", "task": "T071", "files": ["hamstercule/engine.py", "hamstercule/library.py", "hamstercule/templates/config.toml", "hamstercule/compute.py", "hamstercule/httpd.py"], "changed": ["hamstercule/board.py", "hamstercule/library.py", "tests/test_handoffs.py", "tests/test_newcomer_stream.py"], "recall5": 0.25, "hit": true, "off": true}
 {"t": 1798082187, "event": "compute_job", "job": "Jcb7eda47ab6a", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798082344, "event": "upstream_landed", "branch": "main", "commit": "d5f46ee426e588e24bec0b3a94c3d484d7e60cb9"}
+{"t": 1798082474, "event": "compute_done", "job": "Jcb7eda47ab6a", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798082474, "event": "check_ran", "name": "tests", "commit": "83b586f435aa2a24f81af86dd4f7f7091a50a3db", "ok": true, "seconds": 277, "reused": false}
