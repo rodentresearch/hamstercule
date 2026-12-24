@@ -1,0 +1,22 @@
+{
+ "id": "T066",
+ "title": "Work of an agent that was stopped before handing in reaches the next holder",
+ "body": "When an agent is stopped as stuck, the node calls `self.release(..., stuck=True)` in hamstercule/node.py and does not keep what the agent did. `Node.unsent` (a commit under refs/ham/unsent/ in the member's clone) is used only when a hand-in failed. The hub's takeover note (`render.takeover`) then says that the new holder starts \"without those changes\". T046 lost 82 minutes of work on 2026-12-23 this way and T061 33 minutes; in both the source files were already changed.\n\nWanted:\n- A run stopped as stuck, or handed back because the account is out of usage or the node is stopping, has its work kept as `unsent` does it.\n- The kept commit is also sent to the hub, and the takeover note names it and says how to bring it into a worktree. It is described as unfinished and unchecked. The next holder decides whether to use it.\n\nTake care of:\n- `git cherry-pick` fails in a sandboxed worktree, where .git is read-only (lesson K042): name `git diff <base> <commit> | git apply`.\n- The commit goes through the same limits and scans as a hand-in (`stage`, file sizes, secrets, a newcomer's work withheld from others). It never lands and is never checked as a change.\n- Kept refs on the hub are bounded, and go when the task is settled.\n- When keeping or sending fails, the task is given back all the same, as `unsent` promises now.\n- A lease that lapsed is no longer the node's, so sending work for it may be refused. Handle that without an error; keeping it locally is enough there.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798076542,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/node.py",
+  "hamstercule/hub.py",
+  "hamstercule/render.py",
+  "tests/test_kept_work.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "An agent changes a file and is stopped as stuck: the takeover note names a commit that holds the change",
+  "Keeping the work fails: the task is given back all the same"
+ ]
+}

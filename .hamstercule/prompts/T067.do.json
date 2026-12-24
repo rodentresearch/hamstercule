@@ -1,0 +1,15 @@
+{
+ "id": "T067.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T067/report.md"
+ },
+ "ctx": {
+  "item": "T067",
+  "part": "do",
+  "kind": "do",
+  "title": "The node's own git commands never run a hook that an agent left in its worktree",
+  "difficulty": "medium"
+ }
+}

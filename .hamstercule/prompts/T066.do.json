@@ -1,0 +1,15 @@
+{
+ "id": "T066.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T066/report.md"
+ },
+ "ctx": {
+  "item": "T066",
+  "part": "do",
+  "kind": "do",
+  "title": "Work of an agent that was stopped before handing in reaches the next holder",
+  "difficulty": "hard"
+ }
+}

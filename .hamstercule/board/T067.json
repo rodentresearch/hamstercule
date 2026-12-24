@@ -1,0 +1,20 @@
+{
+ "id": "T067",
+ "title": "The node's own git commands never run a hook that an agent left in its worktree",
+ "body": "Left open by T060 (see \"Another way out, not fixed here\" in its report). When a member's `core.hooksPath` is a relative path (husky sets one), git resolves it against the worktree it runs in. The node runs git in the agent's worktree, outside the sandbox, as the member's own user. So a hook that an agent writes there runs with the member's rights. Confirmed with plain git: with `core.hooksPath=.husky` and a planted `.husky/post-index-change` in a linked worktree, `git add` ran it. T060's report saw the same at `read-tree` and `git add`, and for a planted `pre-push` at the push.\n\nWanted: none of the node's own git commands in an agent's worktree run a hook found inside that worktree. The commands are in hamstercule/node.py: `stage` (ls-files, add, update-index, read-tree, write-tree), `commit_unsent`, `submit` and its push, `scan`, and the listing for a compute upload. `Node` already passes `-c core.hooksPath=/dev/null` to its cherry-pick.\n\nWhat must not break: a member's own hooks at the push, from an absolute hooks path or the clone's own .git/hooks (Git LFS uploads with a pre-push hook). One way is to turn hooks off for everything but the push, and to run the push from the member's clone (`self.proj`), where a relative path means the member's own files. The commit is in the same object store. Check that this holds for LFS before relying on it.\n\nUse one helper instead of a flag at each call, so that a later git call is not forgotten.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798076544,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/node.py",
+  "tests/test_worktree_hooks.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "core.hooksPath is .husky and the worktree holds planted post-index-change and pre-push hooks: a hand-in runs neither",
+  "A pre-push hook in the member's own clone still runs at the push"
+ ]
+}

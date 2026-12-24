@@ -1,0 +1,15 @@
+{
+ "id": "T068.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T068/report.md"
+ },
+ "ctx": {
+  "item": "T068",
+  "part": "do",
+  "kind": "do",
+  "title": "An agy orchestrator runs when its model takes no effort setting",
+  "difficulty": "easy"
+ }
+}

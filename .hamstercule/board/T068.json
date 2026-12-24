@@ -1,0 +1,20 @@
+{
+ "id": "T068",
+ "title": "An agy orchestrator runs when its model takes no effort setting",
+ "body": "The run's default for the orchestrator on Antigravity is agy_model = \"flash\" with effort = \"low\" (hamstercule/ws.py and templates/config.toml). Antigravity refuses it as it starts:\n\n    invalid model selection (--model \"flash\" --effort \"low\"): --effort is not supported for model \"flash\"\n\nSo orchestrator tasks fail at once on an agy node with that version: T024 twice on 2026-12-22, T051 twice on 2026-12-23, each about 2 s with no tool call. The third such failure in a row pauses the node. T043 added a retry with a lower effort, but it needs the message to list the efforts there are. This one lists none, since the model takes no effort at all: on ham/main at 7d9d63d8 `drive.unsupported_effort(<that error>, \"\", \"low\")` returns None, so there is no retry.\n\nWanted: when a program quits as it starts and says that the model does not take an effort at all, the run is tried once more with no effort flag. The same conditions as T043's retry apply (quit within QUICK, no tool call, not a usage limit or a login problem), and at most one retry in all. The log line says what was done, and the recorded effort is then none. An error that lists efforts is handled as now.\n\n`run_task` uses `lowered or effort`, so \"no effort\" needs a value of its own there. Do not change the defaults in ws.py: they are right for versions of agy that take them.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798076545,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/drive.py",
+  "tests/test_effort_fallback.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "The error '--effort is not supported for model \"flash\"' at the start: one more run without the effort flag",
+  "An error that lists the efforts there are is handled as now"
+ ]
+}
