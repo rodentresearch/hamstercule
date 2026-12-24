@@ -2684,6 +2684,15 @@ def cmd_watch(args):
     return 0
 
 
+def _sandbox_name() -> str:
+    """The sandbox this platform uses for headless agents."""
+    if sys.platform == "darwin":
+        return "a Seatbelt (sandbox-exec) sandbox"
+    if sys.platform.startswith("linux"):
+        return "a bubblewrap sandbox"
+    return "a sandbox"
+
+
 def _in_sandbox(box, allow=None) -> str:
     """How a node's agents run, as said when it starts: never quietly outside a sandbox, nor with an open network
     where `--allow` was given."""
@@ -2698,7 +2707,7 @@ def _in_sandbox(box, allow=None) -> str:
         from . import egress
         n = len(egress.entries(way))
         net = f"network closed (egress closed: {n} host{'s'[:n != 1]} allowed, the hub among them)"
-    return f"each in a bubblewrap sandbox with no permission prompts, {net}"
+    return f"each in {_sandbox_name()} with no permission prompts, {net}"
 
 
 def _keep_copies(n, flag=None):
@@ -2996,7 +3005,8 @@ def _agent_nodes(args, roots, mark, off, emit):
     commit = (keep.commit if keep else selfupdate.head(selfupdate.HERE)) or "not a git clone"
     why = off or (keep.why_unmovable() if keep else "")
     emit(f"up to {pool.slots} task(s) at once" + (f" across {len(nodes)} projects" if len(nodes) > 1 else "")
-         + f" (code {commit[:10]}; " + (f"does not follow: {why})" if why else "follows the hub)"))
+         + f" (code {commit[:10]}; "
+         + (f"does not follow: {why})" if why else "will follow the hub's code when it offers any)"))
     return nodes, pool
 
 
@@ -3382,7 +3392,7 @@ def main(argv=None) -> int:
     def sandbox_flags(p):
         p.add_argument("--no-sandbox", action="store_true",
                        help="run each task's agent with no sandbox: it can do anything this user can (the default "
-                            "is a bubblewrap sandbox that it can write only its task's worktree in, with no "
+                            f"is {_sandbox_name()} that it can write only its task's worktree in, with no "
                             "permission prompts inside it; `ham join --no-sandbox` keeps this for the clone)")
         p.add_argument("--bind", action="append", metavar="PATH",
                        help="a path under your home directory the sandboxed agents may read (data, a toolchain)")

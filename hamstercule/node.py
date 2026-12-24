@@ -1049,6 +1049,7 @@ class Node:
     clone_at = 0.0                  # when it last looked
     clone_seen = None               # what it saw: the commit the clone moved to, or None
     hub_code = None                 # the commit the hub named in the last task list `idle` read
+    offer_state = None              # True once the hub offered code, False once a reply had none and we said so
     setup_refused = None            # the setup command it said it will not run (setup_here)
     copies = None                   # how many copies each worker may run at once, as the member says (ready); None: the run's
     box = None                      # the sandbox its headless agents run in (see ready); None: none
@@ -1651,6 +1652,7 @@ class Node:
         commit = self.named(reply)
         if commit:
             self.hub_code = commit
+            self.offer_state = True
         return bool(commit and self.keep is not None and self.keep.wants(commit))
 
     def ask(self, n=1, skip=()) -> dict:
@@ -2433,6 +2435,11 @@ class Node:
         def heard(commit):                  # the hub named the commit it runs
             if commit:
                 pool.want_code = commit
+                self.offer_state = True
+            elif self.keep is not None and self.offer_state is None:
+                self.offer_state = False
+                out(f"{self.cfg['name']} ({self.proj.name}): this hub offers no code, so this node's code moves "
+                    "only when the clone does (`git merge --ff-only`)")
 
         def reached():                      # a round trip to the hub went through: new code that got here stays
             if not self.well:
@@ -2468,7 +2475,8 @@ class Node:
                         self.beat_every = min(every) if every else self.beat_every   # as often as the hub asks
                         beat_at = time.time()                                        # (`team.beat_minutes`)
                         for r in replies.values():
-                            heard(self.named(r))
+                            if isinstance(r, dict) and r.get("ok"):
+                                heard(self.named(r))
                         if replies:
                             reached()
                     if pool.handed and not busy:        # handed over, and its own tasks have ended
@@ -2492,7 +2500,8 @@ class Node:
                         look = self.fleet.look(self, busy | theirs, out)
                         if self.fleet.asked != asked:   # the hub said what is open, and which code it runs
                             reached()
-                            heard(self.hub_code)
+                            if self.hub_code:
+                                heard(self.hub_code)
                         if look.over and not busy:
                             out("no agent program of this node takes a task any more: stopping")
                             break
@@ -2522,7 +2531,8 @@ class Node:
                         # (and those an earlier process runs, which are its, not this one's, to run and hand in)
                         got = self.ask(len(busy) + len(theirs) + slots, skip=busy | theirs)
                         reached()
-                        heard(got.get("code"))
+                        if "code" in got:
+                            heard(got.get("code"))
                         for f in got.get("failed", []):     # handed back, not held (and beaten for) with nobody at it
                             out(f"{f['id']} could not be set up here: {f['error']}")
                             try:
@@ -2571,7 +2581,8 @@ class Node:
                         break
                     if not fresh:                           # nothing new: wait until the hub says something opened
                         self.idle(20 if idle is None else max(0.0, min(20, idle - (time.time() - quiet_since))))
-                        heard(self.hub_code)
+                        if self.hub_code:
+                            heard(self.hub_code)
                 except Unauthorized as e:
                     unauthorized(e)
                     break
