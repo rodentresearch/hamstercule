@@ -4909,3 +4909,4 @@
 {"t": 1798126520, "event": "submitted", "task": "T078.do", "node": "Pommedeterre08314-d1061c99", "sha": "5666e4f618c8a6191f28633715ac5ea43fc3f6db"}
 {"t": 1798126521, "event": "compute_job", "job": "J74e322a8d77f", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798126521, "event": "leased", "task": "T080.do", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1798126549, "event": "upstream_landed", "branch": "main", "commit": "804d30a546b187e954d9e1cbf40562a61b15dfad"}
