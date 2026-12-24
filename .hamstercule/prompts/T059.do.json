@@ -1,0 +1,15 @@
+{
+ "id": "T059.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T059/report.md"
+ },
+ "ctx": {
+  "item": "T059",
+  "part": "do",
+  "kind": "do",
+  "title": "ham meta can have an agent write a harness proposal from the discovery traces, ready for ham meta run",
+  "difficulty": "hard"
+ }
+}
