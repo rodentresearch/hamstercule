@@ -4965,3 +4965,4 @@
 {"t": 1798127694, "event": "checked", "task": "T080", "name": "tests", "ok": true, "seconds": 245, "queued": 8}
 {"t": 1798127694, "event": "compute_job", "job": "J0a8811308c67", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798128004, "event": "compute_done", "job": "J0a8811308c67", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798128005, "event": "check_ran", "name": "tests", "commit": "6916d97c2b842b95e2e4b2899c1e8a702b000710", "ok": true, "seconds": 302, "reused": false}
