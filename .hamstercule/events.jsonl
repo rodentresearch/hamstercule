@@ -5065,3 +5065,4 @@
 {"t": 1798131186, "event": "context_used", "task": "T079.do", "attempt": 1, "shown": ["K029", "K019", "K005"], "used": []}
 {"t": 1798131186, "event": "lease_released", "task": "T079.do", "node": "Pommedeterre08314-d1061c99", "why": "this node is stopping"}
 {"t": 1798131261, "event": "upstream_landed", "branch": "main", "commit": "56abed3e2c1f49a55de428be0e75798d4ee1c85f"}
+{"t": 1798147907, "event": "leased", "task": "T079.do", "node": "Pommedeterre08314-d1061c99"}
