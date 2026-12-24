@@ -27,7 +27,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
 import fake_agent  # noqa: E402
-from hamstercule import autoscale, cli, drive, egress, node as nodemod, service  # noqa: E402
+from hamstercule import autoscale, board, cli, drive, egress, engine, hub as hubmod, node as nodemod, service  # noqa: E402
 from hamstercule.node import Crew, Fleet, Handoff, Node, Pool  # noqa: E402
 from hamstercule.ws import HamError  # noqa: E402
 from test_board import SETTLED, BoardTeam, sh, until  # noqa: E402
@@ -1068,6 +1068,173 @@ class Commands(Case):
                 contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli._offer_background(n.proj, "claude", args), (1, False))
         self.assertIn("not started in the background: node.json: codex: max_workers", out.getvalue())
+
+
+class Families(Case):
+    """A finished task is recorded under the model family of the program that ran it, not the node's first one."""
+
+    def test_a_draft_codex_wrote_is_gpt_and_a_codex_only_large_gain_is_held_back(self):
+        from test_team import Team
+
+        t = Team(self.tmp, names=("alice", "bob", "carol"), rounds=1)
+        self.addCleanup(t.close)
+        alice, bob, carol = (t.nodes[n] for n in ("alice", "bob", "carol"))
+        team = t.hub.team()
+        team["members"]["bob"]["family"] = "gpt"
+        team["members"]["carol"]["family"] = "gemini"
+        t.hub.save_team(team)
+        alice.use(harnesses=["claude", "codex"])
+        self.assertEqual(t.hub.team()["members"]["alice"]["family"], "claude")
+        t.play(until=lambda v: v["phase"] == "prove", nodes=[alice])
+        with t.ws.lock():
+            st = t.ws.state()
+            st["gains"] = [0.5, 1.0]
+            t.ws.save_state(st)
+        # alice runs every draft with codex, reporting no model in `ran`.
+        for _ in range(20):
+            if t.hub.cycle(now=t.clock)["phase"] == "verify":
+                break
+            got = alice.next(4)["tasks"]
+            for task in got:
+                tid = task["id"]
+                fake_agent.act(str(alice.dir / "wt" / tid / ".hamstercule" / "prompts" / f"{tid}.json"))
+                alice.heard_model(task, None, "codex")
+                self.assertTrue(alice.submit(tid)["ok"], tid)
+            if not got:
+                t.clock += t.hub.cfg("spread_seconds") + 1
+        self.assertEqual(t.ws.state()["phase"], "verify")
+        # `wrote` uses the recorded family (gpt), so bob (gpt) waits while carol (gemini) is around.
+        t.hub.handle([{"proto": hubmod.PROTO, "node": "carol", "seq": 0, "type": "ping", "body": {}}], now=t.clock)
+        self.assertEqual(bob.next(4)["tasks"], [])
+        t.clock += 3600                                     # past spread and solo fallback; bob/carol stay on roster
+        saw_verify = False
+        for _ in range(20):
+            if t.hub.cycle(now=t.clock)["done"]:
+                break
+            got = alice.next(4)["tasks"]
+            saw_verify |= bool(got)
+            for task in got:
+                tid = task["id"]
+                fake_agent.act(str(alice.dir / "wt" / tid / ".hamstercule" / "prompts" / f"{tid}.json"))
+                alice.heard_model(task, None, "codex")
+                self.assertTrue(alice.submit(tid)["ok"], tid)
+            if not got:
+                t.clock += 60
+        self.assertTrue(saw_verify)
+        rec = t.ws.record()
+        self.assertTrue(rec)
+        self.assertEqual({e.get("family") for e in rec}, {"gpt"})
+        held = [e for e in rec if e.get("held_back")]
+        self.assertTrue(held)
+        self.assertTrue(all("own model family (gpt)" in e["held_back"] and "needs one of another family" in e["held_back"]
+                            for e in held))
+        # Direct check: an alias verifier ("codex"/"openai") does not satisfy another-family review, claude does.
+        st = t.ws.state()
+        st.update(gains=[0.5, 1.0], round=1)
+        st["tasks"] = {"R001.prove.P1": {"node": "alice", "family": "gpt"}}
+        for families, want in (({"codex"}, "rejected"), ({"openai"}, "rejected"), ({"claude"}, "accepted")):
+            e = {"round": 1, "slot": "P1", "gate_score": -9.5, "status": "accepted", "objections": []}
+            engine.hold(t.ws, st, e, families)
+            self.assertEqual(e["status"], want, families)
+        self.assertEqual(engine.who(t.ws, st, "R001.prove.P1")["family"], "gpt")
+
+    def test_board_tasks_and_reviews_record_the_program_family_and_validate_it(self):
+        t = BoardTeam(self.tmp, names=("alice", "bob", "carol"))
+        self.addCleanup(t.close)
+        cfg_path = t.ws.p("config.toml")
+        text = cfg_path.read_text()
+        text += "\n[board.dispatch]\nenabled = true\nbandit = true\n"
+        text += "\n[board.review_gate]\nenabled = true\non_hard = true\n"
+        cfg_path.write_text(text)
+        t.ws.freeze()
+        t.hub.ws.cfg["board"]["dispatch"].update(enabled=True, bandit=True)
+        t.hub.ws.cfg["board"]["review_gate"].update(enabled=True, on_hard=True)
+        team = t.hub.team()
+        team["members"]["bob"]["family"] = "gpt"
+        team["members"]["carol"]["family"] = "gemini"
+        t.hub.save_team(team)
+        alice, carol = t.nodes["alice"], t.nodes["carol"]
+        alice.use(harnesses=["claude", "codex"])
+        self.assertEqual(t.hub.team()["members"]["alice"]["family"], "claude")
+        # Alice takes a hard board task, runs codex (no model reported), and submits via Fleet.
+        tid = t.post("hard change", difficulty="hard", check="tests")
+        t.hub.cycle(now=t.clock)
+        task = alice.next(1)["tasks"][0]
+        fake_agent.act(task["prompt_file"][:-3] + ".json",
+                       {"worker": {tid: {"append": {"calc.py": "\ndef mul(a, b): return a * b\n"}}}})
+        alice.ran_family[task["id"]] = alice.fleet.families()["codex"]
+        self.assertTrue(alice.submit(task["id"])["ok"])
+        t.hub.handle([{"proto": hubmod.PROTO, "node": "carol", "seq": 0, "type": "ping", "body": {}}], now=t.clock)
+        for _ in range(5):
+            t.hub.cycle(now=t.clock)
+            if t.board()["items"][tid]["state"] == "review":
+                break
+        item = t.board()["items"][tid]
+        self.assertEqual(item["state"], "review")
+        self.assertEqual(item["brought"]["family"], "gpt")
+        self.assertEqual(board.family_of(t.hub, item), "gpt")
+        self.assertEqual(item["gate"]["family"], "gpt")
+        # Bandit tally counts the finished attempt under gpt, not claude.
+        board.came_to(t.hub, tid, item, True)
+        self.assertEqual(board.bandit(t.ws).counts("do", "hard", "gpt"), (1, 0))
+        self.assertEqual(board.bandit(t.ws).counts("do", "hard", "claude"), (0, 0))
+        # A reviewer registered as claude who runs codex and accepts a gpt change is caught as same-family.
+        rev_task = f"{tid}.review"
+        st = t.board()
+        rev_rec = st["tasks"][rev_task]
+        rev_rec.update(state="submitted", node="alice", family="gpt")
+        verdict = {"verdict": "accept", "summary": "ok", "objections": []}
+        board.reviewed(t.hub, st, tid, item, rev_rec, verdict, t.clock)
+        self.assertEqual(item["state"], "integrating")
+        self.assertEqual(t.events("review_skipped")[-1]["task"], tid)
+        # Rejected review by claude-registered alice running codex logs gpt.
+        item.update(state="review", gate={"family": "claude", "before": []}, reviews=[])
+        st["tasks"][rev_task] = {**rev_rec, "state": "submitted", "node": "alice", "family": "gpt"}
+        bad = {"verdict": "reject", "summary": "bug", "objections": [{"severity": "major", "text": "bad"}]}
+        board.reviewed(t.hub, st, tid, item, st["tasks"][rev_task], bad, t.clock)
+        self.assertEqual(item["reviews"][-1]["family"], "gpt")
+        self.assertEqual(t.events("task_reviewed")[-1]["family"], "gpt")
+        self.assertIn("(alice, gpt)", item["why"][0])
+        self.assertEqual(carol.cfg["leases"], {})
+
+    def test_missing_or_invalid_sent_family_falls_back_and_aliases_canonicalize(self):
+        t = BoardTeam(self.tmp, names=("alice",))
+        self.addCleanup(t.close)
+        alice = t.nodes["alice"]
+        # Single-program node sends no `family` field on submit.
+        sent = []
+        send = alice.send
+        alice.send = lambda kind, body: (sent.append((kind, body)), send(kind, body))[1]
+        tid = t.post("note one")
+        t.hub.cycle(now=t.clock)
+        task = alice.next(1)["tasks"][0]
+        fake_agent.act(task["prompt_file"][:-3] + ".json")
+        self.assertTrue(alice.submit(task["id"])["ok"])
+        t.hub.cycle(now=t.clock)
+        sub_body = next(b for k, b in sent if k == "submit")
+        self.assertNotIn("family", sub_body)
+        self.assertEqual(board.family_of(t.hub, t.board()["items"][tid]), "claude")
+        # Hub validates submitted `family`: invalid values are dropped, aliases canonicalize.
+        for bad in ("<img src=x>", "a\nb", " gpt ", "gpt\n", "x" * 41, "", 123, ["gpt"], None):
+            self.assertEqual(hubmod.submitted_family(bad), "", repr(bad))
+        self.assertEqual(hubmod.submitted_family("codex"), "gpt")
+        self.assertEqual(hubmod.submitted_family("GPT"), "gpt")
+        self.assertEqual(hubmod.submitted_family("agy"), "gemini")
+        # With HAM_FAMILY set on a Fleet node, only the first program uses it.
+        alice.use(harnesses=["claude", "codex"])
+        os.environ["HAM_FAMILY"] = "anthropic"
+        self.assertEqual(alice.fleet.families(), {"claude": "anthropic", "codex": "gpt"})
+        # Invalid family sent over submit leaves the registered family in place.
+        tid2 = t.post("note two")
+        t.hub.cycle(now=t.clock)
+        task2 = alice.next(1)["tasks"][0]
+        fake_agent.act(task2["prompt_file"][:-3] + ".json")
+        alice.ran_family[task2["id"]] = "<img src=x>"
+        self.assertTrue(alice.submit(task2["id"])["ok"])
+        t.hub.cycle(now=t.clock)
+        item2 = t.board()["items"][tid2]
+        self.assertNotIn("family", item2["brought"])
+        self.assertEqual(board.family_of(t.hub, item2), "claude")
 
 
 if __name__ == "__main__":

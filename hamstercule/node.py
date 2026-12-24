@@ -410,8 +410,9 @@ class Fleet:
                                                     and reserve_cpus (autoscale.Autoscaler, HostResources)
 
     A task gets its program when it is taken (`Look.place`), and each program runs in a sandbox of its own. One that is
-    out of usage rests alone (Pool.cool): what would be its goes to the others meanwhile. The hub knows one model family
-    for a node, that of the first one that takes tasks (Node.lead), and records the work of all of them under it."""
+    out of usage rests alone (Pool.cool): what would be its goes to the others meanwhile. The hub knows one registered
+    model family for a node, that of the first one that takes tasks (Node.lead), for offering tasks; each hand-in also
+    sends the model family of the program that ran it (`Node.submit`)."""
 
     SLOTS = 8               # tasks at once of a node that scales itself, unless its member says; the hub gives no more
     LOOK_EVERY = 5          # seconds that a count of the waiting tasks, or a plan made for a copy, is good for
@@ -1059,11 +1060,12 @@ class Node:
         self.refocusing = {}        # task -> its running agent's drive.Refocus (T212), while it runs
         self.watching = {}          # task -> its agent run's drive.CheckWatch (T214), until its result is sent
         self.ran_with = {}          # task -> the exact model, program and effort of its agent's run (heard_model)
+        self.ran_family = {}        # task -> model family of the program that ran it, on a node with a Fleet
         self.load()
         self.harness = drive.harness(self.cfg.get("harness"), self.cfg.get("agent_cmd"))
 
     _MADE = {"mu": threading.RLock, "sending": threading.Lock, "orphans": set, "stops": dict, "refocusing": dict,
-             "watching": dict, "ran_with": dict}
+             "watching": dict, "ran_with": dict, "ran_family": dict}
 
     def __getattr__(self, name):
         """What __init__ makes, for a node put together without it (as tests do): made when first wanted."""
@@ -1856,12 +1858,17 @@ class Node:
         git(wt, "push", "-q", "--no-recurse-submodules", "--force", self.push_remote(), f"{commit}:{ref}", timeout=NET,
             env=self.net())
         named = (model or os.environ.get("HAM_RESEARCH_MODEL")) if task.role == "prover" else None
+        rw = self.ran_with.get(tid)
+        fam = self.ran_family.get(tid)
+        if fam is None and self.fleet is not None and rw and rw.get("program"):
+            fam = self.fleet.families().get(rw["program"])
         reply = self.send("submit", {"task": tid, "lease": lease["lease"], "sha": commit,
                                      "attempt": lease["attempt"], **(used or {}),
                                      **({"model": named, "model_source": "reported" if model else "label"}
                                         if named else {}),
                                      **({"scored": scored} if scored else {}),
-                                     **({"ran": self.ran_with[tid]} if self.ran_with.get(tid) else {})})
+                                     **({"family": fam} if fam else {}),
+                                     **({"ran": rw} if rw else {})})
         kept = ""
         if reply.get("ok") or "not leased" in reply.get("error", ""):
             if not reply.get("ok"):             # its lease ended first: the work is done all the same
@@ -2261,6 +2268,13 @@ class Node:
                         return
                     denied = list(getattr(ran, "denied", None) or [])
                     scored = self.context_scored(t["id"], ran, out)     # this attempt's context use and focus
+                    if self.fleet is not None:
+                        prog = (self.ran_with.get(t["id"]) or {}).get("program") or self.called(t)
+                        fam = self.fleet.families().get(prog)
+                        if fam:
+                            self.ran_family[t["id"]] = fam
+                        else:
+                            self.ran_family.pop(t["id"], None)
                     model = getattr(ran, "model", None) if t.get("role") == "prover" else None      # this run's own
                     res = self.submit(t["id"], **told(), **({"scored": scored} if scored else {}),
                                       **({"model": model} if model else {}))    # a refusal's problems go to the end of the prompt file
@@ -2332,6 +2346,7 @@ class Node:
                 pool.give()
                 getattr(self, "activity", {}).pop(t["id"], None)
                 self.ran_with.pop(t["id"], None)
+                self.ran_family.pop(t["id"], None)
                 self.stops.pop(t["id"], None)       # a later lease of the task starts with an event of its own
                 with guard:
                     running.pop(t["id"], None)
@@ -2837,6 +2852,7 @@ class Node:
             with contextlib.suppress(OSError, HamError):
                 self.sessions(t["id"], lease=t.get("lease"), harness=h.name, state="running", **kw)
         self.ran_with.pop(t["id"], None)    # an earlier attempt's
+        self.ran_family.pop(t["id"], None)
         try:
             ran = drive.run_task(ws, t, logs=self.dir / "logs", stop=stop, h=h, activity=act,
                                  steer=steer, resume=resume, started=remember,

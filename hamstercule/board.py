@@ -3845,7 +3845,7 @@ def family_name(x) -> str:
 
 
 def family_of(hub, item) -> str:
-    """The model family that made the change an item holds, as its node was when it handed it in (Hub.on_submit)."""
+    """The model family that made the change an item holds: what ran it (Hub.on_submit), else its node's."""
     came = item.get("brought") or {}
     if came.get("sub") == item.get("sub") and "family" in came:
         return came["family"]
@@ -3969,7 +3969,7 @@ def alternates(hub, st, item_id, item, now) -> set:
 def reviewed(hub, st, item_id, item, rec, v, now):
     """A review came in, in a form that can be used: the change goes on to land, or back with the objections."""
     ws, by, ok = hub.ws, rec["node"], v["verdict"] == "accept"
-    family = family_name((hub.team()["members"].get(by) or {}).get("family"))
+    family = family_name(rec.get("family")) or family_name((hub.team()["members"].get(by) or {}).get("family"))
     if ok and family in ("", item["gate"]["family"]):       # it was of another one when it took the review
         whose = "its author's" if family else "an unknown"
         return unreviewed(ws, st, item_id, item, f"{by} accepted it, but runs a model of {whose} family now", now)

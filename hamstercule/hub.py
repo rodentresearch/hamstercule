@@ -260,6 +260,12 @@ def model_run(said) -> dict | None:
     return {"model": model, "program": program, "effort": word(effort)}
 
 
+def submitted_family(x) -> str:
+    """The model family a node says ran a finished task (`family` on submit), checked like `model_run`'s words and
+    canonicalized (`codex` -> `gpt`), or "" when absent or invalid."""
+    return board.family_name(x) if isinstance(x, str) and RAN_WORD.fullmatch(x) else ""
+
+
 def private_dir(path):
     """Make `local/` (passwords, keys, people, the webhook) a directory only the hub's user can open, whether new
     or made before this was looked after."""
@@ -1383,8 +1389,9 @@ class Hub:
                 # model of this node's own family wrote, when a node of another family is around.
                 group = self.twin(tid, rec)
                 # So does the second of a blind pair (engine.independent), after the family that has the first.
-                wrote = ({family(turn.tasks[j].get("node")) for j in [*rec.get("judges", []), rec.get("pair")] if j in turn.tasks}
-                         | {rec.get("avoid_family")}) - {None}
+                wrote = ({board.family_name(turn.tasks[j].get("family") or family(turn.tasks[j].get("node")))
+                          for j in [*rec.get("judges", []), rec.get("pair")] if j in turn.tasks}
+                         | {board.family_name(rec.get("avoid_family"))}) - {""}
                 # A draft meant for one model family (engine.prefer_families) is left to its free nodes, `kin`. A node of
                 # that family leaves it to those alone, as a twin or for an idle node: any other would wait for it in turn.
                 meant = rec.get("prefer_family")
@@ -1404,8 +1411,8 @@ class Hub:
                     better.append(lambda n, busy=busy: n not in busy and not stale(n)
                                   and self.eligible(st, turn.team, n, tid, rec, now, people=turn.people))
                 other_fam = None
-                if family(node) in wrote:
-                    other_fam = lambda n, w=wrote: family(n) and family(n) not in w
+                if board.family_name(family(node)) in wrote:
+                    other_fam = lambda n, w=wrote: board.family_name(family(n)) not in ("", *w)
                     better.append(other_fam)
                 # A task that needs a GPU goes first to a node that has one, a heavy CPU task to one with more cores:
                 # for a moment, then to anyone, whose agent runs the heavy part on the cluster (`ham compute run`).
@@ -1664,17 +1671,22 @@ class Hub:
         if errors:
             return {"ok": False, "error": "the submission was refused", "problems": errors[:20]}
         git(self.root, "update-ref", f"refs/ham/kept/{task_branch(self.ws, rec, tid, attempt)}", sha)
+        fam = submitted_family(body.get("family"))
         if "item" in rec and rec.get("role") != "board_reviewer":   # whose files the task's folder holds from now on
             item = turn.board["items"][rec["item"]]
             last, came = item.get("brought") or {}, {"by": node, "sub": sha}                    # (standing.private)
-            if board.opted(self.ws, "dispatch") or board.opted(self.ws, "review_gate"):     # the node may run another
-                came["family"] = board.family_name(turn.team["members"][node].get("family"))    # program tomorrow
+            if fam or board.opted(self.ws, "dispatch") or board.opted(self.ws, "review_gate"):  # the node may run another
+                came["family"] = fam or board.family_name(turn.team["members"][node].get("family"))    # program tomorrow
                 came["before"] = sorted({*last.get("before", ()), last.get("family", "")} - {""})   # earlier attempts'
             item["brought"] = came
         self.unbeat(tid, rec.get("lease"))
         turn.team["members"][node].update(quick_releases=[], quit_releases=0, release_backoffs=0)
         rec.update(state="submitted", node=node, sub=sha, until=0, expired_in_a_row=0, given_back={},
                    node_not_before={}, not_before_node=None)
+        if fam:
+            rec["family"] = fam
+        else:
+            rec.pop("family", None)
         used = self.context_used(tid, attempt, rec, body, now)
         if used is None:                # a node that does not say (older code): its lessons are tallied as before
             rec.pop("used", None)
@@ -1682,7 +1694,7 @@ class Hub:
             rec["used"] = used
         self.context_scored(tid, attempt, rec, body)
         if task.role == "prover":       # published so that a verifier on another machine can start from it
-            for label, value in (("family", turn.team["members"][node].get("family")), ("model", body.get("model"))):
+            for label, value in (("family", fam or turn.team["members"][node].get("family")), ("model", body.get("model"))):
                 if isinstance(value, str) and value.isprintable() and 0 < len(value) <= 100:
                     rec[label] = value
             if rec.get("model"):
