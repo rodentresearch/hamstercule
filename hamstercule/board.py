@@ -2777,11 +2777,63 @@ def forget_checks(ws):
             save(ws, st)
 
 
+FLAKY_MAX_TESTS = 10
+FLAKY_MAX_NAME = 120
+_FLAKY_LINE = re.compile(r"^FLAKY \(([1-9]\d*)\): (.+)$", re.M)
+
+
+def flaky_names(output) -> list:
+    """Distinct test names from `FLAKY (n): a, b` summary lines in a check's output, capped and escaped; [] when none."""
+    out = []
+    for m in _FLAKY_LINE.finditer(str(output or "").replace("\r\n", "\n").replace("\r", "\n")):
+        for raw in m.group(2).split(","):
+            name = messages.terminal(" ".join(raw.split()))[:FLAKY_MAX_NAME]
+            if name and name not in out:
+                out.append(name)
+                if len(out) >= FLAKY_MAX_TESTS:
+                    return out
+    return out
+
+
+def note_flaky(hub, name, commit, tasks, res) -> list:
+    """When a check passed and its output has a `FLAKY (n): ...` summary line, record the event and task note(s)
+    once (before `keep_result` drops `log`). In a batch, report it for the batch without blaming one change."""
+    if res.get("ok") is not True or res.get("interrupted"):
+        return []
+    tests = flaky_names(res.get("log") or res.get("tail"))
+    if not tests:
+        return []
+    task_list = list(dict.fromkeys(str(t) for t in tasks if t))
+    is_batch = len(task_list) > 1
+    ws = hub.ws
+    ws.event("check_flaky", tasks=task_list, name=name, commit=commit, tests=tests,
+             **({"batch": True} if is_batch else {"task": task_list[0]} if task_list else {}))
+    if not task_list:
+        return tests
+    shown = ", ".join(f"`{messages.label(t, FLAKY_MAX_NAME, code=True)}`" for t in tests)
+    cname = messages.label(name, code=True)
+    if is_batch:
+        group = ", ".join(task_list[:20]) + (f" (+{len(task_list) - 20} more)" if len(task_list) > 20 else "")
+        text = (f"check `{cname}` passed on the batch ({group}) with flaky test(s) that passed only on retry "
+                f"(not blamed on any single change): {shown}.")
+    else:
+        text = f"check `{cname}` passed with flaky test(s) that passed only on retry: {shown}."
+    now = int(time.time())
+    with ws.lock():
+        for tid in task_list:
+            messages.append(ws, tid, "hub", "check-flaky", text, now)
+    return tests
+
+
 def run_once(hub, name, commit, tasks=(), base=False) -> dict:
     """One run of the check runner, with its event, and shown on the board while it lasts."""
     with under_way(hub, name, tasks, base):
         res = hub.check_runner(hub, name, commit)
     ran(hub, name, commit, res)
+    if not base:
+        flaky = note_flaky(hub, name, commit, tasks, res)
+        if flaky:
+            res = {**res, "flaky": flaky}
     return res
 
 
