@@ -3402,6 +3402,24 @@ def tell_held(hub, item_id, item, d, now):
                     + f". On the hub machine: ham task show {item_id}", now)
 
 
+def _work_enter(hub):
+    if hasattr(hub, "_board_working"):
+        with hub.ws.lock():
+            hub._board_working += 1
+
+
+def _work_leave(hub, now, take=True):
+    if not hasattr(hub, "_board_working"):
+        return
+    moved = False
+    with hub.ws.lock():
+        hub._board_working = max(0, hub._board_working - 1)
+        if take and hub._board_working == 0 and getattr(hub, "_upstream_deferred", None):
+            moved = hub._take_upstream_locked(now)
+    if moved:
+        hub._upstream_moved()
+
+
 def work(hub, now) -> bool:
     """Merge, check and land whatever is waiting for it. Changes that each have a check go through a merge queue
     (`batch`), up to `board.batch` of them for each check that may run at once; the rest one at a time, and so do
@@ -3414,57 +3432,72 @@ def work(hub, now) -> bool:
     _BASE_RUN.clear()                       # a new landing pass: each check may be run on a base once
     with _RESULTS_LOCK:
         _FAILED.clear()                     # and a check that failed before is run again
-    for _ in range(64):
-        if getattr(hub, "stop", None) and hub.stop.is_set():
-            break
-        with ws.lock():
-            st = load(ws)
-            waiting, moved = ([], False) if st.get("blocked") else cleared(hub, st, now, held)
-            if moved:
-                save(ws, st)
-                changed = True
-        if not waiting:
-            break
-        # Where every waiting change stood, and ham/main: twice the same after a pass, nothing is moving (a landing
-        # that keeps failing, say), and the next call of `work` tries again rather than this one spinning.
-        seen = (rev(hub.root, MAIN), [(i, x["state"], x.get("sub"), x.get("main_at")) for i, x in waiting])
-        still = still + 1 if seen == last else 0
-        if still >= 2:
-            break
-        last = seen
-        # An accepted change waiting to land goes first: a batch landed ahead of it would send it round again.
-        first = next((w for w in waiting if w[1]["state"] == "integrating"), None)
-        queue = [] if first else [(i, x) for i, x in waiting if x["state"] == "checking" and not alone(x)
-                                  and ((descriptor(ws, i) or {}).get("check") or required(ws)) and not gated(ws, i, x)]
-        results = batch(hub, queue, state) if size > 1 and len(queue) > 1 else None
-        if results is None:                             # one at a time
-            item_id, snap = first or waiting[0]
-            res = judge(hub, item_id, snap, state["also"])
-            results, snaps = {item_id: res}, {item_id: snap}
-            if res.get("state") == "completed" and "check" in res:      # it landed just now
-                own = needs(ws, hub.root, snap, descriptor(ws, item_id), res["main_at"], res["cand"])
-                state["also"] = list(dict.fromkeys([*state["also"], *own]))
-                # what it passed is known of the tree a later change may be blamed against, as after a batch
-                _BASE.update({(str(hub.root), x, check_cmd(ws, x), res["cand"]): {"ok": True, "known": True}
-                              for x in state["also"]
-                              if (known_result(result_key(hub, x, res["cand"])) or {}).get("ok")})
-        else:
-            snaps = dict(queue)
-        with ws.lock():
-            st = load(ws)
-            interrupted = False
-            for item_id, res in results.items():
-                if res.get("infra"):
-                    held.add(item_id)
-                if (res.get("check") or {}).get("interrupted"):
-                    interrupted = True
-                if not record(hub, ws, st, item_id, st["items"].get(item_id), snaps[item_id], res, now):
+    interrupted, done = False, False
+    _work_enter(hub)
+    try:
+        for _ in range(64):
+            if getattr(hub, "stop", None) and hub.stop.is_set():
+                break
+            with ws.lock():
+                st = load(ws)
+                waiting, moved = ([], False) if st.get("blocked") else cleared(hub, st, now, held)
+                if moved:
                     save(ws, st)
-                    return True
-            save(ws, st)
-        if interrupted:
-            break
-        changed = True
+                    changed = True
+            if not waiting:
+                break
+            # Where every waiting change stood, and ham/main: twice the same after a pass, nothing is moving (a landing
+            # that keeps failing, say), and the next call of `work` tries again rather than this one spinning.
+            seen = (rev(hub.root, MAIN), [(i, x["state"], x.get("sub"), x.get("main_at")) for i, x in waiting])
+            still = still + 1 if seen == last else 0
+            if still >= 2:
+                break
+            last = seen
+            # An accepted change waiting to land goes first: a batch landed ahead of it would send it round again.
+            first = next((w for w in waiting if w[1]["state"] == "integrating"), None)
+            queue = [] if first else [(i, x) for i, x in waiting if x["state"] == "checking" and not alone(x)
+                                      and ((descriptor(ws, i) or {}).get("check") or required(ws)) and not gated(ws, i, x)]
+            results = batch(hub, queue, state) if size > 1 and len(queue) > 1 else None
+            if results is None:                             # one at a time
+                item_id, snap = first or waiting[0]
+                res = judge(hub, item_id, snap, state["also"])
+                results, snaps = {item_id: res}, {item_id: snap}
+                if res.get("state") == "completed" and "check" in res:      # it landed just now
+                    own = needs(ws, hub.root, snap, descriptor(ws, item_id), res["main_at"], res["cand"])
+                    state["also"] = list(dict.fromkeys([*state["also"], *own]))
+                    # what it passed is known of the tree a later change may be blamed against, as after a batch
+                    _BASE.update({(str(hub.root), x, check_cmd(ws, x), res["cand"]): {"ok": True, "known": True}
+                                  for x in state["also"]
+                                  if (known_result(result_key(hub, x, res["cand"])) or {}).get("ok")})
+            else:
+                snaps = dict(queue)
+            upstream_moved = False
+            with ws.lock():
+                st = load(ws)
+                interrupted = False
+                for item_id, res in results.items():
+                    if res.get("infra"):
+                        held.add(item_id)
+                    if (res.get("check") or {}).get("interrupted"):
+                        interrupted = True
+                    if not record(hub, ws, st, item_id, st["items"].get(item_id), snaps[item_id], res, now):
+                        save(ws, st)
+                        return True
+                save(ws, st)
+                # Take in a deferred no-file-change upstream commit right after a check lands or goes back, so a
+                # steady queue never puts it off forever and the next change starts from it without a re-check.
+                if (not interrupted and getattr(hub, "_upstream_deferred", None)
+                        and not any(r.get("state") in ("integrating", "review") or r.get("infra") or r.get("base_wait")
+                                    for r in results.values())):
+                    upstream_moved = hub._take_upstream_locked(now)
+            if upstream_moved:
+                hub._upstream_moved()
+            if interrupted:
+                break
+            changed = True
+        done = True
+    finally:
+        _work_leave(hub, now, take=done and not interrupted)
     return replay(hub, now) or changed
 
 
