@@ -4662,3 +4662,8 @@
 {"t": 1798079022, "event": "compute_job", "job": "J79732bfa244c", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798079360, "event": "compute_done", "job": "J79732bfa244c", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798079361, "event": "check_ran", "name": "tests", "commit": "9a5ac82b5f3c17efa85cc1b6660622809adb2cd1", "ok": true, "seconds": 332, "reused": false}
+{"t": 1798079375, "event": "check_ran", "name": "quick", "commit": "9a5ac82b5f3c17efa85cc1b6660622809adb2cd1", "ok": true, "seconds": 14.2, "reused": false}
+{"t": 1798079375, "event": "checked", "task": "T063", "name": "tests", "ok": true, "seconds": 332, "queued": 6}
+{"t": 1798079375, "event": "task_completed", "task": "T063", "by": "Pommedeterre08314-d1061c99", "commit": "9a5ac82b5f3c17efa85cc1b6660622809adb2cd1"}
+{"t": 1798079375, "event": "seed_scored", "task": "T063", "files": ["tests/test_agents.py", "tests/test_parallel_queue.py", "hamstercule/ws.py", "hamstercule/compute.py", "hamstercule/drive.py"], "changed": ["tests/test_agents.py", "tests/test_parallel_queue.py"], "recall5": 1.0, "hit": true, "off": true}
+{"t": 1798079375, "event": "compute_job", "job": "J1a0002aabf6a", "by": "hub", "gpu": false, "heavy": true, "task": null}
