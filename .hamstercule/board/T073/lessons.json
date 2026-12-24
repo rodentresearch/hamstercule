@@ -1,0 +1,8 @@
+[
+  {
+    "title": "Use --no-abbrev with git diff --raw when indexing gitio.blob_sizes or read_blobs",
+    "sentence": "Pass --no-abbrev to git diff --raw before looking up object SHAs in gitio.blob_sizes(), gitio.read_blobs(), or git update-index --cacheinfo.",
+    "content": "git diff --raw abbreviates object names by default while git cat-file --batch and --batch-check return full 40-char SHAs, causing KeyError lookups unless --no-abbrev (or --full-index) is passed.",
+    "pitfall": true
+  }
+]
