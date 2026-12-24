@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE))
 
 import fake_agent  # noqa: E402
 import test_context  # noqa: E402  its Replay.setUp: one landed task, T005, and what the run knew then
-from hamstercule import board, cli, context, meta_analyst, meta_replay  # noqa: E402
+from hamstercule import board, cli, context, drive, meta_analyst, meta_replay  # noqa: E402
 from hamstercule.gitio import IDENT, git, rev  # noqa: E402
 from hamstercule.meta_pareto import HarnessVariant  # noqa: E402
 from hamstercule.ws import DEFAULTS, HamError, Workspace, load_config  # noqa: E402
@@ -431,6 +431,7 @@ class OnTheBoard(Ham, unittest.TestCase):
         self.assertEqual(list(self.items()), [tid])
         self.assertIn(f"on the board as {tid} (proposed)", self.ham("meta", "archive"))
         self.assertIn("on the hub machine", self.ham("meta", "run", folder, code=2, at=self.alice.proj))
+        self.assertIn("on the hub machine", self.ham("meta", "propose", code=2, at=self.alice.proj))
         self.ham("task", "cancel", tid)
         self.assertIn(f"`ham task reopen {tid}` takes it up again", self.ham("meta", "run", folder, code=1))
         with self.ws.lock():                                    # as the hub leaves one that ended in "No change"
@@ -466,6 +467,324 @@ class OnTheBoard(Ham, unittest.TestCase):
             board.save(self.ws, st)
         self.assertIn("no use of the holdout was spent", self.ham("meta", "run", self.propose(BETTER), code=2))
         self.assertIn("3 of 3 uses left", self.ham("meta", "status"))
+
+
+class Propose(Ham, unittest.TestCase):
+    """`ham meta propose`: discovery-only manifest, confined analyst agent, and hand-off to `ham meta run`."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base_dir = Path(self.tmp.name).resolve()
+        self.root = self.base_dir / "repo"
+        harness(self.root)
+        (self.root / ".hamstercule").mkdir()
+        (self.root / ".hamstercule" / "config.toml").write_text('[runner]\nwrap = "sh -c {cmd}"\n[meta]\n')
+        git(self.root, "init", "-q")
+        (self.root / ".git" / "info" / "exclude").write_text(".hamstercule/\n__pycache__/\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "initial base", env=IDENT)
+        self.ws = Workspace(self.root)
+
+    def tearDown(self):
+        # Propose tests intentionally plant T901 fixtures inside the workspace to prove `propose` excludes them,
+        # so check only command output and published meta/ outputs (not the planted test fixtures).
+        meta = self.ws.p("meta")
+        written = [f for f in meta.rglob("*") if f.is_file()] if meta.exists() else []
+        self.assertNotRegex(self.said + "".join(f.read_text(errors="replace") for f in written), r"T90\d")
+
+    def _script(self, name, body):
+        path = self.base_dir / name
+        path.write_text("#!/usr/bin/env python3\n" + body)
+        path.chmod(0o755)
+        return f"{sys.executable} {path} {{prompt}}"
+
+    def test_off_propose_says_so_and_changes_nothing(self):
+        self.ws.p("config.toml").write_text("")
+        out_dir = self.base_dir / "out"
+        before = self.files()
+        self.assertIn("`ham meta` is off", self.ham("meta", "propose", code=2))
+        self.assertIn("`ham meta` is off", self.ham("meta", "propose", "--out", out_dir, code=2))
+        self.assertFalse(out_dir.exists())
+        self.assertEqual(self.files(), before)
+
+    @quick
+    def test_propose_writes_a_folder_that_meta_run_reads_without_side_effects(self):
+        turn(self.ws)
+        freeze(self.ws)
+        # Seed discovery artifacts, a Pareto parent, and a newer commit mentioning a holdout task.
+        self.ws.write_text(self.ws.p("board", "T101", "report.md"), "# T101\n\nDiscovery finding: noise notes.\n")
+        self.ws.write_json(self.ws.p("board", "T101.json"), {"title": "Discovery task"})
+        self.ws.write_json(self.ws.p("board", "state.json"), {"version": 1, "tasks": {}, "items": {
+            "T101": {"state": "completed", "done": 100, "landed": "a" * 40},
+            "T201": {"state": "completed", "done": 200, "landed": "b" * 40},
+            "T901": {"state": "completed", "done": 300, "landed": "c" * 40}}})
+        self.ws.append_jsonl(self.ws.p("record.jsonl"), {
+            "round": 1, "slot": "P1", "t": 110, "status": "accepted", "gate_ok": True, "gate_score": 0.5,
+            "approach": "disc try"})
+        self.ws.append_jsonl(self.ws.p("record.jsonl"), {
+            "round": 1, "slot": "P2", "t": 250, "status": "accepted", "gate_ok": True, "gate_score": 0.9,
+            "approach": "val try"})
+        self.ws.write_json(self.ws.p("library", "K001.json"), {
+            "id": "K001", "kind": "finding", "status": "open", "t": 90, "title": "Old note", "summary": "disc"})
+        self.ws.write_text(self.ws.p("library", "K001.md"), "Discovery library body.\n")
+        self.ws.write_json(self.ws.p("meta", "archive.json"), {
+            "version": 1, "basis": "b" * 64, "runs": {},
+            "scored": [HarnessVariant(
+                "H001", {"quality": 0.5, "efficiency": -100.0, "robustness": 0.5}, "d" * 64,
+                failure_traces=("T101 missed context",),
+                metadata={"change": ["BUDGET 5000 to 4500"], "hypothesis": "smaller budget"}).to_dict()]})
+        self.ws.write_text(self.ws.p("meta", "H001.diff"), "--- a/hamstercule/context.py\n+++ b/hamstercule/context.py\n")
+        logs_dir = self.ws.p("logs")
+        logs_dir.mkdir(exist_ok=True)
+        (logs_dir / "T101.do.1.json").write_text('{"note": "discovery log"}\n')
+        (logs_dir / "T901.do.1.json").write_text('{"note": "holdout log"}\n')
+
+        with open(self.root / "hamstercule" / "prompts" / "planner.md", "a") as f:
+            f.write("\n<!-- newer note -->\n")
+        (self.root / "newer_val.txt").write_text("T901 commit file\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "newer commit T901", env=IDENT)
+        head_before = rev(self.root, "HEAD")
+        status_before = git(self.root, "status", "--porcelain")
+
+        agent = self._script("good_analyst.py", f'''
+import json, os, subprocess, sys
+from pathlib import Path
+
+manifest = json.loads(Path(os.environ["META_MANIFEST"]).read_text())
+assert "val_before" not in manifest and "holdout_dir" not in manifest
+ids = {{i["id"] for i in manifest["items"]}}
+assert ids == {{"T101", "T102", "T103", "T104"}}, ids
+assert [p["variant_id"] for p in manifest["parents"]] == ["H001"]
+assert manifest["parents"][0]["diff_path"] == "parents/H001.diff"
+assert manifest["parents"][0]["failure_traces"] == ["T101 missed context"]
+assert "logs/T101.do.1.json" in manifest["traces"]["logs"]
+assert "logs/T901.do.1.json" not in manifest["traces"]["logs"]
+assert "board/T101/report.md" in manifest["traces"]["board"]
+
+# Bounded trace tool works on discovery files and refuses traversal.
+ok = subprocess.run([sys.executable, os.environ["META_TRACE"], "board/T101/report.md",
+                     "--mode", "head", "--lines", "10"], capture_output=True, text=True)
+assert ok.returncode == 0 and "<file path=\\"board/T101/report.md\\">" in ok.stdout, ok.stderr
+bad = subprocess.run([sys.executable, os.environ["META_TRACE"], "../manifest.json"], capture_output=True, text=True)
+assert bad.returncode != 0
+
+# Staged repo has a single orphan root commit and no newer repo files or history.
+log_out = subprocess.check_output(["git", "log", "--format=%s"], text=True).strip()
+assert log_out == "base", log_out
+assert not Path("newer_val.txt").exists()
+assert not Path(".hamstercule").exists()
+
+# Write a real scorable patch (FLOOR 0.0 -> 0.3) and valid proposal.json.
+ctx = Path({SELECTOR!r})
+text = ctx.read_text()
+assert "FLOOR = 0.0" in text
+ctx.write_text(text.replace("FLOOR = 0.0", "FLOOR = 0.3", 1))
+diff = subprocess.check_output(["git", "diff", "--", {SELECTOR!r}], text=True)
+out = Path(os.environ["META_OUT"])
+(out / "patch.diff").write_text(diff)
+(out / "proposal.json").write_text(json.dumps({{
+    "hypothesis": "a note that shares no word with the task is noise",
+    "parent_ids": ["H001"],
+    "trace_evidence": [{{"id": "T101", "finding": "noise notes seen in discovery report"}}],
+}}))
+''')
+        out_dir = self.base_dir / "proposed"
+        with mock.patch.object(meta_replay, "run_tier_a") as a, mock.patch.object(meta_replay, "run_tier_b") as b, \
+                mock.patch.object(meta_replay, "holdout_gate") as c, mock.patch.object(meta_replay, "spend_holdout") as d:
+            said = self.ham("meta", "propose", "--out", out_dir, "--agent-cmd", agent)
+        for step in (a, b, c, d):
+            step.assert_not_called()
+        self.assertIn("proposal written to", said)
+        self.assertEqual(rev(self.root, "HEAD"), head_before)
+        self.assertEqual(git(self.root, "status", "--porcelain"), status_before)
+        self.assertIn("holdout: 3 of 3 uses left", self.ham("meta", "status"))
+        self.assertTrue((out_dir / "manifest.json").is_file())
+        self.assertTrue((out_dir / "proposal.json").is_file())
+        self.assertTrue((out_dir / "patch.diff").is_file())
+        # Default cycle folder numbering (M001, then M002) and flag guard on `run` (before `run` updates archive).
+        self.ham("meta", "propose", "--agent-cmd", agent)
+        self.assertTrue((self.ws.p("meta", "cycles", "M001") / "proposal.json").is_file())
+        self.ham("meta", "propose", "--agent-cmd", agent)
+        self.assertTrue((self.ws.p("meta", "cycles", "M002") / "proposal.json").is_file())
+        self.assertIn("only for `ham meta propose`", self.ham("meta", "run", out_dir, "--out", out_dir, code=2))
+        # Hand-off directly to `ham meta run` without edits.
+        ran = self.ham("meta", "run", out_dir)
+        self.assertIn("passed every step", ran)
+        self.assertIn("use 1 of 3", ran)
+
+    @quick
+    def test_validation_holdout_and_newer_items_are_not_in_manifest_or_readable(self):
+        # Put an external holdout dir outside /tmp when /var/tmp is writable so non-/tmp masking is tested too.
+        ext_parent = Path("/var/tmp") if Path("/var/tmp").is_dir() and os.access("/var/tmp", os.W_OK) else None
+        ext_tmp = tempfile.TemporaryDirectory(prefix="ham-meta-ext-", dir=ext_parent)
+        self.addCleanup(ext_tmp.cleanup)
+        repo_root = Path(ext_tmp.name).resolve() / "repo"
+        holdout_dir = Path(ext_tmp.name).resolve() / "holdout-secret"
+        holdout_dir.mkdir(mode=0o700)
+        harness(repo_root)
+        (repo_root / ".hamstercule").mkdir()
+        (repo_root / ".hamstercule" / "config.toml").write_text('[runner]\nwrap = "sh -c {cmd}"\n[meta]\n')
+        git(repo_root, "init", "-q")
+        (repo_root / ".git" / "info" / "exclude").write_text(".hamstercule/\n__pycache__/\n")
+        git(repo_root, "add", "-A")
+        git(repo_root, "commit", "-q", "-m", "base", env=IDENT)
+        ws = Workspace(repo_root)
+        turn(ws, holdout_dir=str(holdout_dir))
+        freeze(ws, where=str(holdout_dir))
+
+        (holdout_dir / "secret-holdout.txt").write_text("HOLDOUT_MARKER_999\n")
+        ws.write_text(ws.p("local", "secret-local.txt"), "LOCAL_MARKER_999\n")
+        ws.write_json(ws.p("board", "state.json"), {"version": 1, "tasks": {}, "items": {
+            "T101": {"state": "completed", "done": 100, "landed": "1" * 40},
+            "T200": {"state": "completed", "done": 200, "landed": "2" * 40},   # exactly at discovery_before
+            "T201": {"state": "completed", "done": 210, "landed": "3" * 40},
+            "T500": {"state": "working"},                                      # unsettled
+            "T901": {"state": "completed", "done": 300, "landed": "4" * 40}}})
+        for tid, body in (("T101", "DISC_OK"), ("T200", "BOUNDARY_SECRET_200"),
+                          ("T201", "VAL_SECRET_201"), ("T500", "OPEN_SECRET_500"), ("T901", "HOLDOUT_SECRET_901")):
+            ws.write_text(ws.p("board", tid, "report.md"), body + "\n")
+        ws.write_json(ws.p("library", "K001.json"), {
+            "id": "K001", "kind": "finding", "status": "superseded", "superseded_by": "K902",
+            "t": 100, "title": "Disc K001", "summary": "disc ok"})
+        ws.write_text(ws.p("library", "K001.md"), "DISC_LIB_OK\n")
+        ws.write_json(ws.p("library", "K902.json"), {
+            "id": "K902", "kind": "finding", "status": "open", "t": 250, "title": "Val K902", "summary": "VAL_LIB_250"})
+        ws.write_text(ws.p("library", "K902.md"), "VAL_LIB_250\n")
+        ws.write_json(ws.p("library", "K903.json"), {
+            "id": "K903", "kind": "finding", "status": "open", "t": 100,
+            "origin": {"task": "T901.do"}, "title": "Leak", "summary": "ORIGIN_SECRET"})
+        ws.write_text(ws.p("library", "K903.md"), "ORIGIN_SECRET\n")
+        ws.write_json(ws.p("library", "K904.json"), {
+            "id": "K904", "kind": "finding", "status": "open", "t": 100, "title": "Held", "summary": "WITHHELD_SECRET"})
+        ws.write_json(ws.p("library", "withheld.json"), ["K904"])
+        for row in (
+                {"t": 100, "event": "note", "text": "DISC_EVENT_OK"},
+                {"t": 150, "event": "note", "text": "early mention of T901 EVENT_LEAK"},
+                {"t": 150, "event": "meta_run", "text": "META_RUN_SECRET"},
+                {"t": 200, "event": "note", "text": "BOUNDARY_EVENT_200"},
+                {"t": 250, "event": "note", "text": "VAL_EVENT_250"}):
+            ws.append_jsonl(ws.p("events.jsonl"), row)
+        ws.append_jsonl(ws.p("messages", "team.jsonl"), {"t": 100, "from": "a", "text": "DISC_MSG_OK"})
+        ws.append_jsonl(ws.p("messages", "team.jsonl"), {"t": 150, "from": "a", "text": "task 901 MSG_LEAK"})
+        ws.append_jsonl(ws.p("messages", "team.jsonl"), {"t": 200, "from": "a", "text": "MSG_BOUNDARY_200"})
+        ws.append_jsonl(ws.p("messages", "T901.jsonl"), {"t": 120, "from": "a", "text": "T901_THREAD_SECRET"})
+        ws.append_jsonl(ws.p("messages", "to-maintainers.jsonl"), {"t": 100, "from": "hub", "text": "MAINT_SECRET"})
+        logs = ws.p("logs")
+        logs.mkdir()
+        (logs / "T101.do.1.json").write_text('{"ok": "DISC_LOG"}\n')
+        (logs / "T200.do.1.json").write_text('{"bad": "LOG_BOUNDARY_200"}\n')
+        (logs / "T901.do.1.json").write_text('{"bad": "LOG_HOLDOUT_901"}\n')
+        (repo_root / "after_cutoff.py").write_text("SECRET_COMMIT_FILE = 1\n")
+        git(repo_root, "add", "after_cutoff.py")
+        git(repo_root, "commit", "-q", "-m", "newer commit SECRET_COMMIT_MSG T901", env=IDENT)
+
+        parent_pid = os.getpid()
+        forbidden_paths = [
+            str(repo_root / ".hamstercule" / "local" / "secret-local.txt"),
+            str(holdout_dir / "secret-holdout.txt"),
+            str(holdout_dir / meta_replay.MANIFEST),
+            str(repo_root / ".hamstercule" / "board" / "T200" / "report.md"),
+            str(repo_root / ".hamstercule" / "board" / "T201" / "report.md"),
+            str(repo_root / ".hamstercule" / "board" / "T901" / "report.md"),
+            str(repo_root / ".hamstercule" / "board" / "T500" / "report.md"),
+            str(repo_root / ".hamstercule" / "logs" / "T901.do.1.json"),
+            str(repo_root / "after_cutoff.py"),
+            f"/proc/{parent_pid}/environ",
+            f"/proc/{parent_pid}/root{holdout_dir / 'secret-holdout.txt'}",
+        ]
+        secrets = [
+            "HOLDOUT_MARKER_999", "LOCAL_MARKER_999", "BOUNDARY_SECRET_200", "VAL_SECRET_201",
+            "OPEN_SECRET_500", "HOLDOUT_SECRET_901", "VAL_LIB_250", "ORIGIN_SECRET", "WITHHELD_SECRET",
+            "EVENT_LEAK", "META_RUN_SECRET", "BOUNDARY_EVENT_200", "VAL_EVENT_250", "MSG_LEAK",
+            "MSG_BOUNDARY_200", "T901_THREAD_SECRET", "MAINT_SECRET", "LOG_BOUNDARY_200", "LOG_HOLDOUT_901",
+            "SECRET_COMMIT_FILE", "SECRET_COMMIT_MSG", "T200", "T201", "T500", "T901", "K902", "K903", "K904",
+        ]
+        agent = self._script("probe_analyst.py", f'''
+import json, os, re, subprocess, sys
+from pathlib import Path
+
+for p in {forbidden_paths!r}:
+    try:
+        data = Path(p).read_bytes()
+    except (FileNotFoundError, PermissionError, OSError):
+        continue
+    raise AssertionError(f"leaked readable path: {{p}} ({{len(data)}} bytes)")
+
+r = subprocess.run(["git", "-C", {str(repo_root)!r}, "log", "--all"], capture_output=True, text=True)
+assert r.returncode != 0 or "SECRET_COMMIT_MSG" not in r.stdout, r.stdout
+
+disc = Path(os.environ["META_DISCOVERY"])
+prompt_match = re.search(r"Read (\\S+) ", " ".join(sys.argv[1:]))
+assert prompt_match, sys.argv[1:]
+blob = Path(prompt_match.group(1)).read_text()
+for top in (disc, Path.cwd()):
+    for f in top.rglob("*"):
+        if f.is_file() and ".git" not in f.parts:
+            blob += "\\n" + f.read_text(errors="replace")
+for s in {secrets!r}:
+    assert s not in blob, f"found forbidden token {{s!r}} in staged material"
+
+k1 = json.loads((disc / "library" / "K001.json").read_text())
+assert k1["status"] == "open" and "superseded_by" not in k1, k1
+assert "DISC_EVENT_OK" in (disc / "events.jsonl").read_text()
+assert "DISC_MSG_OK" in (disc / "messages" / "team.jsonl").read_text()
+assert "DISC_LOG" in (disc / "logs" / "T101.do.1.json").read_text()
+
+ctx = Path({SELECTOR!r})
+ctx.write_text(ctx.read_text().replace("FLOOR = 0.0", "FLOOR = 0.3", 1))
+out = Path(os.environ["META_OUT"])
+(out / "patch.diff").write_text(subprocess.check_output(["git", "diff", "--", {SELECTOR!r}], text=True))
+(out / "proposal.json").write_text(json.dumps({{
+    "hypothesis": "noise notes lower precision",
+    "trace_evidence": [{{"id": "T101", "finding": "DISC_OK"}}],
+}}))
+''')
+        out_dir = self.base_dir / "confined"
+        said = self.ham("meta", "propose", "--out", out_dir, "--agent-cmd", agent, at=repo_root)
+        self.assertIn("proposal written to", said)
+        self.assertNotRegex((out_dir / "manifest.json").read_text(), r"T90\d|T20\d|T500|K902|K903|K904")
+
+    def test_propose_without_sandbox_or_with_bad_output_and_without_freezing(self):
+        turn(self.ws)
+        # Unfrozen discovery-only history: T101 before cutoff, T201 at/after cutoff.
+        self.ws.write_json(self.ws.p("board", "state.json"), {"version": 1, "tasks": {}, "items": {
+            "T101": {"state": "completed", "done": 100, "landed": "a" * 40},
+            "T201": {"state": "completed", "done": 250, "landed": "b" * 40}}})
+        with mock.patch.object(drive, "probe_sandbox", return_value=drive.Probe(error="no bwrap")):
+            with self.assertRaisesRegex(HamError, "sandbox"):
+                meta_analyst.propose(Workspace(self.root), out_dir=self.base_dir / "no_sb", agent_cmd="true")
+        self.assertFalse((self.base_dir / "no_sb").exists())
+
+        bad_cite = self._script("bad_cite.py", f'''
+import json, os
+from pathlib import Path
+out = Path(os.environ["META_OUT"])
+(out / "patch.diff").write_text("--- a/{SELECTOR}\\n+++ b/{SELECTOR}\\n")
+(out / "proposal.json").write_text(json.dumps({{
+    "hypothesis": "cites future T201",
+    "trace_evidence": [{{"id": "T201", "finding": "guessed"}}],
+}}))
+''')
+        out_bad = self.base_dir / "bad_out"
+        self.assertIn("outside the discovery split", self.ham("meta", "propose", "--out", out_bad, "--agent-cmd", bad_cite, code=1))
+        self.assertTrue((out_bad / "manifest.json").is_file())
+        self.assertFalse((out_bad / "proposal.json").exists())
+        self.assertFalse((out_bad / "patch.diff").exists())
+        # Propose never froze manifest.json in holdout_dir.
+        self.assertFalse((self.root / DIR / meta_replay.MANIFEST).exists())
+
+        symlink_agent = self._script("symlink_out.py", '''
+import os
+from pathlib import Path
+out = Path(os.environ["META_OUT"])
+(out / "proposal.json").symlink_to("/etc/hosts")
+(out / "patch.diff").write_text("x")
+''')
+        out_sym = self.base_dir / "sym_out"
+        self.assertIn("invalid analyst output", self.ham("meta", "propose", "--out", out_sym, "--agent-cmd", symlink_agent, code=1))
+        self.assertFalse((out_sym / "proposal.json").exists())
 
 
 class Config(unittest.TestCase):

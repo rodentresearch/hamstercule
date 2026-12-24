@@ -1,10 +1,14 @@
-"""`ham meta`: is a proposed patch to the harness any better, and may it go on the board? Opt-in: `[meta] enabled`.
+"""`ham meta`: propose or score a patch to the harness itself, and may it go on the board? Opt-in: `[meta] enabled`.
 
-A proposal is a folder somebody already wrote: `patch.diff`, against ham/main, and `proposal.json`, why it should help.
-`run` carries it through everything that could refuse it and stops at the first step that does: the safety gate
-(meta_safety), replay on the validation split (meta_replay, Tier A then Tier B), the Pareto archive (meta_pareto), one
-use of the holdout, and `meta.promote`. Nothing here writes to ham/main: "board_pr" posts a task that is given to
-nobody before a person approves it, and the change made of it goes the way of every other.
+`propose` runs one confined analyst agent (`hamstercule/prompts/meta_analyst.md`) over a fresh, read-only discovery
+snapshot (items settled before `discovery_before`, selected Pareto parents, and bounded raw trace access via
+`lineage.read_trace`) and writes a folder with `manifest.json`, `proposal.json`, and `patch.diff` ready for `run`.
+It never runs the replay, never spends a holdout use, never posts a task, and never touches the project's files.
+
+`run` carries a proposal folder through everything that could refuse it and stops at the first step that does: the
+safety gate (meta_safety), replay on the validation split (meta_replay, Tier A then Tier B), the Pareto archive
+(meta_pareto), one use of the holdout, and `meta.promote`. Nothing here writes to ham/main: "board_pr" posts a task
+that is given to nobody before a person approves it, and the change made of it goes the way of every other.
 
 Nothing of a patch runs in this process. Tier A replays settings of the context selector this hub runs, and the ones a
 patch makes are read from its text (`_measured`): it is never imported, and never handed over as a function. A patch
@@ -24,17 +28,21 @@ import math
 import os
 import re
 import shlex
+import shutil
+import stat
 import statistics
+import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import board, context, meta_replay, meta_safety
+from . import board, context, drive, library, lineage, meta_replay, meta_safety, render, standing
 from .gates import HoldoutExhausted
-from .gitio import git, read_blobs, rev
-from .messages import label
+from .gitio import IDENT, git, git_rc, read_blobs, rev
+from .messages import defuse, label
 from .meta_pareto import HarnessVariant, ParetoArchive
 from .metrics import LOG_NAME
 from .ws import WS, HamError, globbed, when
@@ -45,6 +53,65 @@ NAMES = {name: key for key, name in meta_replay.SETTINGS.items()}   # context.py
 # know is a newcomer (standing.stage), so its tasks, and the changes made for them, wait for the run's owner.
 POSTER = "ham meta"
 MAX_WORDS = 4000            # characters of a proposal's own words, its evidence included
+MAX_PROPOSAL_BYTES = 128 * 1024
+MAX_PATCH_BYTES = 1024 * 1024
+MAX_TRACE_BYTES = 16 * 1024 * 1024
+MAX_TRACE_DEPTH = 3
+TRACE_EXTS = frozenset((".md", ".json", ".jsonl", ".txt", ".log", ".diff", ".err"))
+JSON_EXTS = frozenset((".json", ".jsonl"))
+_LOOSE_TASK = re.compile(r"(?i)\b(?:tasks?|t(?=[-_#]))[-_#* ]{0,4}(\d{3,})")
+_CYCLE_NAME = re.compile(r"M(\d+)$")
+_SYSTEM_DIRS = ("/usr", "/bin", "/lib", "/lib64", "/sbin", "/etc", "/dev", "/proc", "/sys")
+_GIT_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_INDEX_FILE", "PYTHONPATH", "PYTHONHOME",
+            "HAM_COPY_SOCKET", "HAM_EGRESS")
+_ANALYST_PROMPT = Path(__file__).resolve().parent / "prompts" / "meta_analyst.md"
+SCORABLE_NOTE = (
+    f"`ham meta run` scores only changes to `{SELECTOR}` (optionally alongside `hamstercule/prompts/*.md`). "
+    f"Inside `{SELECTOR}`, only the four top-level literal assignments may change: "
+    f"{', '.join(f'`{name}`' for name in NAMES)} "
+    f"(`WEIGHTING` must be one of {', '.join(repr(k) for k in context.WEIGHTINGS)}). "
+    "At least one of those four settings must change: a patch that changes prompts alone, edits any other code "
+    f"in `{SELECTOR}`, or touches any other file is refused by Tier A."
+)
+_TRACE_CLI = '''"""Bounded, fenced trace reader for the meta-analyst sandbox (uses lineage.read_trace)."""
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from hamstercule import lineage, render
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("path", help="path relative to the discovery trace directory")
+    ap.add_argument("--mode", choices=lineage.TRACE_MODES, default="tail")
+    ap.add_argument("--lines", type=int, default=120)
+    ap.add_argument("--pattern", default=None)
+    ap.add_argument("--max-bytes", type=int, default=65536)
+    a = ap.parse_args()
+    root = os.environ.get("META_DISCOVERY")
+    if not root:
+        print("META_DISCOVERY is not set", file=sys.stderr)
+        return 2
+    cap = max(1, min(int(a.max_bytes), 65536))
+    try:
+        got = lineage.read_trace(root, a.path, mode=a.mode, lines=a.lines, pattern=a.pattern, max_bytes=cap)
+    except (lineage.TraceRefused, FileNotFoundError, ValueError, OSError) as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    meta = {"path": got["path"], "truncated": got["truncated"], "total_bytes": got["total_bytes"]}
+    print(json.dumps(meta))
+    print(render.fenced("file", got["text"], path=got["path"]))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
 OFF = f"`ham meta` is off: `enabled = true` under [meta] in {WS}/config.toml turns it on (then `ham freeze`)"
 UNREADABLE = (SyntaxError, ValueError, TypeError, RecursionError, MemoryError)
 
@@ -613,3 +680,856 @@ def _uses_line(ws, m) -> str:
         return f"{most} of {most} uses left"
     return f"{budget.remaining} of {budget.max_uses} uses left" + (
         "" if budget.max_uses == most else f"; meta.holdout_max_uses = {most} now, so no proposal is tried on it")
+
+
+# --------------------------------------------------------------------------- proposing one patch
+
+def _defuse_obj(obj):
+    if isinstance(obj, str):
+        return defuse(obj)
+    if isinstance(obj, list):
+        return [_defuse_obj(x) for x in obj]
+    if isinstance(obj, dict):
+        return {defuse(str(k)): _defuse_obj(v) for k, v in obj.items()}
+    return obj
+
+
+def _open_regular(path: Path) -> tuple[int, os.stat_result]:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"{path} is not a regular file")
+        return fd, st
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _read_regular(path: Path, limit: int) -> bytes:
+    fd, st = _open_regular(path)
+    with os.fdopen(fd, "rb") as f:
+        if st.st_size > limit:
+            raise ValueError(f"{path.name} exceeds {limit} bytes")
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError(f"{path.name} exceeds {limit} bytes")
+    return data
+
+
+def _copy_defused_stream(src: Path, dst: Path, limit: int = MAX_TRACE_BYTES) -> bool:
+    """Copy a regular non-symlink file through `messages.defuse`, keeping valid JSON/JSONL and bounding size."""
+    try:
+        fd, st = _open_regular(src)
+    except (OSError, ValueError):
+        return False
+    if st.st_size > limit:
+        os.close(fd)
+        return False
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    total = 0
+    with os.fdopen(fd, "rb") as fin, open(dst, "w", encoding="utf-8") as fout:
+        for raw in fin:
+            total += len(raw)
+            if total > limit:
+                fout.close()
+                dst.unlink(missing_ok=True)
+                return False
+            fout.write(defuse(raw.decode("utf-8", errors="replace")))
+    return True
+
+
+def _write_fenced_file(src: Path, dst: Path, label_path: str, tag: str = "file", limit: int = MAX_TRACE_BYTES,
+                       **attrs) -> bool:
+    try:
+        text = _read_regular(src, limit).decode("utf-8", errors="replace")
+    except (OSError, ValueError):
+        return False
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if tag == "file":
+        dst.write_text(render.fenced("file", text, path=label_path, **attrs) + "\n", encoding="utf-8")
+    else:
+        dst.write_text(render.fenced(tag, text, **attrs) + "\n", encoding="utf-8")
+    return True
+
+
+def _id_hits(text: str) -> tuple[set[str], set[str]]:
+    said = meta_safety._plainer(text)
+    ids = {re.sub("[* ]", "", i) for i in meta_safety._ids(said)}
+    loose = {f"T{n}" for n in _LOOSE_TASK.findall(said)}
+    return ids, loose
+
+
+def _mentions_forbidden(obj, forbidden: frozenset[str]) -> bool:
+    if not forbidden:
+        return False
+    try:
+        text = obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False)
+    except (TypeError, ValueError):
+        text = str(obj)
+    ids, loose = _id_hits(text)
+    return bool((ids | loose) & forbidden)
+
+
+def _norm_id(value) -> str:
+    return re.sub(r"[-_#* ]", "", str(value or "")).upper()
+
+
+def _item_keys(item) -> tuple[str, str]:
+    ident = str(item.get("id") or "")
+    return ident, ident.partition("/")[0]
+
+
+def _discovery_data(ws, m, cutoff: float) -> tuple[list[dict], set[str], set[str], set[str], frozenset[str]]:
+    """Discovery items strictly before `cutoff`, without freezing splits or spending any holdout use.
+    Returns (items, task_ids, attempt_ids, round_ids, forbidden_ids)."""
+    where = meta_replay.private_dir(ws, m["holdout_dir"])
+    frozen = where / meta_replay.MANIFEST
+    forbidden: set[str] = set()
+    if frozen.exists():
+        val_cut = when(m["val_before"])
+        try:
+            cut = meta_replay._manifest(where, (cutoff, val_cut) if val_cut is not None else None)
+        except ValueError as e:
+            raise HamError(f"[meta] {e}") from None
+        if cut["discovery_before"] != cutoff:
+            raise HamError("meta.discovery_before differs from the split frozen in meta.holdout_dir")
+        items = [i for i in cut["discovery"] if meta_replay._finite(i.get("t")) and i["t"] < cutoff]
+        for row in cut["validation"] + cut["holdout"]:
+            for key in _item_keys(row):
+                if key:
+                    forbidden.add(_norm_id(key))
+    else:
+        all_items = history(ws, m["logs"])
+        items = [i for i in all_items if meta_replay._finite(i.get("t")) and i["t"] < cutoff]
+        kept_ids = {i["id"] for i in items}
+        for row in all_items:
+            if row["id"] not in kept_ids:
+                for key in _item_keys(row):
+                    if key:
+                        forbidden.add(_norm_id(key))
+
+    task_ids = {i["id"] for i in items if i["id"].startswith("T") and "/" not in i["id"]}
+    attempt_ids = {i["id"] for i in items if i["id"].startswith("R") and "/" in i["id"]}
+    round_ids = {k.partition("/")[0] for k in attempt_ids}
+
+    st = ws.read_json(ws.p("board", "state.json")) or {}
+    for tid in (st.get("items") or {}):
+        if tid not in task_ids:
+            forbidden.add(_norm_id(tid))
+    for e in ws.record():
+        if isinstance(e, dict) and e.get("slot") and isinstance(e.get("round"), int) and not isinstance(e.get("round"), bool):
+            ak = f"R{e['round']:03d}/{e['slot']}"
+            if ak not in attempt_ids:
+                forbidden.add(_norm_id(ak))
+                rk = ak.partition("/")[0]
+                if rk not in round_ids:
+                    forbidden.add(_norm_id(rk))
+    withheld = standing.named_withheld(ws)
+    for e in library.entries(ws):
+        eid = e.get("id")
+        if not eid:
+            continue
+        origin_task = str((e.get("origin") or {}).get("task") or "").split(".")[0]
+        if (eid in withheld or not meta_replay._finite(e.get("t")) or e["t"] >= cutoff
+                or (origin_task.startswith("T") and origin_task not in task_ids)
+                or (origin_task.startswith("R") and origin_task not in attempt_ids and origin_task not in round_ids)):
+            forbidden.add(_norm_id(eid))
+    # Never forbid a discovery item itself (e.g., if a round has one discovery attempt and one newer attempt,
+    # its specific attempt key stays forbidden while the round id itself is not).
+    for ident in (*task_ids, *attempt_ids, *round_ids):
+        forbidden.discard(_norm_id(ident))
+    return items, task_ids, attempt_ids, round_ids, frozenset(forbidden)
+
+
+def _pick_parents(ws, cutoff: float, forbidden: frozenset[str]) -> list[dict]:
+    """Select Pareto parents from the archive without modifying it, dropping any forbidden IDs."""
+    kept = Kept(ws)
+    if not kept.scored:
+        return []
+    archive = kept.archive()
+    if len(archive) == 0:
+        return []
+    mode = "crossover" if len(archive) >= 2 else "mutate"
+    seed = int(hashlib.sha256(f"{cutoff}:{len(kept.scored)}".encode()).hexdigest()[:8], 16)
+    selected = archive.select_parents(mode=mode, rng=seed)
+    out = []
+    for v in selected:
+        about = v.metadata if isinstance(v.metadata, dict) else {}
+        diff_text = None
+        diff_file = ws.p("meta", f"{v.variant_id}.diff")
+        if diff_file.exists():
+            try:
+                raw = _read_regular(diff_file, MAX_PATCH_BYTES).decode("utf-8", errors="replace")
+                if not _mentions_forbidden(raw, forbidden):
+                    diff_text = raw
+            except (OSError, ValueError):
+                diff_text = None
+        failures = [defuse(str(ft)) for ft in v.failure_traces if not _mentions_forbidden(ft, forbidden)]
+        hyp = str(about.get("hypothesis") or "")
+        if _mentions_forbidden(hyp, forbidden):
+            hyp = ""
+        change = [defuse(str(c)) for c in (about.get("change") or []) if not _mentions_forbidden(c, forbidden)]
+        out.append({
+            "variant_id": v.variant_id,
+            "patch_sha": v.patch_sha,
+            "parent_ids": [defuse(str(x)) for x in v.parent_ids if not _mentions_forbidden(x, forbidden)],
+            "val_metrics": dict(v.val_metrics),
+            "change": change,
+            "hypothesis": defuse(hyp),
+            "failure_traces": failures,
+            "diff_text": diff_text,
+        })
+    return out
+
+
+def _stage_repo(ws, base: str, dst: Path):
+    """Create a throwaway repo with a single orphan root commit holding only the base scorable files (no history)."""
+    rows = git(ws.root, "ls-tree", "-r", "-z", base, "--", SELECTOR, "hamstercule/prompts/", raw=True).split("\0")
+    scored = lambda path: (path == SELECTOR or globbed([meta_safety.PROMPTS], path)) and not meta_safety.denied(path)  # noqa: E731
+    ids = {path: about.split()[2] for about, _, path in (r.partition("\t") for r in rows if r) if scored(path)}
+    if SELECTOR not in ids:
+        raise HamError(f"this project has no {SELECTOR}: `ham meta` scores patches to Hamstercule itself")
+    blobs = read_blobs(ws.root, ids.values())
+    dst.mkdir(parents=True, exist_ok=True)
+    for path, sha in sorted(ids.items()):
+        target = dst / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(blobs[sha])
+    env = {**IDENT, "GIT_AUTHOR_DATE": "2000-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2000-01-01T00:00:00Z"}
+    git(dst, "init", "-q")
+    git(dst, "add", "-A")
+    git(dst, "commit", "-q", "-m", "base", env=env)
+
+
+def _stage_tools(dst: Path) -> Path:
+    """Copy bounded read-only trace inspection tools (`lineage.read_trace`) outside the repo root."""
+    pkg = dst / "hamstercule"
+    pkg.mkdir(parents=True, exist_ok=True)
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    src_pkg = Path(__file__).resolve().parent
+    for name in ("lineage.py", "messages.py", "render.py"):
+        shutil.copyfile(src_pkg / name, pkg / name)
+    cli_path = dst / "trace_cli.py"
+    cli_path.write_text(_TRACE_CLI, encoding="utf-8")
+    return cli_path
+
+
+def _task_scoped(row: dict, task_ids: set[str], attempt_ids: set[str], round_ids: set[str]) -> bool:
+    """False when an event row explicitly names a task/attempt/round outside discovery."""
+    for key in ("task", "item", "source"):
+        val = row.get(key)
+        if not isinstance(val, str) or not val.strip():
+            continue
+        head = val.strip().split(".")[0].split(":")[0]
+        if re.fullmatch(r"T\d+", head) and head not in task_ids:
+            return False
+        if re.fullmatch(r"R\d+/P\d+", head) and head not in attempt_ids:
+            return False
+        if re.fullmatch(r"R\d+", head) and head not in round_ids:
+            return False
+    return True
+
+
+def _write_json(path: Path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(_defuse_obj(obj), indent=2, ensure_ascii=False, allow_nan=False) + "\n",
+                    encoding="utf-8")
+
+
+def _stage_discovery(ws, m, cutoff: float, items: list[dict], task_ids: set[str], attempt_ids: set[str],
+                     round_ids: set[str], forbidden: frozenset[str], parents: list[dict],
+                     dst: Path) -> tuple[dict, str, str]:
+    """Write a read-only discovery-only snapshot under `dst`; return (manifest, parents_text, discovery_summary)."""
+    dst.mkdir(parents=True, exist_ok=True)
+    traces: dict[str, list[str]] = {
+        "board": [], "rounds": [], "logs": [], "library": [], "messages": [], "cases": [], "parents": [],
+    }
+    def add_trace(bucket: str, rel: str):
+        if rel not in traces[bucket]:
+            traces[bucket].append(rel)
+
+    # Filtered board state and discovery board task files/reports.
+    st = ws.read_json(ws.p("board", "state.json")) or {}
+    kept_board_items = {
+        tid: info for tid, info in (st.get("items") or {}).items()
+        if tid in task_ids and meta_replay._finite(info.get("done")) and info["done"] < cutoff
+        and not _mentions_forbidden(info, forbidden)
+    }
+    kept_tasks = {
+        tk: info for tk, info in (st.get("tasks") or {}).items()
+        if tk.partition(".")[0] in task_ids and not _mentions_forbidden(info, forbidden)
+    }
+    board_titles: dict[str, str] = {}
+    if kept_board_items or kept_tasks:
+        _write_json(dst / "board" / "state.json", {"version": 1, "items": kept_board_items, "tasks": kept_tasks})
+        add_trace("board", "board/state.json")
+    for tid in sorted(task_ids):
+        desc = ws.p("board", f"{tid}.json")
+        if desc.exists() and not desc.is_symlink():
+            try:
+                d = json.loads(_read_regular(desc, MAX_TRACE_BYTES))
+            except (OSError, ValueError):
+                d = None
+            if isinstance(d, dict) and not _mentions_forbidden(d, forbidden):
+                board_titles[tid] = str(d.get("title") or "")
+                _write_json(dst / "board" / f"{tid}.json", d)
+                add_trace("board", f"board/{tid}.json")
+        tdir = ws.p("board", tid)
+        if tdir.is_dir() and not tdir.is_symlink():
+            for cur, dirs, files in os.walk(tdir, followlinks=False):
+                rel_cur = Path(cur).relative_to(tdir)
+                if len(rel_cur.parts) >= MAX_TRACE_DEPTH:
+                    dirs[:] = []
+                dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (Path(cur) / d).is_symlink())
+                for name in sorted(files):
+                    src = Path(cur) / name
+                    ext = src.suffix.lower()
+                    if name.startswith(".") or src.is_symlink() or ext not in TRACE_EXTS:
+                        continue
+                    rel = (Path("board") / tid / rel_cur / name).as_posix()
+                    ok = (_copy_defused_stream(src, dst / rel) if ext in JSON_EXTS
+                          else _write_fenced_file(src, dst / rel, rel))
+                    if ok:
+                        add_trace("board", rel)
+
+    # Filtered round attempt directories (slot-level only, never round-level summaries that could cover newer slots).
+    for ak in sorted(attempt_ids):
+        rname, _, sname = ak.partition("/")
+        sdir = ws.p("rounds", rname, sname)
+        if sdir.is_dir() and not sdir.is_symlink():
+            for cur, dirs, files in os.walk(sdir, followlinks=False):
+                rel_cur = Path(cur).relative_to(sdir)
+                if len(rel_cur.parts) >= MAX_TRACE_DEPTH:
+                    dirs[:] = []
+                dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (Path(cur) / d).is_symlink())
+                for name in sorted(files):
+                    src = Path(cur) / name
+                    ext = src.suffix.lower()
+                    if name.startswith(".") or src.is_symlink() or ext not in TRACE_EXTS:
+                        continue
+                    rel = (Path("rounds") / rname / sname / rel_cur / name).as_posix()
+                    ok = (_copy_defused_stream(src, dst / rel) if ext in JSON_EXTS
+                          else _write_fenced_file(src, dst / rel, rel))
+                    if ok:
+                        add_trace("rounds", rel)
+
+    # Filtered record.jsonl (discovery attempts only).
+    rec_rows = []
+    for e in ws.record():
+        if not isinstance(e, dict) or not meta_replay._finite(e.get("t")) or e["t"] >= cutoff:
+            continue
+        if not e.get("slot") or not isinstance(e.get("round"), int) or isinstance(e.get("round"), bool):
+            continue
+        ak = f"R{e['round']:03d}/{e['slot']}"
+        if ak not in attempt_ids or _mentions_forbidden(e, forbidden):
+            continue
+        rec_rows.append(_defuse_obj(e))
+    if rec_rows:
+        (dst / "record.jsonl").write_text(
+            "".join(json.dumps(r, ensure_ascii=False, allow_nan=False) + "\n" for r in rec_rows), encoding="utf-8")
+        traces["record"] = "record.jsonl"
+
+    # Filtered events.jsonl (strictly < cutoff, no meta_run/meta_propose, no non-discovery tasks/ids).
+    ev_rows = []
+    for e in ws.read_jsonl(ws.p("events.jsonl")):
+        if not isinstance(e, dict) or not meta_replay._finite(e.get("t")) or e["t"] >= cutoff:
+            continue
+        if e.get("event") in ("meta_run", "meta_propose"):
+            continue
+        if not _task_scoped(e, task_ids, attempt_ids, round_ids) or _mentions_forbidden(e, forbidden):
+            continue
+        ev_rows.append(_defuse_obj(e))
+    if ev_rows:
+        (dst / "events.jsonl").write_text(
+            "".join(json.dumps(r, ensure_ascii=False, allow_nan=False) + "\n" for r in ev_rows), encoding="utf-8")
+        traces["events"] = "events.jsonl"
+
+    # Filtered ledger.jsonl (strictly < cutoff, no forbidden ids).
+    led_rows = []
+    for e in ws.ledger():
+        if not isinstance(e, dict) or not meta_replay._finite(e.get("t")) or e["t"] >= cutoff:
+            continue
+        origin = str(e.get("origin") or "")
+        if origin.startswith("R") and origin not in attempt_ids and origin.partition("/")[0] not in round_ids:
+            continue
+        if _mentions_forbidden(e, forbidden):
+            continue
+        led_rows.append(_defuse_obj(e))
+    if led_rows:
+        (dst / "ledger.jsonl").write_text(
+            "".join(json.dumps(r, ensure_ascii=False, allow_nan=False) + "\n" for r in led_rows), encoding="utf-8")
+        traces["ledger"] = "ledger.jsonl"
+
+    # Filtered library entries (exclude withheld, >= cutoff, non-discovery origin, forbidden mentions).
+    every = library.entries(ws)
+    withheld = standing.named_withheld(ws)
+    kept_lib = []
+    for raw_e in every:
+        eid = raw_e.get("id")
+        if not eid or eid in withheld or _norm_id(eid) in forbidden:
+            continue
+        if not meta_replay._finite(raw_e.get("t")) or raw_e["t"] >= cutoff:
+            continue
+        origin_task = str((raw_e.get("origin") or {}).get("task") or "").split(".")[0]
+        if origin_task.startswith("T") and origin_task not in task_ids:
+            continue
+        if origin_task.startswith("R") and origin_task not in attempt_ids and origin_task not in round_ids:
+            continue
+        e = context._as_of(dict(raw_e), every, cutoff)
+        if e.get("status") == "open":
+            e.pop("retired", None)
+            e.pop("superseded_by", None)
+        for live_key in ("helped", "hurt", "uses", "behind"):
+            e.pop(live_key, None)
+        md_path = ws.p("library", f"{eid}.md")
+        md_text = None
+        if md_path.exists() and not md_path.is_symlink():
+            try:
+                md_text = _read_regular(md_path, MAX_TRACE_BYTES).decode("utf-8", errors="replace")
+            except (OSError, ValueError):
+                md_text = None
+        if _mentions_forbidden(e, forbidden) or (md_text is not None and _mentions_forbidden(md_text, forbidden)):
+            continue
+        for ref_key in ("links", "supersedes"):
+            if isinstance(e.get(ref_key), list):
+                e[ref_key] = [x for x in e[ref_key] if not _mentions_forbidden(x, forbidden)]
+        kept_lib.append((e, md_text))
+    if kept_lib:
+        index_lines = ["# Discovery library index", ""]
+        for e, md_text in kept_lib:
+            eid = e["id"]
+            _write_json(dst / "library" / f"{eid}.json", e)
+            add_trace("library", f"library/{eid}.json")
+            if md_text is not None:
+                rel = f"library/{eid}.md"
+                (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+                (dst / rel).write_text(render.fenced("shared-entry", md_text, id=eid) + "\n", encoding="utf-8")
+                add_trace("library", rel)
+            index_lines.append(
+                f"- {eid} ({label(e.get('kind'))}, {label(e.get('status'))}): "
+                f"{label(e.get('title'), 120)} — {label(e.get('summary'), 200)}"
+            )
+        (dst / "library" / "INDEX.md").write_text(
+            render.fenced("shared-entries", "\n".join(index_lines)) + "\n", encoding="utf-8")
+        add_trace("library", "library/INDEX.md")
+
+    # Filtered messages (discovery task threads, team, to-<owner>; never to-maintainers).
+    mdir = ws.p("messages")
+    if mdir.is_dir() and not mdir.is_symlink():
+        for f in sorted(mdir.glob("*.jsonl")):
+            if f.is_symlink():
+                continue
+            stem = f.stem
+            if stem == "to-maintainers":
+                continue
+            if stem.startswith("T") and stem not in task_ids:
+                continue
+            if stem not in ("team",) and not stem.startswith(("to-", "T")):
+                continue
+            try:
+                raw_lines = _read_regular(f, MAX_TRACE_BYTES).decode("utf-8", errors="replace").splitlines()
+            except (OSError, ValueError):
+                continue
+            rows = []
+            for ln in raw_lines:
+                if not ln.strip():
+                    continue
+                try:
+                    msg = json.loads(ln)
+                except (ValueError, RecursionError):
+                    continue
+                if (isinstance(msg, dict) and meta_replay._finite(msg.get("t")) and msg["t"] < cutoff
+                        and not _mentions_forbidden(msg, forbidden)):
+                    rows.append(_defuse_obj(msg))
+            if rows:
+                rel = f"messages/{f.name}"
+                (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+                (dst / rel).write_text(
+                    "".join(json.dumps(r, ensure_ascii=False, allow_nan=False) + "\n" for r in rows), encoding="utf-8")
+                add_trace("messages", rel)
+
+    # Discovery task logs only (copied out of meta.logs without exposing source folder paths).
+    seen_logs: dict[str, int] = {}
+    for folder in m["logs"]:
+        ldir = ws.abs(folder)
+        if not ldir.is_dir():
+            continue
+        for f in sorted(ldir.glob("T*.json")):
+            if not LOG_NAME.fullmatch(f.name) or f.is_symlink():
+                continue
+            tid = f.name.partition(".")[0]
+            if tid not in task_ids:
+                continue
+            count = seen_logs.get(f.name, 0)
+            seen_logs[f.name] = count + 1
+            out_name = f.name if count == 0 else f"{count}_{f.name}"
+            rel = f"logs/{out_name}"
+            if _copy_defused_stream(f, dst / rel):
+                add_trace("logs", rel)
+
+    # Replay cases for discovery items that have one, stored out-of-line so manifest.json stays compact.
+    manifest_items = []
+    for item in items:
+        entry = {k: v for k, v in item.items() if k != "case"}
+        if isinstance(item.get("case"), dict) and not _mentions_forbidden(item["case"], forbidden):
+            rel = f"cases/{item['id']}.json"
+            _write_json(dst / rel, item["case"])
+            add_trace("cases", rel)
+            entry["has_case"] = True
+            entry["case_path"] = rel
+        else:
+            entry["has_case"] = False
+        manifest_items.append(_defuse_obj(entry))
+
+    # Selected Pareto parents and their fenced diffs/failures.
+    manifest_parents = []
+    parent_lines = []
+    for p in parents:
+        diff_rel = None
+        if p.get("diff_text") is not None:
+            diff_rel = f"parents/{p['variant_id']}.diff"
+            (dst / diff_rel).parent.mkdir(parents=True, exist_ok=True)
+            (dst / diff_rel).write_text(render.fenced("file", p["diff_text"], path=diff_rel) + "\n", encoding="utf-8")
+            add_trace("parents", diff_rel)
+        row = {k: v for k, v in p.items() if k != "diff_text"}
+        row["diff_path"] = diff_rel
+        manifest_parents.append(row)
+        parent_lines.append(
+            f"- {p['variant_id']} (change: {', '.join(p['change']) or 'none'}; "
+            f"val_metrics: {json.dumps(p['val_metrics'], sort_keys=True)}; "
+            f"diff: {diff_rel or 'unavailable'})"
+        )
+        if p["hypothesis"]:
+            parent_lines.append(f"  hypothesis: {p['hypothesis']}")
+        if p["failure_traces"]:
+            parent_lines.append("  failures: " + "; ".join(p["failure_traces"]))
+
+    graph = lineage.LineageGraph.from_records(rec_rows)
+    discovery_lines = []
+    if task_ids:
+        discovery_lines.append("Board tasks:")
+        for item in manifest_items:
+            if item["id"] in task_ids:
+                title = label(board_titles.get(item["id"], ""), 120)
+                extra = f" — {title}" if title else ""
+                discovery_lines.append(
+                    f"- {item['id']} ({item.get('state', 'unknown')}, t={item.get('t')}, "
+                    f"has_case={item['has_case']}){extra}"
+                )
+    if attempt_ids:
+        if discovery_lines:
+            discovery_lines.append("")
+        discovery_lines.append("Round attempts:")
+        discovery_lines.append(graph.summary_table(sorted(attempt_ids)))
+    if not discovery_lines:
+        discovery_lines.append("No discovery items.")
+
+    manifest = {
+        "version": 1,
+        "discovery_before": cutoff,
+        "discovery_before_utc": _day(cutoff),
+        "allow_paths": list(m["allow_paths"]),
+        "scorable": SCORABLE_NOTE,
+        "parents": manifest_parents,
+        "items": manifest_items,
+        "traces": traces,
+    }
+    _write_json(dst / "manifest.json", manifest)
+    parents_text = "\n".join(parent_lines) if parent_lines else "Archive is empty; start from the staged base files."
+    return manifest, parents_text, "\n".join(discovery_lines)
+
+
+def render_prompt(manifest: dict, discovery_dir: Path | str, trace_tool: Path | str, repo_dir: Path | str,
+                  out_dir: Path | str, parents_text: str, discovery_text: str) -> str:
+    """Render `hamstercule/prompts/meta_analyst.md`, fencing all member/agent text."""
+    return render.fill(_ANALYST_PROMPT.read_text(encoding="utf-8"), {
+        "scorable": manifest["scorable"],
+        "allow_paths": ", ".join(manifest.get("allow_paths") or []) or "none",
+        "manifest": str(Path(discovery_dir) / "manifest.json"),
+        "discovery_dir": str(discovery_dir),
+        "trace_tool": str(trace_tool),
+        "root": str(repo_dir),
+        "out_dir": str(out_dir),
+        "discovery_before": manifest["discovery_before_utc"],
+        "parents": render.fenced("file", parents_text, path="parents"),
+        "discovery_summary": render.fenced("member-notes", discovery_text),
+    })
+
+
+def _temp_root(ws, m) -> Path:
+    """Pick a temp directory outside `ws.root` and `meta.holdout_dir`."""
+    avoid = [Path(ws.root).resolve(), Path(ws.dir).resolve(), meta_replay.private_dir(ws, m["holdout_dir"]).resolve()]
+    cand = Path(tempfile.gettempdir()).resolve()
+    if any(cand == a or cand.is_relative_to(a) for a in avoid):
+        cand = Path("/tmp").resolve()
+    return Path(tempfile.mkdtemp(prefix="ham-meta-propose-", dir=cand)).resolve()
+
+
+def _hide_paths(ws, m, stage_root: Path, h) -> list[Path]:
+    """Paths that the analyst sandbox must never read, deduplicated so nested paths do not leak subfolder names."""
+    raw: list[Path] = [Path(ws.root), Path(ws.dir), ws.p("local"), meta_replay.private_dir(ws, m["holdout_dir"])]
+    rc, common, _ = git_rc(ws.root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if rc == 0 and common.strip():
+        raw.append(Path(common.strip()))
+    rc, wt_out, _ = git_rc(ws.root, "worktree", "list", "--porcelain")
+    if rc == 0:
+        for ln in wt_out.splitlines():
+            if ln.startswith("worktree "):
+                raw.append(Path(ln[len("worktree "):].strip()))
+    for folder in m["logs"]:
+        raw.append(ws.abs(folder))
+
+    state_dirs = [p.resolve() for spec in h.state for p in drive.expand(spec)]
+    home = Path.home().resolve()
+    sys_dirs = [Path(d) for d in _SYSTEM_DIRS]
+    expanded = []
+    for p in raw:
+        for q in (Path(os.path.normpath(p)), p.resolve()):
+            if str(q) == "/" or q == home:
+                continue
+            if any(q == s or s.is_relative_to(q) for s in sys_dirs):
+                continue
+            if stage_root == q or stage_root.is_relative_to(q) or q.is_relative_to(stage_root):
+                continue
+            if any(sd == q or sd.is_relative_to(q) for sd in state_dirs):
+                continue
+            expanded.append(q)
+    # Deduplicate and drop paths already strictly below another hidden path.
+    unique = sorted(dict.fromkeys(expanded), key=lambda p: (len(p.parts), str(p)))
+    kept: list[Path] = []
+    for p in unique:
+        if not any(p != prev and p.is_relative_to(prev) for prev in kept):
+            kept.append(p)
+    return kept
+
+
+def _inside_any(path: Path, roots: list[Path]) -> bool:
+    for r in roots:
+        if path == r or path.is_relative_to(r):
+            return True
+    return False
+
+
+def _analyst_seen(base: list[str], args: list[str], h, hide: list[Path]) -> list[Path]:
+    """Host binaries/scripts needed to launch the analyst, excluding anything inside `hide`."""
+    candidates: list[Path] = [p for p in drive.installed(base[0])]
+    if h.custom:
+        for w in args:
+            if w and w.startswith("/") and "\x00" not in w:
+                p = Path(w)
+                if p.exists() and not p.is_dir():
+                    candidates.append(p)
+    out = []
+    for p in dict.fromkeys(candidates):
+        if _inside_any(p, hide) or _inside_any(p.resolve(), hide):
+            continue
+        out.append(p.resolve() if p.is_symlink() else p)
+    return list(dict.fromkeys(out))
+
+
+def _meta_sandbox(ws, m, h, base: list[str], args: list[str], stage_root: Path, stage_repo: Path,
+                  stage_discovery: Path, stage_tools: Path, stage_out: Path, copy: Path | None,
+                  scratch: Path | None) -> tuple[list[str], list[Path]]:
+    """Confine the analyst over the staged discovery snapshot, hiding the real repo, local/, holdout_dir and logs."""
+    hide = _hide_paths(ws, m, stage_root, h)
+    seen = _analyst_seen(base, args, h, hide)
+    pins = [stage_repo / ".git"] if (stage_repo / ".git").exists() else []
+    read = [*seen, stage_discovery, stage_tools]
+    if sys.platform == "darwin":
+        prefix = drive.seatbelt(stage_repo, read, [stage_out], pins, h)
+        # Insert explicit read/write/clone denies for hidden paths before any /usr/bin/env suffix.
+        rules = [prefix[2]]
+        parents = []
+        for p in hide:
+            both = list(dict.fromkeys([p.parent.resolve() / p.name if p.parent.exists() else p, p.resolve()]))
+            words = " ".join(f'(subpath {json.dumps(str(q), ensure_ascii=False)})' for q in both)
+            rules.append(f"(deny file-read* file-write* {words})")
+            rules.append(f"(if (defined? 'file-clone) (deny file-clone {words}))")
+            for q in both:
+                parents.extend(d for d in q.parents if d.name)
+        for d in list(dict.fromkeys(parents)):
+            rules.append(f"(if (defined? 'file-clone) (deny file-clone (literal {json.dumps(str(d), ensure_ascii=False)})))")
+        prefix[2] = "\n".join(rules)
+        return prefix, hide
+
+    prefix = drive.sandbox(stage_repo, read, [stage_out], pins, config=copy, h=h, scratch=scratch)
+    already = drive.hidden(Path.home())
+    mask: list[str] = []
+    for p in hide:
+        if any(p != hd and p.is_relative_to(hd) for hd in already):
+            continue
+        if p.is_dir() and not p.is_symlink():
+            mask += ["--tmpfs", str(p)]
+        elif p.is_file() and not p.is_symlink():
+            mask += ["--ro-bind", "/dev/null", str(p)]
+    # Insert masks right before mounting stage_discovery so no earlier bind can re-expose a hidden path.
+    needle = ["--ro-bind", str(stage_discovery), str(stage_discovery)]
+    for i in range(len(prefix) - 2):
+        if prefix[i:i + 3] == needle:
+            prefix[i:i] = mask
+            break
+    else:
+        raise HamError("internal error: could not place sandbox masks before discovery mount")
+    return prefix, hide
+
+
+def _analyst_env(h, stage_repo: Path, stage_discovery: Path, stage_out: Path, trace_tool: Path,
+                 hide: list[Path]) -> dict:
+    env = drive.agent_env(h, stage_repo, sandboxed=True)
+    for k in _GIT_ENV:
+        env.pop(k, None)
+    if "PATH" in env:
+        env["PATH"] = os.pathsep.join(
+            entry for entry in env["PATH"].split(os.pathsep)
+            if entry and not _inside_any(Path(entry), hide) and not _inside_any(Path(entry).resolve(), hide)
+        )
+    env.update({
+        "META_MANIFEST": str(stage_discovery / "manifest.json"),
+        "META_DISCOVERY": str(stage_discovery),
+        "META_OUT": str(stage_out),
+        "META_TRACE": str(trace_tool),
+    })
+    return env
+
+
+def _choose_out_dir(ws, m, out_dir) -> Path:
+    if out_dir is None:
+        cycles = ws.p("meta", "cycles")
+        nums = [int(mt[1]) for p in cycles.iterdir() if p.is_dir() and (mt := _CYCLE_NAME.fullmatch(p.name))] \
+            if cycles.is_dir() else []
+        return cycles / f"M{(max(nums, default=0) + 1):03d}"
+    target = Path(out_dir).expanduser()
+    resolved = (Path.cwd() / target).resolve() if not target.is_absolute() else target.resolve()
+    avoid = [ws.p("local").resolve(), meta_replay.private_dir(ws, m["holdout_dir"]).resolve(),
+             (ws.root / ".git").resolve()]
+    if any(resolved == a or resolved.is_relative_to(a) for a in avoid) or resolved in (
+            Path(ws.root).resolve(), Path(ws.dir).resolve()):
+        raise HamError(f"output folder {out_dir} must not lie inside {WS}/local/, meta.holdout_dir or .git")
+    if (resolved / "proposal.json").exists() or (resolved / "patch.diff").exists():
+        raise HamError(f"{out_dir} already holds a proposal.json or patch.diff: pick a new folder")
+    return resolved
+
+
+def _collect_output(stage_out: Path, known: set[str], forbidden: frozenset[str], scratch: Path) -> tuple[bytes, bytes, Proposal]:
+    """Read and validate the agent's proposal.json and patch.diff without trusting symlinks or oversized files."""
+    prop_bytes = _read_regular(stage_out / "proposal.json", MAX_PROPOSAL_BYTES)
+    patch_bytes = _read_regular(stage_out / "patch.diff", MAX_PATCH_BYTES)
+    patch_text = patch_bytes.decode("utf-8")
+    if not patch_text.strip():
+        raise HamError("patch.diff is empty")
+    check_dir = scratch / "validate"
+    check_dir.mkdir(parents=True, exist_ok=True)
+    (check_dir / "proposal.json").write_bytes(prop_bytes)
+    (check_dir / "patch.diff").write_bytes(patch_bytes)
+    proposal = read(check_dir)
+    ids, loose = _id_hits(_words(proposal))
+    bad_tr = {i for i in ids if i[0] != "K"} - known
+    bad_forb = (ids | loose) & forbidden
+    if bad_tr or bad_forb:
+        raise HamError("proposal.json cites an item outside the discovery split")
+    return prop_bytes, patch_bytes, proposal
+
+
+def propose(ws, out_dir=None, *, harness=None, agent_cmd=None, timeout=None, out=print) -> dict:
+    """Run one confined meta-analyst cycle and write `manifest.json`, `proposal.json` and `patch.diff` to `out_dir`
+    (default: `.hamstercule/meta/cycles/M###`). Never runs replay, never spends a holdout use, never posts a task, and
+    never changes the project's files."""
+    m = ws.cfg["meta"]
+    if not m["enabled"]:
+        raise HamError(OFF)
+    cutoff = when(m["discovery_before"])
+    if cutoff is None:
+        raise HamError("meta.discovery_before is not set: it says which settled items the analyst may read")
+    drive.need_sandbox()
+    h = drive.harness(harness, agent_cmd)
+    base, args = drive.flags(ws, h)
+    args = drive.trusted(args, h)
+    drive.refuse_root(h, args)
+    target = _choose_out_dir(ws, m, out_dir)
+    limit = float(ws.cfg["drive"]["task_timeout"] if timeout is None else timeout)
+    if not meta_replay._finite(limit) or limit <= 0:
+        raise HamError("timeout must be a positive number of seconds")
+
+    with _alone(ws):
+        target = _choose_out_dir(ws, m, out_dir)
+        base_rev = rev(ws.root, board.MAIN) or rev(ws.root, "HEAD")
+        if not base_rev:
+            raise HamError("this repository has no commit yet")
+        items, task_ids, attempt_ids, round_ids, forbidden = _discovery_data(ws, m, cutoff)
+        if not items:
+            raise HamError(f"no items settled before {_day(cutoff)}: nothing in the discovery split to analyze")
+        parents = _pick_parents(ws, cutoff, forbidden)
+        known = {x for i in items for x in (i["id"], i["id"].partition("/")[0])}
+
+        stage_root = _temp_root(ws, m)
+        try:
+            stage_repo = stage_root / "repo"
+            stage_discovery = stage_root / "discovery"
+            stage_tools = stage_root / "tools"
+            stage_out = stage_root / "out"
+            stage_host = stage_root / "host"
+            for d in (stage_out, stage_host):
+                d.mkdir(parents=True, exist_ok=True)
+            _stage_repo(ws, base_rev, stage_repo)
+            trace_tool = _stage_tools(stage_tools)
+            manifest, parents_text, discovery_text = _stage_discovery(
+                ws, m, cutoff, items, task_ids, attempt_ids, round_ids, forbidden, parents, stage_discovery)
+            target.mkdir(parents=True, exist_ok=True)
+            (target / "manifest.json").write_bytes((stage_discovery / "manifest.json").read_bytes())
+
+            prompt_text = render_prompt(
+                manifest, stage_discovery, trace_tool, stage_repo, stage_out, parents_text, discovery_text)
+            prompt_file = stage_tools / "prompt.md"
+            prompt_file.write_text(prompt_text, encoding="utf-8")
+
+            base, args = drive.connectors_off(h, base, args, stage_repo)
+            copy = stage_host / f"{h.name}.meta.json" if h.copies else None
+            scratch = stage_host / f"{h.name}.meta.scratch" if h.scratch else None
+            prefix, hide = _meta_sandbox(
+                ws, m, h, base, args, stage_root, stage_repo, stage_discovery, stage_tools, stage_out, copy, scratch)
+            env = _analyst_env(h, stage_repo, stage_discovery, stage_out, trace_tool, hide)
+            task = {"id": target.name, "attempt": 1, "role": "meta_analyst",
+                    "prompt_file": str(prompt_file), "prompt": f"Read {prompt_file} and follow it exactly."}
+            words = drive.first_words(h, task)
+            cmd = [*prefix, *drive.command(h, base, args, words)]
+            if sys.platform.startswith("linux"):
+                drive.guard_self()
+
+            out_log, err_log = stage_host / "analyst.out", stage_host / "analyst.err"
+            timed_out = False
+            with open(out_log, "xb") as fo, open(err_log, "xb") as fe:
+                try:
+                    p = subprocess.Popen(cmd, cwd=stage_repo, stdout=fo, stderr=fe, env=env,
+                                         stdin=subprocess.DEVNULL, start_new_session=True)
+                except OSError as e:
+                    raise HamError(f"cannot start analyst agent {base[0]!r}: {e}") from None
+                try:
+                    p.wait(timeout=limit)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                finally:
+                    drive.end_tree(p.pid)
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        p.wait(timeout=10)
+            if timed_out or p.returncode != 0:
+                tail = defuse(err_log.read_text(errors="replace")[-1000:].strip())
+                why = f"timed out after {limit:g}s" if timed_out else f"exited {p.returncode}"
+                msg = f"analyst agent {why}" + (f": {tail}" if tail else "")
+                out(msg)
+                return {"ok": False, "folder": str(target), "manifest": str(target / "manifest.json"),
+                        "error": msg, "patch": None}
+            try:
+                prop_bytes, patch_bytes, proposal = _collect_output(stage_out, known, forbidden, stage_host)
+            except (HamError, OSError, ValueError) as e:
+                msg = f"invalid analyst output: {e}"
+                out(msg)
+                return {"ok": False, "folder": str(target), "manifest": str(target / "manifest.json"),
+                        "error": msg, "patch": None}
+            (target / "proposal.json").write_bytes(prop_bytes)
+            (target / "patch.diff").write_bytes(patch_bytes)
+            out(f"proposal written to {target} (patch {proposal.sha[:12]}): run `ham meta run {target}` to score it")
+            return {"ok": True, "folder": str(target), "manifest": str(target / "manifest.json"),
+                    "error": None, "patch": proposal.sha}
+        finally:
+            shutil.rmtree(stage_root, ignore_errors=True)

@@ -1754,8 +1754,9 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     run with, each in a sandbox of its own, and how many at once as things stand when one is asked for (see
     WorkerCopies). None, as for every other node: a copy runs with the worker's own program, `copy_limit` at once.
     A run that quits as it starts because its model has no such effort (unsupported_effort) is run once more, in what
-    is left of the same time, with the highest effort below it that the program named. `lowered` is that effort, in
-    the program's own word, and marks the second run: there is no third."""
+    is left of the same time, with the highest effort below it that the program named, or with no effort flag when the
+    model takes no effort at all (NO_EFFORT). `lowered` is that effort, in the program's own word (or NO_EFFORT), and
+    marks the second run: there is no third."""
     egress_mode(box)                    # a refusal, before anything is made
     h = h or HARNESSES["claude"]
     cfg = ws.cfg["drive"]
@@ -1773,7 +1774,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
             scratch = Path(keep) / f"{h.name}.{task['id']}.{task['attempt']}.scratch"
         cache = task_cache(keep, task["id"]) if keep else None
     model, effort = task_model(h, task)
-    effort = lowered or effort
+    effort = None if lowered == NO_EFFORT else (lowered or effort)
     resumed = bool(streaming and resume and h.resume)
     line = h.resume if resumed else (h.streamed or h.run) if streaming else h.run
     session = resume if resumed else str(uuid.uuid4()) if "{session}" in line else None
@@ -1921,7 +1922,7 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
                 # headless): its result's status says how the turn ended.
                 status = str(reader.status or "") if reader is not None and h.stream == "agy" else ""
                 ok = rc == 0 and not limited and not login and (not status or status.upper() == "SUCCESS")
-                if (effort and h.effort and not lowered and not limited and not login and (not ok or _failed(evs, rc))
+                if (effort and h.effort and lowered is None and not limited and not login and (not ok or _failed(evs, rc))
                         and time.time() - t0 < QUICK and not (stop is not None and stop.is_set())
                         and not (reader is not None and reader.activity.total) and not called_tools(evs)):
                     lower = unsupported_effort(out, err, effort)
@@ -1954,8 +1955,12 @@ def run_task(ws, task, logs=None, stop=None, h: Harness | None = None, activity=
     done.log, done.model, done.program = log, reported, h
     done.ran_model, done.effort = ran_model, effort
     done.shut_out = list(dict.fromkeys((way.shut_out() if way else []) + (pool.shut_out if pool else [])))
-    if lower:
-        print(f"  {task['id']}: its model has no effort {effort!r}; trying once more with {lower!r}", flush=True)
+    if lower is not None:
+        if lower == NO_EFFORT:
+            print(f"  {task['id']}: its model takes no effort setting; trying once more with no effort flag",
+                  flush=True)
+        else:
+            print(f"  {task['id']}: its model has no effort {effort!r}; trying once more with {lower!r}", flush=True)
         if watch is not None:
             watch.again()
         first, done = done, run_task(ws, task, logs, stop, h, activity, steer, resume, started, t0 + limit, copies, box,
@@ -2452,12 +2457,19 @@ def login_needed(out, err, code, evs=None) -> str | None:
 
 
 EFFORT_ORDER = ("low", "medium", "high", "xhigh", "max")
+NO_EFFORT = "none"  # returned by unsupported_effort when the model takes no effort flag at all
 QUICK = 30          # seconds: a run that ended sooner, with no tool call, may have been refused its effort as it started
 EFFORT_REFUSED = re.compile(r"\bhas no\b|\bno such\b|\binvalid\b|\bunsupported\b|\bunknown\b|\bunrecogni[sz]ed\b|"
                             r"\bnot (a )?(supported|available|valid|allowed|recogni[sz]ed)\b|"
                             r"\b(does not|doesn't) support\b|\bmust be\b", re.I)
 EFFORT_LIST = re.compile(r"\b(?:available|supported|supports|valid|allowed|possible|accepted|expected|choose from|one of|"
                          r"must be)\b[\s:=(\[{]*((?:[^()\[\]{};.\n]|\.(?=\w))+)", re.I)
+EFFORT_NONE = re.compile(
+    r"(?:(?<!\w)--?(?:effort|thinking)\b|\b(?:effort|thinking)(?:\s+(?:level|flag|setting|param(?:eter)?|mode))?)\s+"
+    r"(?:is\s+)?(?:not\s+(?:supported|allowed|available|applicable)|unsupported)\b"
+    r"|\b(?:does\s+not|doesn't)\s+support\s+(?:(?<!\w)--?(?:effort|thinking)\b|(?:reasoning\s+)?(?:effort|thinking)\b)",
+    re.I,
+)
 
 
 def _efforts_named(text) -> set:
@@ -2475,10 +2487,11 @@ def _efforts_named(text) -> set:
 
 
 def unsupported_effort(out, err, requested) -> str | None:
-    """The effort to try instead when a program refused `requested` as it started and named the efforts its model has
-    (Antigravity: `has no "max" effort (available: low, medium, high, xhigh)`): the highest of them below
-    `requested`, or None when there is none or the error is another. Read from the same places as login_needed: stderr,
-    the error and result events, and what stdout holds beside JSON."""
+    """The effort to try instead when a program refused `requested` as it started: if it named the efforts its model
+    has (Antigravity: `has no "max" effort (available: low, medium, high, xhigh)`), the highest of them below
+    `requested`, or None when there is none; if it said the model takes no effort at all (Antigravity: `--effort is not
+    supported for model "flash"`), NO_EFFORT; otherwise None. Read from the same places as login_needed: stderr, the
+    error and result events, and what stdout holds beside JSON."""
     if requested not in EFFORT_ORDER:
         return None
     evs = events(out)
@@ -2488,7 +2501,9 @@ def unsupported_effort(out, err, requested) -> str | None:
     for lines in ((err or "")[-4000:].splitlines(), plain):     # some name the values a line or two below the error
         texts += lines + ["\n".join(lines[i:i + 3]) for i in range(len(lines))]
     named = next(filter(None, map(_efforts_named, texts)), set())
-    return next((e for e in reversed(EFFORT_ORDER[:EFFORT_ORDER.index(requested)]) if e in named), None)
+    if named:
+        return next((e for e in reversed(EFFORT_ORDER[:EFFORT_ORDER.index(requested)]) if e in named), None)
+    return NO_EFFORT if any(EFFORT_NONE.search(t) for t in texts) else None
 
 
 def called_tools(evs) -> bool:
