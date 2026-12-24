@@ -1,0 +1,2 @@
+{"id": "T071#1", "thread": "T071", "from": "hub", "kind": "outside-scope", "text": "The change touches 2 file(s) outside the scope the task declared (hamstercule/board.py, hamstercule/library.py, tests/test_empty_lessons.py): tests/test_handoffs.py, tests/test_newcomer_stream.py.", "t": 1798081239}
+{"id": "T071#2", "thread": "T071", "from": "hub", "kind": "hot", "text": "The change touches code every input passes through (board.hot): hamstercule/board.py. It is checked on its own.", "t": 1798081239}
