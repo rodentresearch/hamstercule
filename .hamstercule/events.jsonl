@@ -4420,3 +4420,5 @@
 {"t": 1798075848, "event": "compute_job", "job": "J6226f1bf5558", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": true, "task": "T058.do"}
 {"t": 1798075849, "event": "compute_job", "job": "Jf8e531785685", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": true, "task": "T058.do"}
 {"t": 1798075851, "event": "compute_job", "job": "Jaa1f298e345f", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": true, "task": "T058.do"}
+{"t": 1798075854, "event": "compute_job", "job": "J1f43a012a480", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": true, "task": "T058.do"}
+{"t": 1798075854, "event": "compute_job", "job": "J998e36675b98", "by": "Pommedeterre08314-d1061c99", "gpu": false, "heavy": true, "task": "T058.do"}
