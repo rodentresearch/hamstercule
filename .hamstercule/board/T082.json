@@ -1,0 +1,16 @@
+{
+ "id": "T082",
+ "title": "A ham command never finds the node's copy of the state half replaced",
+ "body": "A `ham` command run in a joined clone fails now and then because the node is replacing its copy of the run's state at that moment.\n\nSeen on 24 December, while `ham agent` took a task: `ham task add` ended with `ham: cannot read .../.ham-node/state/.hamstercule/config.toml: [Errno 2] No such file or directory`, and the task was not posted. The same command worked seconds later. The agents' own `ham` commands in a worktree can meet it too where they read the node's `state` folder.\n\nWhy: `Node.materialise(dest, clean=True)` (hamstercule/node.py) clears `dest/.hamstercule` and then unpacks the archive into it, so for that time the folder is missing or half there. No reader waits: `Workspace(self.dir / \"state\")` is opened in several places. Reproduced in a scratch folder with this run's state: 14 refreshes in 12 s with a reader opening the workspace all the time, and 814 of 1549 reads failed with that error (that is a stress test, not how often it happens in use).\n\nWanted: whoever opens the node's `state` folder gets the old copy or the new one, whole. Unpacking beside it and swapping by rename is the likely way. A folder that is not empty cannot be renamed over, so there is still a short gap between two renames: close it with a short retry in the reader, a link that is replaced atomically, or the lock the node has already, whichever is smallest. Two processes may refresh at once, and one killed halfway must leave a state that the next one repairs, with no folders left behind for good. Files that are only in the local copy must be treated as now.\n\nLeave alone the calls that unpack into a task's worktree without `clean`. Test with a thread that reads while another refreshes, and with a refresh that fails halfway: the old copy must still be readable.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798126306,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/node.py",
+  "tests/test_state_swap.py"
+ ],
+ "difficulty": "medium"
+}

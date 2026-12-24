@@ -1,0 +1,15 @@
+{
+ "id": "T082.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T082/report.md"
+ },
+ "ctx": {
+  "item": "T082",
+  "part": "do",
+  "kind": "do",
+  "title": "A ham command never finds the node's copy of the state half replaced",
+  "difficulty": "medium"
+ }
+}
