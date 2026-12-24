@@ -1,0 +1,14 @@
+[
+ {
+  "title": "test_cap_and_task_end_stop_running_copies can fail on any change: it may read `pid` before it is written",
+  "sentence": "When the check `tests` fails only in tests/test_agents.py:115 with `invalid literal for int() with base 10: ''`, do not look for the cause in your change: say so and hand it in again.",
+  "content": "The test waits until the file `pid` exists and reads it at once, but the fake agent's `Path.write_text` creates the file empty and fills it a moment later. It sent T046 back once (1 of 1,799 tests, job J635b589629be) though that change touches neither the test nor drive.py. test_worker_exit_cleans_up_its_unfinished_copy, just above it, has the same gap. The fix is to wait until the file has text in it.",
+  "pitfall": true
+ },
+ {
+  "title": "`git cherry-pick -n` of an earlier attempt fails in a sandboxed worktree: `.git` is read-only",
+  "sentence": "Bring an earlier attempt in with `git diff $(git merge-base HEAD COMMIT) COMMIT | git apply` instead of the `git cherry-pick -n COMMIT` that the task file suggests.",
+  "content": "cherry-pick has to lock the index, which is under the clone's .git, and ends with `Unable to create '.../index.lock': Read-only file system`. `git apply` without --index writes only the worktree's own files. Run it with --check first: it says where the change no longer fits.",
+  "pitfall": true
+ }
+]
