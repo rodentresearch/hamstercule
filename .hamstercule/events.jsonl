@@ -5064,3 +5064,4 @@
 {"t": 1798131184, "event": "agent_measure", "task": "T079.do", "node": "Pommedeterre08314-d1061c99", "v": 3, "run": "441af8c8842c", "seq": 5, "program": "agy", "elapsed_ms": 308798, "ended": true, "status": "", "calls": 72, "child": 0, "failed": 0, "kinds": {"read": 47, "search": 13, "edit": 6, "run": 0, "other": 0, "unknown": 4, "mixed": 2}, "contains": {"read": 49, "search": 15, "edit": 6, "run": 0}, "first_edit_attempt_ms": 190737, "first_edit_ms": 190737, "before_edit": {"calls": 63, "read": 48, "search": 14, "run": 0}}
 {"t": 1798131186, "event": "context_used", "task": "T079.do", "attempt": 1, "shown": ["K029", "K019", "K005"], "used": []}
 {"t": 1798131186, "event": "lease_released", "task": "T079.do", "node": "Pommedeterre08314-d1061c99", "why": "this node is stopping"}
+{"t": 1798131261, "event": "upstream_landed", "branch": "main", "commit": "56abed3e2c1f49a55de428be0e75798d4ee1c85f"}
