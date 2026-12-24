@@ -131,7 +131,7 @@ PLAIN = {
     # commands
     **dict.fromkeys(("cmd_init", "cmd_cluster", "cmd_executor", "cmd_launch", "cmd_adopt", "cmd_doctor", "cmd_freeze",
                      "cmd_baseline", "cmd_up", "cmd_direction", "cmd_extend", "cmd_stop", "cmd_resume", "cmd_hub",
-                     "cmd_login", "cmd_join", "cmd_agent", "cmd_egress", "cmd_hooks"), PERSON),
+                     "cmd_login", "cmd_join", "cmd_agent", "cmd_egress", "cmd_hooks", "cmd_meta"), PERSON),
     "cmd_metrics": PERSON + ": counts by owner and agent program",
     "cmd_work": OWN + ": ids, paths, the problems of its hand-in",
     "cmd_share": OWN + ": ids",

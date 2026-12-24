@@ -377,6 +377,57 @@ host_wait_minutes = 5
 # node_jobs = 0                # jobs one node may have queued or running at once in this run, the hub's own checks and
 #                              # evaluations exempt. 0: no limit
 
+[meta]
+# For a run whose project is Hamstercule itself: is a proposed patch to the harness any better than what is there?
+# `ham meta run FOLDER`, on the hub machine, takes a proposal somebody wrote: patch.diff, as `git diff` writes it,
+# against ham/main, and proposal.json, {"hypothesis": "why it should help"} and, if there are any, "parent_ids":
+# ["H..."] and "trace_evidence": [{"id": "T...", "finding": "..."}]. It stops at the first step that refuses it:
+#   1. the safety gate (meta_safety.py): files outside allow_paths, weaker tests, broken prompts, task ids and more
+#   2. replay on the validation split, the tasks that settled between the two dates below. The patch must pick what
+#      agents used more precisely than ham/main by more than noise, and miss no more of it. Then the patched harness
+#      must import and pass its security and fence tests inside the [runner] wrap; without one that has {cmd} it is
+#      refused
+#   3. the archive, .hamstercule/meta/archive.json: a variant is refused when one kept there is as good in every way and
+#      better in one. What was measured on other tasks, or with other code in context.py, is in an archive of its own
+#   4. the holdout, the tasks that settled later: one use of its budget. All it tells is a pass, the names of the gates
+#      that failed, or the kind of an error that stopped it
+#   5. promote, below
+# The replay scores the settings BUDGET, PER_SOURCE, FLOOR and WEIGHTING of hamstercule/context.py, and checks prompt
+# templates (their length, placeholders and fences). A patch that changes other code or another file is refused, and so
+# is one that changes prompts alone: no gain of it would show. `ham meta status` says where all this stands, and
+# `ham meta archive` lists the variants kept.
+# enabled = false              # true: `ham meta run` works. Nothing runs by itself
+# allow_paths = ["hamstercule/context.py", "hamstercule/prompts/*.md"]     # what a proposal may touch (files, folders
+#                              # or globs). What decides whether a change is good stays closed, whatever this says
+# discovery_before = ""        # a proposal may cite only tasks that settled before this date (2026-12-05, or
+#                              # 2026-12-05T14:00; UTC). Set both dates before anybody looks for improvements
+# val_before = ""              # tasks that settled from discovery_before to here are the validation split, later ones
+#                              # the holdout. The first proposal that the replay can score freezes the three splits in
+#                              # holdout_dir; other dates then need a new holdout_dir
+# logs = [".hamstercule/logs", ".hamstercule/local/node/.ham-node/logs"]   # folders with the saved logs of agents
+#                              # (T012.do.1.json, by Claude Code or Antigravity), read once, when the splits are
+#                              # frozen: only a landed task with its log can be replayed. These two are where this
+#                              # machine's agents keep them; copy in those of members' machines (.ham-node/logs there)
+# min_val_tasks = 10           # the validation split and the holdout each need this many tasks that can be replayed
+# bootstrap_samples = 2000     # resamples behind the confidence interval of a gain, 100 to 100000
+# bootstrap_alpha = 0.05       # 0.05: the 95% interval of the gain must lie above 0. From 0.001 (strict) to 0.5
+# max_pareto_size = 12         # variants kept in the archive, 2 to 64: none of them worse than another in quality,
+#                              # cost and weakest slice at once. Past that the one most like the others goes
+# holdout_dir = ".hamstercule/local/meta-holdout"      # where the frozen splits and the holdout's budget are. Never
+#                              # published: a folder below .hamstercule/local/, or an absolute path outside the
+#                              # repository
+# holdout_max_uses = 3         # proposals that may be tried on one holdout; the first one fixes the number for it. Once
+#                              # they are spent only a variant that passed before is promoted, until there is a new
+#                              # holdout
+# promote = "archive_only"     # what a proposal that passed everything comes to. "archive_only": it is in the archive.
+#                              # "board_pr": also a task on the board that carries the patch and is given to nobody
+#                              # until a person says `ham task approve`; the change an agent then makes of it waits
+#                              # once more, for `ham task release`, unless board.hold_newcomers is off. Nothing goes to
+#                              # ham/main directly. The check of the task is board.hot_check, or else
+#                              # board.required_check. Leave board.hold_newcomers (on by default) or board.approval on
+#                              # while such a task waits: with both off the hub lets every task in. A hub reads this
+#                              # file as it starts, so restart one that serves after a change
+
 [drive]
 # Unattended agents (`ham agent`) run every task as a headless `claude -p` with no permission prompts, inside a
 # bubblewrap sandbox on the member's machine: each can write only its task's worktree (and its program's own
