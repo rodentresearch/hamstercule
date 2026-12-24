@@ -1,0 +1,33 @@
+{
+ "id": "K049",
+ "kind": "lesson",
+ "title": "The status page tells offline agents from idle ones and names all of an agent's programs: failed its check `tests`",
+ "summary": "The check `tests` failed (exit 1) on the change merged onto the integration branch.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T079.do"
+ ],
+ "by": "hub",
+ "owner": "hub",
+ "t": 1798148227,
+ "status": "open",
+ "chars": 130,
+ "supersedes": [],
+ "trust": "provisional",
+ "behind": [
+  "Pommedeterre08314-d1061c99"
+ ],
+ "origin": {
+  "node": "hub",
+  "owner": "hub",
+  "hub": true,
+  "task": "T079.do",
+  "commit": "56abed3e2c1f49a55de428be0e75798d4ee1c85f"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}
