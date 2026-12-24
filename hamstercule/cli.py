@@ -334,6 +334,28 @@ def cmd_loop(args):
     return 0
 
 
+def cmd_meta(args):
+    """`ham meta run FOLDER|status|archive`: score a proposed patch to the harness itself (meta_analyst.py), where the
+    run's history and its holdout are: on the hub machine, or in a run that is not shared."""
+    from . import hub as hubmod, meta_analyst, node as nodemod
+    try:
+        nodemod.find_node(args.C)
+    except HamError:                    # not in a joined clone
+        pass
+    else:
+        _hub_only("node", "`ham meta`")
+    ws = _ws(args)
+    if args.action != "run":
+        print(meta_analyst.status(ws) if args.action == "status" else meta_analyst.listing(ws))
+        return 0
+    on = ws.cfg["meta"]["enabled"]
+    if on and not args.folder:
+        raise HamError("usage: ham meta run FOLDER (with the proposal's proposal.json and patch.diff in it)")
+    res = meta_analyst.run(ws, args.folder, hubmod.Hub(ws.root) if on and ws.team() else None,
+                           lambda line: print(line, flush=True))
+    return 0 if res["passed"] else 1
+
+
 def cmd_doctor(args):
     ws = _ws(args)
     st = ws.state()
@@ -730,10 +752,15 @@ def _held_line(h) -> str:
 
 
 def _tasks_line(h) -> str:
-    """The tasks newcomers posted that wait for the run's owner (standing.hold_tasks), or ""."""
+    """The tasks newcomers posted that wait for the run's owner (standing.hold_tasks), and `ham meta`'s, or ""."""
     ids = standing.held_tasks(board.load(h.ws))
-    return "" if not ids else (("1 task a newcomer posted waits" if len(ids) == 1 else f"{len(ids)} tasks newcomers posted wait")
-                               + f" for you: {', '.join(ids)}. ham task show {ids[0]}")
+    if not ids:
+        return ""
+    from .meta_analyst import POSTER
+    ours = any((board.descriptor(h.ws, i) or {}).get("posted_by") == POSTER for i in ids)
+    one, many = ("1 task waits", "tasks wait") if ours else (
+        "1 task a newcomer posted waits", "tasks newcomers posted wait")
+    return (one if len(ids) == 1 else f"{len(ids)} {many}") + f" for you: {', '.join(ids)}. ham task show {ids[0]}"
 
 
 def _ago(s) -> str:
@@ -2091,6 +2118,7 @@ def _held_change(h, item_id, item, d) -> str:
     """What the owner reads before saying yes to a change that waits for them (standing.py): whose it is, the files,
     the board's marks, the whole diff, and the lines that let it through. Never cut short; the caller prints it
     through `standing.visible`, but for the file names, which are made visible here, where a newline is one too."""
+    from .meta_analyst import POSTER
     root, base, sub = h.root, item["base"], item["sub"]
     esc = lambda x: standing.visible(x, "")
     team, why = h.team(), standing.because(h, item, d)
@@ -2100,8 +2128,9 @@ def _held_change(h, item_id, item, d) -> str:
                                   "--", ":/", f":(top,exclude){board.WS}", raw=True)
 
     def person(node, did):
-        if node in (None, "human", "hub"):
-            return {"human": "a person on the hub machine", "hub": "the hub"}.get(node, "nobody known")
+        if node in (None, "human", "hub", POSTER):
+            return {"human": "a person on the hub machine", "hub": "the hub",
+                    POSTER: "`ham meta`, for a patch that passed all it asks"}.get(node, "nobody known")
         new = next((at for n, _, at, x in why if x == did), None)
         return esc(f"{node}, for {messages.owner(team, node)}") + (
             " (a newcomer)" if new == "newcomer" else " (removed from the run)" if new == "gone" else "")
@@ -2273,9 +2302,11 @@ def cmd_task(args):
         if waits:
             say(_held_change(x, args.task, item, d))
         if asks:
+            from .meta_analyst import POSTER
+            by = "`ham meta`" if d["posted_by"] == POSTER else "a newcomer"
             who = (x.team()["members"].get(d["posted_by"]) or {}).get("person")
             gone = standing.stage(x, d["posted_by"]) == "gone"
-            say("\nThis task waits for you: a newcomer posted it, and it is given to nobody's agent until you say yes. An "
+            say(f"\nThis task waits for you: {by} posted it, and it is given to nobody's agent until you say yes. An "
                 "agent would do what it says unattended, on its member's machine. The first line lets on this task as it "
                 "reads above; a change made for it still waits for you."
                 + (" (Its poster was removed from the run.)" if gone else "")
@@ -3470,6 +3501,12 @@ def main(argv=None) -> int:
     p = add("audits", cmd_audits, "list samples, deferred findings, signals, activity alerts and local replay evidence")
     p.add_argument("--json", action="store_true")
     p.add_argument("--run-one", action="store_true", help="run one pending evaluator replay within budget")
+    p = add("meta", cmd_meta, "is a proposed patch to Hamstercule any better ([meta] in config.toml): run FOLDER "
+                              "(stops at the first step that refuses it) | status | archive. On the hub machine")
+    p.add_argument("action", choices=("run", "status", "archive"), help="run: score a proposal, and promote it as "
+                   "meta.promote says.  status: is it on, the splits, and the uses of the holdout left.  archive: the "
+                   "variants kept")
+    p.add_argument("folder", nargs="?", help="run: the folder with the proposal's proposal.json and patch.diff")
 
     p = add("hub", cmd_hub, "host shared runs: setup | new REPO | invite EMAIL | link --people N | link off L1 | links | "
             "people | vouch PERSON [--undo] | notes [PERSON] | remove PERSON | runs | init | password | mirror REPO|code-only|everything|off | revoke AGENT | key | serve | cycle | discord URL | require-code [SHA|hub|off] | "

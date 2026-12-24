@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import datetime
 import fcntl
 import glob
 import hashlib
@@ -73,6 +74,11 @@ DEFAULTS = {
               "topology": {"enabled": False, "multi_file_threshold": 3, "min_subagents": 2, "max_subagents": 6}},
     "runner": {"wrap": "", "require_wrap": False},
     "compute": {"dockerfile": "", "image": "", "host_wait_minutes": 5, "node_seconds_per_day": 0, "node_jobs": 0},
+    "meta": {"enabled": False, "allow_paths": ["hamstercule/context.py", "hamstercule/prompts/*.md"],
+             "discovery_before": "", "val_before": "",
+             "logs": [".hamstercule/logs", ".hamstercule/local/node/.ham-node/logs"], "min_val_tasks": 10,
+             "bootstrap_samples": 2000, "bootstrap_alpha": 0.05, "max_pareto_size": 12,
+             "holdout_dir": ".hamstercule/local/meta-holdout", "holdout_max_uses": 3, "promote": "archive_only"},
     "autonomy": {"mode": "full", "review_online_window_seconds": 180, "plan_tries": 3},
     "loop": {"tracks": 3, "max_loops": 5, "max_build": 6},
     "scout": {"every_hours": 24, "after_tasks": 10, "topics": [], "x_accounts": [], "subreddits": [], "max_finds": 5,
@@ -116,6 +122,11 @@ _BOUNDS = {
     ("ablation", "max_ledger_entries"): (True, 0, 16),
     ("compute", "node_seconds_per_day"): (True, 0, None),
     ("compute", "node_jobs"): (True, 0, None),
+    ("meta", "min_val_tasks"): (True, 2, None),
+    ("meta", "bootstrap_samples"): (True, 100, 100_000),
+    ("meta", "bootstrap_alpha"): (False, 0.001, 0.5),
+    ("meta", "max_pareto_size"): (True, 2, 64),
+    ("meta", "holdout_max_uses"): (True, 1, None),
     ("board", "dispatch", "soft_reserve_seconds"): (False, 0, 86400),
     ("board", "review_gate", "wait_alternate_seconds"): (False, 0, 86400),
     ("board", "topology", "multi_file_threshold"): (True, 2, None),
@@ -226,7 +237,7 @@ def load_config(path: Path) -> dict:
         if section not in cfg or not isinstance(values, dict):
             raise HamError(f"{path}: unknown section [{section}]")
         for key, value in values.items():   # `protected = "eval.py"` would otherwise be read letter by letter
-            if section == "ablation" and key not in DEFAULTS[section]:
+            if section in ("ablation", "meta") and key not in DEFAULTS[section]:
                 raise HamError(f"{path}: {section} has no setting {key!r}; it has {', '.join(DEFAULTS[section])}")
             if key in DEFAULTS[section] and _kind(value) != _kind(DEFAULTS[section][key]):
                 raise HamError(f"{path}: {section}.{key} must be {_kind(DEFAULTS[section][key])}, "
@@ -264,7 +275,47 @@ def load_config(path: Path) -> dict:
         if not all(isinstance(f, str) for f in (families if isinstance(families, list) else [families])):
             raise HamError(f"{path}: board.dispatch.affinity.{kind} must be a model family or a list of them, "
                            f"not {families!r}")
+    _check_meta(path, cfg)
     return cfg
+
+
+def when(text) -> float | None:
+    """A date, or a date and time, as config.toml gives it, in seconds since the epoch: UTC unless it says otherwise,
+    so that it means the same on every machine. None for an empty one, ValueError for anything else."""
+    if not text.strip():
+        return None
+    t = datetime.datetime.fromisoformat(text.strip())
+    return (t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)).timestamp()
+
+
+def _check_meta(path, cfg):
+    """What the kinds and bounds do not say of [meta] (meta_analyst.py)."""
+    m, at = cfg["meta"], {}
+
+    def bad(key, what):
+        return HamError(f"{path}: meta.{key} must be {what}, not {m[key]!r}")
+    if m["promote"] not in ("archive_only", "board_pr"):
+        raise bad("promote", "archive_only or board_pr")
+    for key in ("allow_paths", "logs"):
+        if not all(isinstance(x, str) and x.strip() for x in m[key]):
+            raise bad(key, "a list of paths")
+    for key in ("discovery_before", "val_before"):
+        try:
+            at[key] = when(m[key])
+        except ValueError:
+            raise bad(key, "a date like 2026-12-05, or 2026-12-05T14:00 (UTC)") from None
+    if None not in at.values() and at["discovery_before"] >= at["val_before"]:
+        raise bad("val_before", "later than meta.discovery_before")
+    # As the path reads; meta_replay.private_dir also follows links, and asks git, before anything is kept there.
+    root, given = Path(os.path.abspath(path)).parent.parent, m["holdout_dir"].strip()
+    local, where = root / WS / "local", Path(os.path.normpath(root / given))
+    below = where != local and where.is_relative_to(local)
+    apart = os.path.isabs(given) and not where.is_relative_to(root) and not root.is_relative_to(where)
+    if not (below or apart):
+        raise bad("holdout_dir", f"a folder below {WS}/local/, or an absolute path outside the repository")
+    if m["enabled"] and m["promote"] == "board_pr" and not (cfg["board"]["approval"] or cfg["board"]["hold_newcomers"]):
+        raise HamError(f'{path}: meta.promote = "board_pr" needs board.hold_newcomers or board.approval: with both off '
+                       "the hub lets every posted task in by itself, a patch to the harness too")
 
 
 def explicit_keys(path: Path) -> dict:
