@@ -202,14 +202,42 @@ def is_held(item) -> bool:
     return item.get("state") in newcomers.WAITING and bool(item.get("held")) and item["held"].get("sub") == item.get("sub")
 
 
+def _main_if_waiting(ws, items):
+    """`ham/main` when any item carries `base_wait`, else None (avoiding a git call in the common case)."""
+    return rev(ws.root, MAIN) if any(x.get("base_wait") for x in items) else None
+
+
+def base_waiting(ws, item, main=None) -> dict | None:
+    """The wait record when this change waits because its check failed the same way on `ham/main`, else None."""
+    bw = (item or {}).get("base_wait")
+    if not bw or item.get("state") not in newcomers.WAITING:
+        return None
+    if main is not None and bw.get("base") != main:
+        return None
+    if bw.get("cmd") != check_cmd(ws, bw.get("name", "")):
+        return None
+    return bw
+
+
+def base_wait_text(bw) -> str:
+    """`base_wait` in a few words, for the board's table and `ham task show`."""
+    extra = bw.get("extra") or []
+    more = f"; also failed here (not in base output): {some(extra)}" if extra else ""
+    return (f"waits for ham/main past {str(bw.get('base') or '')[:12]}: "
+            f"check `{messages.label(bw.get('name') or '', code=True)}` fails there too "
+            f"(exit {bw.get('exit')}){more}")
+
+
 def busy_scopes(ws, st, but=None) -> list:
     """The scopes of the changes still in flight: taken, being checked, waiting for review or to land. Each one is
     what it blocks now (`blocking`): a folder or glob it named narrows to the files it has changed under it. A change
     that waits for the owner blocks nothing: a newcomer would keep everyone off a file until the owner looks. Nor does
-    one held for a reverted task (`contain`), which would keep that task from being done again."""
+    one held for a reverted task (`contain`), which would keep that task from being done again, nor one waiting for a
+    broken base (`base_waiting`), which would block the change that repairs it."""
+    main = _main_if_waiting(ws, st["items"].values())
     live = {r.get("item") for r in st["tasks"].values() if r.get("state") == "leased" and r.get("item")}
     live |= {i for i, x in st["items"].items() if x["state"] in ("checking", "review", "integrating")
-             and not is_held(x) and not airlocked(ws, st, i)}
+             and not is_held(x) and not airlocked(ws, st, i) and not base_waiting(ws, x, main)}
     beats = ws.read_json(ws.p("local", "live.json"), {})
     return [s for i in sorted(live - {but}) for s in [blocking(ws, st, i, beats)[0]] if s]
 
@@ -769,6 +797,7 @@ def cancel(ws, st, item_id, by="human"):
     for part in ("do", "review"):
         st["tasks"].pop(f"{item_id}.{part}", None)
     item.pop("then", None)
+    item.pop("base_wait", None)
     item["state"] = "canceled"
     ws.event("task_canceled", task=item_id, by=by)
 
@@ -777,11 +806,13 @@ def reopen(ws, st, item_id, by="human"):
     """A person tries a failed or canceled task again: as a fresh start, with nothing of how it ended in the way.
     Its count of send-backs and conflicts starts over, and a task that had been replaced is no longer stood in for
     by its replacement: what waits for it waits for it again. Reopened by a person, it is approved as it reads.
-    With `board.airlock` on, a completed task whose change was reverted on ham/main is done again the same way."""
+    With `board.airlock` on, a completed task whose change was reverted on ham/main is done again the same way.
+    A change held for a broken base (`base_wait`) may also be reopened."""
     item = st["items"].get(item_id)
     was = own_commit(item) if item and item["state"] == "completed" and ws.cfg["board"].get("airlock") else None
     revert = undone(ws, rev(ws.root, MAIN)).get(was) if was else None
-    if item is None or item["state"] not in ("failed", "canceled") and not revert:
+    held_base = bool(item and item.get("base_wait") and item["state"] in newcomers.WAITING)
+    if item is None or item["state"] not in ("failed", "canceled") and not revert and not held_base:
         raise HamError(f"{item_id} is not failed or canceled")
     if revert:
         contain(ws, st, int(time.time()))       # what was built on it is held now: soon nothing here says it landed
@@ -792,8 +823,12 @@ def reopen(ws, st, item_id, by="human"):
     for part in ("do", "review"):
         st["tasks"].pop(f"{item_id}.{part}", None)
     for k in ("superseded_by", "split", "bounces", "conflicts", "cand", "main_at", "check", "flagged", "blocked_on",
-              "step_error", "rebase", "held", "held_task", "gate", "then"):
+              "step_error", "rebase", "held", "held_task", "gate", "then", "base_wait"):
         item.pop(k, None)
+    if held_base:
+        for k in ("sub", "base", "hot", "guarded", "outside", "weakened", "weakened_ok", "by", "infra", "briefed",
+                  "used", "seeded"):
+            item.pop(k, None)
     d = descriptor(ws, item_id)
     if by == "human":
         item.pop("not_newcomers", None)
@@ -1835,6 +1870,7 @@ def advance(ws, st, item_id, now, retries):
             item.pop("outcome", None)                               # what an earlier attempt came to
             item.pop("released", None)      # the owner let an earlier hand-in through, on the base it had: not this one
             item.pop("held", None)          # and this one's wait begins now, also when it is the same commit again
+            item.pop("base_wait", None)
             item.update(sub=rec["sub"], base=rec["base"], by=rec["node"], why=[],
                         state="checking")
             if d["kind"] == "do":
@@ -2787,6 +2823,29 @@ _BASE: dict = {}        # (repository, check, command, commit) -> what that chec
 _BASE_RUN: set = set()  # the checks run on a base in this landing pass (work clears it): one each, no more
 
 
+_FAIL_LINE = re.compile(
+    r"^=+\s+FAILED\s+(\S+)"                                 # tests/run.py
+    r"|^FAILED\s+(?![\d(])(\S+)"                            # pytest / FAILED test_x
+    r"|^ERROR\s+(\S+::\S+)"                                 # pytest setup/collection error
+    r"|^(?:FAIL|ERROR):\s+(\S+\s+\([^)\n]+\)|\S+::\S+)"     # unittest
+    r"|^---\s+FAIL:\s+(\S+)"                                # go test
+    r"|^test\s+(\S+)\s+\.\.\.\s+FAILED\b",                  # cargo test
+    re.M,
+)
+
+
+def failure_names(tail) -> list:
+    """Distinct failing test names found in a check's output tail, best effort; [] when none match."""
+    out = []
+    for m in _FAIL_LINE.finditer(str(tail or "")):
+        name = next(g for g in m.groups() if g).strip()
+        if name and name not in out:
+            out.append(name[:120])
+            if len(out) >= 40:
+                break
+    return out
+
+
 def base_result(hub, name, base, tasks=()) -> dict:
     """What check `name` comes to on `base`, the tree a failing change was merged onto, or {} when that is not
     known and this landing pass has already run `name` on a base once. A tree that landed through that very check
@@ -2805,27 +2864,28 @@ def base_result(hub, name, base, tasks=()) -> dict:
             if got.get("ok") is None or infra(got):
                 return {}
             _BASE[key] = {k: got.get(k) for k in ("ok", "exit")}
+            if got.get("ok") is False:
+                _BASE[key]["failures"] = failure_names(got.get("tail"))
         if len(_BASE) > 256:
             _BASE.pop(next(iter(_BASE)))
     return _BASE[key]
 
 
-def blamed(hub, d, check, base, item_id, now=None) -> list:
-    """Why a change that failed a check with an exit code goes back: today's reason, and, when the same check fails
-    the same way on the tree without the change, that too, here and on the maintainers' thread."""
+def blamed(hub, d, check, base, item_id, now=None) -> dict:
+    """What a failed check comes to: a wait on `base` when the same check fails with the same exit code on the
+    branch without the change (`record` writes the notes and event under the lock), else today's send-back."""
     why = failed_check(d, check)
     if check.get("exit") is None or not base:
-        return why
-    was = base_result(hub, check.get("name") or d.get("check"), base, (item_id,))
+        return {"state": "open", "check": check, "why": why}
+    name = check.get("name") or d.get("check")
+    was = base_result(hub, name, base, (item_id,))
     if was.get("ok") is not False or was.get("exit") != check.get("exit"):
-        return why
-    note = (f"the check `{check.get('name') or d.get('check')}` fails the same way on the integration branch without "
-            f"this change ({base[:12]}, exit {was.get('exit')}): the failure may not be this change's alone")
-    messages.append(hub.ws, "to-maintainers", "hub", "check-base",
-                    f"{item_id}: {note}. Fix the branch's check, or this change will keep coming back for it.",
-                    time.time() if now is None else now)
-    hub.ws.event("check_base_fails", task=item_id, name=check.get("name"), base=base, exit=was.get("exit"))
-    return why + [note]
+        return {"state": "open", "check": check, "why": why}
+    base_names, cand_names = was.get("failures") or [], failure_names(check.get("tail"))
+    extra = [n for n in cand_names if n not in set(base_names)][:12] if base_names and cand_names else []
+    bw = {"name": name, "base": base, "cmd": check_cmd(hub.ws, name), "exit": was.get("exit"),
+          **({"extra": extra} if extra else {})}
+    return {"state": "checking", "check": check, "base_wait": bw}
 
 
 def failed_check(d, check) -> list:
@@ -2896,7 +2956,10 @@ def judge(hub, item_id, item, also=()) -> dict:
                 return {"state": item["state"], "infra": more}
             if more.get("ok") is False:
                 git(root, "update-ref", tryref, cand)
-                return {"state": "open", "check": more, "why": blamed(hub, d, more, main, item_id)}
+                res = blamed(hub, d, more, main, item_id)
+                if res.get("base_wait"):
+                    res["state"] = item["state"]
+                return res
             # The record keeps what each further check of its own came to beside the first.
             if name in names:
                 role = "hot_check" if name == extra and name != required(ws) else "required_check"
@@ -2933,6 +2996,34 @@ def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
                 messages.append(ws, item_id, "hub", "check-infra", text, now)
             item["infra"] = item.get("infra", 0) + 1
         return True
+    if res.get("base_wait"):    # the check fails the same way on ham/main: wait, not sent back
+        if item and same(item, snap):
+            bw = {**res["base_wait"], "since": now}
+            old = item.get("base_wait") or {}
+            item["base_wait"] = bw
+            item.pop("infra", None)
+            if any(old.get(k) != bw.get(k) for k in ("name", "base", "cmd", "extra")):
+                key = f"{bw['name']}:{bw['base']}"
+                fails = st.setdefault("base_fails", {})
+                if key not in fails:
+                    fails[key] = {"name": bw["name"], "base": bw["base"], "exit": bw.get("exit"), "since": now}
+                    if len(fails) > 256:
+                        fails.pop(next(iter(fails)))
+                    messages.append(ws, "to-maintainers", "hub", "check-base",
+                                    f"{item_id}: the check `{bw['name']}` fails on the integration branch itself "
+                                    f"({bw['base'][:12]}, exit {bw.get('exit')}). Changes that hit it wait and are "
+                                    f"not sent back until ham/main moves past {bw['base'][:12]} (fix the branch's "
+                                    "check so they can be checked again without agents).", now)
+                extra = bw.get("extra") or []
+                more = (f", though this change's output also names failure(s) not in the base output: {some(extra)}"
+                        if extra else "")
+                messages.append(ws, item_id, "hub", "check-base",
+                                f"Not sent back: the check `{bw['name']}` fails on the integration branch without "
+                                f"this change ({bw['base'][:12]}, exit {bw.get('exit')}){more}. It stays handed in "
+                                f"and waits to be checked again when ham/main moves past {bw['base'][:12]}.", now)
+                ws.event("check_base_fails", task=item_id, name=bw["name"], base=bw["base"], exit=bw.get("exit"),
+                         **({"extra": extra} if extra else {}))
+        return True
     # A change that landed is completed whatever became of its task meanwhile: ham/main has it. One whose lines
     # were all on ham/main already landed nothing, and a task canceled meanwhile stays canceled.
     landed = res.get("state") == "completed" and res.get("landed") and not res.get("already")
@@ -2950,6 +3041,7 @@ def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
                      **({"batch": res["batch"]} if res.get("batch") else {}))
     item.update({k: res[k] for k in ("state", "cand", "main_at", "why", "landed") if k in res})
     item.pop("infra", None)                             # a verdict: a later infra wait is noted afresh
+    item.pop("base_wait", None)
     if res.get("check"):                                # the file has the whole result; the state keeps the gist
         item["check"] = {k: res["check"].get(k) for k in ("ok", "name", "unchecked", "exit")}
     if res["state"] == "open":
@@ -3192,8 +3284,9 @@ def batch(hub, jobs, state=None) -> dict | None:
         item_id, item, d, cand = chain[0]
         check = next(got[1][x] for x in names(1) if got[1].get(x, {}).get("ok") is False)
         git(root, "update-ref", f"refs/heads/ham/try/{item_id}.{item['attempt']}", cand)
-        out[item_id] = {"state": "open", "check": check, "why": blamed(hub, d, check, main, item_id)}
-        state["size"] = max(1, size // 2)
+        out[item_id] = blamed(hub, d, check, main, item_id)
+        if not out[item_id].get("base_wait"):
+            state["size"] = max(1, size // 2)
         return out
     good, results, tip = chain[:lo], got[lo], chain[lo - 1][3]
     if not land(hub, {i: item for i, item, *_ in good}, tip, main):
@@ -3219,6 +3312,7 @@ def cleared(hub, st, now, skip=()) -> tuple[list, bool]:
     The caller holds the lock and saves `st`."""
     ws, out, moved = hub.ws, [], contain(hub.ws, st, now)
     most = float(ws.cfg["board"].get("hold_days", 7)) * 86400
+    main = _main_if_waiting(ws, st["items"].values())
     for i, x in sorted(st["items"].items()):
         if x["state"] not in newcomers.WAITING or i in skip:
             continue
@@ -3246,8 +3340,15 @@ def cleared(hub, st, now, skip=()) -> tuple[list, bool]:
             continue
         if was and was.get("sub") == sub:
             ws.event("change_unheld", task=i, by=x.get("by"), sub=sub, seconds=max(0, now - was.get("since", now)))
-        if airlocked(ws, st, i) and not (x["state"] == "integrating" and x.get("cand") and git_rc(
-                hub.root, "merge-base", "--is-ancestor", x["cand"], MAIN)[0] == 0):     # on ham/main, as above
+        on_main = (x["state"] == "integrating" and x.get("cand")
+                   and git_rc(hub.root, "merge-base", "--is-ancestor", x["cand"], MAIN)[0] == 0)
+        if x.get("base_wait"):
+            if base_waiting(ws, x, main) and not on_main:
+                continue
+            bw = x.pop("base_wait")
+            moved = True
+            ws.event("base_unheld", task=i, name=bw.get("name"), base=bw.get("base"), main=main)
+        if airlocked(ws, st, i) and not on_main:     # on ham/main, as above
             continue
         out.append((i, dict(x)))
     return out, moved
@@ -3256,7 +3357,7 @@ def cleared(hub, st, now, skip=()) -> tuple[list, bool]:
 def drop(item):
     """Forget the change handed in for an item: its task is to be done again."""
     for k in ("sub", "base", "cand", "held", "hot", "guarded", "outside", "weakened", "weakened_ok", "main_at",
-              "check", "by", "gate"):
+              "check", "by", "gate", "base_wait"):
         item.pop(k, None)
     item.update(state="open", why=[])
 
@@ -4133,10 +4234,11 @@ def running_text(c, item_id, now) -> tuple[str, bool]:
 def line_up(ws, st) -> list:
     """The changes that wait for the hub, in groups, in the order `work` takes them: an accepted one that is to land
     first, then those that go through the merge queue, a batch together, then the rest one at a time. A forecast:
-    `batch` may take more at once, or fewer after a failure. Those that wait for the run's owner, or for a reverted task
-    to be back, are not in it."""
+    `batch` may take more at once, or fewer after a failure. Those that wait for the run's owner, for a reverted task
+    to be back, or for a broken base to move are not in it."""
+    main = _main_if_waiting(ws, st["items"].values())
     waiting = [(i, x) for i, x in sorted(st["items"].items()) if x["state"] in newcomers.WAITING and not is_held(x)
-               and not airlocked(ws, st, i)]
+               and not airlocked(ws, st, i) and not base_waiting(ws, x, main)]
     size = max(1, int(ws.cfg["board"].get("batch", 8)))
     landing = [i for i, x in waiting if x["state"] == "integrating"]
     queue = [i for i, x in waiting if x["state"] == "checking" and not alone(x)
@@ -4172,20 +4274,24 @@ def progress(ws, st, now=None) -> dict:
             if (st["items"].get(i) or {}).get("state") in newcomers.WAITING}
 
 
-def waits_text(st, waits, where) -> str:
+def waits_text(st, waits, where, ws=None, main=None) -> str:
     """What the hub is doing with the tasks another one waits for, in words: "" when it has none of them."""
     said = []
     for i in waits:
+        item = st["items"].get(i) or {}
         if i in where:
             stage, words = where[i]
             said.append(f"{i} is {'being checked' if stage != 'queued' else 'with the hub'}: {words}")
-        elif is_held(st["items"].get(i) or {}):
+        elif is_held(item):
             said.append(f"{i} waits for the run's owner")
+        elif bw := (base_waiting(ws, item, main) if ws is not None else item.get("base_wait")):
+            said.append(f"{i} {base_wait_text(bw)}")
     return "; ".join(said)
 
 
 def rows(ws, st) -> list:
     out, where = [], progress(ws, st)
+    main = _main_if_waiting(ws, st["items"].values())
     holders = {r.get("item"): r["node"] for r in st["tasks"].values() if r["state"] == "leased"}
     resting = {r.get("item"): r["not_before"] for r in st["tasks"].values()     # its lease ran out a moment ago
                if r["state"] == "open" and r.get("not_before", 0) > time.time()}
@@ -4193,8 +4299,9 @@ def rows(ws, st) -> list:
     lost = {r["task"] for r in (st.get("airlock") or {}).get("roots", [])} if ws.cfg["board"].get("airlock") else ()
     for item_id in sorted(st["items"]):
         item, d = st["items"][item_id], descriptor(ws, item_id) or {}
-        holder, gone = holders.get(item_id), airlocked(ws, st, item_id)
+        holder, gone, bw = holders.get(item_id), airlocked(ws, st, item_id), base_waiting(ws, item, main)
         blocks = f"waits for the owner: ham task show {item_id}" if is_held(item) else \
+            base_wait_text(bw) if bw else \
             f"on hold: {some(gone)} {'was' if len(gone) == 1 else 'were'} reverted" if gone else \
             "reverted on ham/main" if item_id in lost and item["state"] == "completed" else \
             blocking_text(ws, st, item_id, beats) \
@@ -4207,7 +4314,7 @@ def rows(ws, st) -> list:
         elif state == "open":
             waits = list(dict.fromkeys([*gone, *waits])) if gone else waits
             state = "waiting on " + ", ".join(waits) if waits else "rework" if item["attempt"] and item["why"] else "open"
-        stage, doing = where.get(item_id) or ("", waits_text(st, waits, where) if item["state"] == "open" and waits else "")
+        stage, doing = where.get(item_id) or ("", waits_text(st, waits, where, ws, main) if item["state"] == "open" and waits else "")
         if d.get("kind") in HOUSEKEEPING and state == "completed":
             continue                                    # housekeeping: its result is the tasks it made
         clash = sorted({o for k in st.get("clashes", {}) if item_id in k.split("|") for o in k.split("|")} - {item_id})
@@ -4220,7 +4327,7 @@ def rows(ws, st) -> list:
                     "check": (item.get("check") or {}).get("ok") if item.get("check") else None,
                     "why": item.get("why", [])[:2], "difficulty": d.get("difficulty"), "hot": bool(item.get("hot")),
                     "guarded": item.get("guarded", []), "outside": item.get("outside", []), "conflicts_with": clash,
-                    "weakened": item.get("weakened", []), "held": is_held(item),
+                    "weakened": item.get("weakened", []), "held": is_held(item), "base_wait": dict(bw) if bw else None,
                     "check_flagged": item.get("flagged") if item["state"] == "input-required" else None,
                     "replaced_by": item.get("superseded_by"), "replaces": d.get("supersedes"),
                     "flags": "; ".join(f for f in (doing, d.get("difficulty"),
