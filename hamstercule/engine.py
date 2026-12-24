@@ -12,7 +12,9 @@ import copy
 import fcntl
 import functools
 import hashlib
+import inspect
 import json
+import os
 import pickle
 import random
 import re
@@ -26,7 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
-from . import audits, gate, gates, messages, render
+from . import audits, gate, gates, gitio, messages, render
 from .islands import ImprovementBandit, IslandArchive, select_slot_plan
 from .standing import ids_in, named_withheld     # `standing` is a run's standing instructions here
 from .ws import WS, HamError, Workspace, fingerprint
@@ -1559,17 +1561,30 @@ def decide(ws, st, entries, verdicts):
                 best = e
     if (best and ws.cfg["ablation"]["enabled"]
             and gate.better(best["gate_score"], champ.get("score"), mode, ws.cfg["eval"]["min_delta"])):
-        why = left_whole(ws, st, best)
+        surface = ablation_surface(ws, st, best)
+        why = left_whole(ws, st, best, surface)
         if not why:
             try:        # its own code runs before it is promoted: what the verifiers saw is known by its digest
-                base, src = sides(ws, champ, best)
-                ws.write_json(rdir(ws, st["round"]) / "ablation.json", {
-                    "source": key(best), "slot": best["slot"], "champion": champ,
-                    "evaluator": replay.evaluator_digest(ws),
-                    "artifacts": [seal(digests(base, src.name)), seal(digests(src))],
-                    "others": {e["slot"]: sealed(ws, e["artifact"]) for e in entries
-                               if e is not best and e["status"] == "accepted" and e["gate_ok"]},
-                    "entries": entries, "verdicts": verdicts})
+                if surface == "repo":
+                    base_sha = repo_base(ws, st, best)
+                    art_seal = sealed(ws, best["artifact"]) if best.get("artifact") else None
+                    ws.write_json(rdir(ws, st["round"]) / "ablation.json", {
+                        "source": key(best), "slot": best["slot"], "champion": champ,
+                        "surface": "repo", "repo": {"base": base_sha, "winner": best["commit"]},
+                        "evaluator": replay.evaluator_digest(ws),
+                        "artifacts": [None, art_seal],
+                        "others": {e["slot"]: sealed(ws, e["artifact"]) for e in entries
+                                   if e is not best and e["status"] == "accepted" and e["gate_ok"] and e.get("artifact")},
+                        "entries": entries, "verdicts": verdicts})
+                else:
+                    base, src = sides(ws, champ, best)
+                    ws.write_json(rdir(ws, st["round"]) / "ablation.json", {
+                        "source": key(best), "slot": best["slot"], "champion": champ,
+                        "evaluator": replay.evaluator_digest(ws),
+                        "artifacts": [seal(digests(base, src.name)), seal(digests(src))],
+                        "others": {e["slot"]: sealed(ws, e["artifact"]) for e in entries
+                                   if e is not best and e["status"] == "accepted" and e["gate_ok"]},
+                        "entries": entries, "verdicts": verdicts})
                 return "ablate"
             except Exception as x:
                 why = f"it could not be taken apart: {_why(ws, x)}"
@@ -1602,10 +1617,14 @@ def close_round(ws, st, entries, verdicts, best):
         stored = None
         if ws.cfg["eval"]["copy_champion"]:
             stored = gate.store_copy(ws, artifact, tag)
+        ab = best.get("ablation") or {}
+        commit = ab["commit"] if ab.get("adopted") and ab.get("commit") else best.get("commit")
         st["champion"] = {"score": score, "artifact": artifact, "stored": ws.rel(stored),
                           "source": f"{R}/{best['slot']}", "round": r,
-                          "commit": best.get("commit"), "node": best.get("node"),
+                          "commit": commit, "node": best.get("node"),
                           "previous": (champ or {}).get("score")}
+        if ab.get("adopted") and ab.get("unpruned_commit"):
+            st["champion"]["unpruned_commit"] = ab["unpruned_commit"]
         if artifact != best["artifact"]:
             st["champion"]["reduced_from"] = {"artifact": best["artifact"], "score": best["gate_score"]}
         best["champion"] = True
@@ -1687,6 +1706,29 @@ def sides(ws, champ, e) -> tuple:
     return ws.abs(champ.get("stored") or champ["artifact"]), ws.abs(e["artifact"])
 
 
+def _block_name(b, old) -> dict:
+    """A block in words. `what`: where it is in the artifact or commit as handed in, as "`solver.py` lines 10-14,
+    `step`", or "the removal of" a file or of lines, by their place in the base: it is without that removal when the
+    file is there. A path and names in code, in plain letters, are all of the prover's that it holds, since the
+    ledger, which every agent trusts, says it too. `text`, where there is no such name: the block's first line, for
+    the record."""
+    path = "`" + re.sub(r"[^\w./+-]+", "_", b.path, flags=re.ASCII)[-80:] + "`"
+    if not b.edits:
+        return {"what": f"the removal of {path}" if b.content is None else
+                f"{path} ({'a new file' if b.base_sha is None else 'the whole file'})"}
+    new = [e for e in b.edits if e.new_hi > e.new_lo]
+    spans = [(e.new_lo + 1, e.new_hi) for e in new] or [(e.old_lo + 1, e.old_hi) for e in b.edits]
+    (lo, hi), many = spans[0], len(spans) > 1
+    rows = [f"{x}-{y}" if y > x else f"{x}" for x, y in spans]
+    where = (f"{'' if new else 'the removal of '}{path} line{'s' if many or hi > lo else ''} {', '.join(rows[:3])}"
+             + (f" and {len(rows) - 3} more" if len(rows) > 3 else ""))
+    if re.fullmatch(r"[\w.]+(, [\w.]+)*", b.symbol, re.ASCII):
+        return {"what": f"{where}, `{messages.label(b.symbol, 60)}`"}
+    text = b"".join(e.new for e in new) or b"\n".join(old[b.path].splitlines()[lo - 1:hi])
+    first = next((ln for ln in text.decode(errors="replace").splitlines() if ln.strip()), "")
+    return {"what": where, "text": messages.label(first, 60, code=True)}
+
+
 @dataclass
 class Cut:
     """What a winner changed in the old champion's artifact, as blocks, and how to write it with only some of them."""
@@ -1742,26 +1784,130 @@ class Cut:
             at.chmod(mode)          # but not its old time: a build in the folder would go on using what it made before
 
     def name(self, b) -> dict:
-        """A block in words. `what`: where it is in the artifact as handed in, as "`solver.py` lines 10-14, `step`", or
-        "the removal of" a file or of lines, by their place in the old champion's: it is without that removal when the
-        file is there. A path and names in code, in plain letters, are all of the prover's that it holds, since the
-        ledger, which every agent trusts, says it too. `text`, where there is no such name: the block's first line, for
-        the record."""
-        path = "`" + re.sub(r"[^\w./+-]+", "_", b.path, flags=re.ASCII)[-80:] + "`"
-        if not b.edits:
-            return {"what": f"the removal of {path}" if b.content is None else
-                    f"{path} ({'a new file' if b.base_sha is None else 'the whole file'})"}
-        new = [e for e in b.edits if e.new_hi > e.new_lo]
-        spans = [(e.new_lo + 1, e.new_hi) for e in new] or [(e.old_lo + 1, e.old_hi) for e in b.edits]
-        (lo, hi), many = spans[0], len(spans) > 1
-        rows = [f"{x}-{y}" if y > x else f"{x}" for x, y in spans]
-        where = (f"{'' if new else 'the removal of '}{path} line{'s' if many or hi > lo else ''} {', '.join(rows[:3])}"
-                 + (f" and {len(rows) - 3} more" if len(rows) > 3 else ""))
-        if re.fullmatch(r"[\w.]+(, [\w.]+)*", b.symbol, re.ASCII):
-            return {"what": f"{where}, `{messages.label(b.symbol, 60)}`"}
-        text = b"".join(e.new for e in new) or b"\n".join(self.old[b.path].splitlines()[lo - 1:hi])
-        first = next((ln for ln in text.decode(errors="replace").splitlines() if ln.strip()), "")
-        return {"what": where, "text": messages.label(first, 60, code=True)}
+        return _block_name(b, self.old)
+
+
+@dataclass
+class RepoCut:
+    """What a winner changed in repository commits (base..winner, excluding WS/ and protected paths), as blocks,
+    and how to lay out or commit a subset of them without touching the hub's working tree or index."""
+    base_sha: str
+    winner_sha: str
+    old_entries: dict   # {path: (mode, blob_sha)}
+    new_entries: dict   # {path: (mode, blob_sha)}
+    mode_changes: dict  # {path: new_mode} for files whose content did not change
+    whole: set          # files not compared by line: `old` and `new` hold only a placeholder with the blob sha
+    old: dict           # {path: bytes}
+    new: dict           # {path: bytes}
+    blocks: list
+    artifact: str | None
+    artifact_seal: str | None
+
+    def name(self, b) -> dict:
+        return _block_name(b, self.old)
+
+    def _copy_artifact(self, ws, dst):
+        if not self.artifact:
+            return
+        rel, why = gate.artifact_path(ws, self.artifact)
+        if why or not rel.startswith(WS + "/"):
+            return
+        src = ws.abs(rel)
+        if src.resolve() != src or dst.resolve().is_relative_to(src.resolve()):
+            raise ValueError("the winner's artifact path leads through a link, or holds the trial worktree")
+        artifact_files(src, src.name)
+        if self.artifact_seal is not None and seal(digests(src)) != self.artifact_seal:
+            raise ValueError("the winner's artifact changed while its parts were scored")
+        target = dst / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.parent.resolve().is_relative_to(dst.resolve()):
+            raise ValueError("a folder of the trial worktree was swapped for a link")
+        if src.is_file():
+            shutil.copy2(src, target, follow_symlinks=False)
+        else:
+            shutil.copytree(src, target, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+        if self.artifact_seal is not None and seal(digests(target)) != self.artifact_seal:
+            raise ValueError("the winner's artifact changed while its parts were scored")
+
+    def write(self, ws, files, dst):
+        """Overlay `files` onto a freshly checked-out scratch worktree at `dst` (at `base_sha`)."""
+        ws_dir = dst / WS
+        if ws_dir.exists() or ws_dir.is_symlink():
+            shutil.rmtree(ws_dir, ignore_errors=True) if ws_dir.is_dir() and not ws_dir.is_symlink() else ws_dir.unlink()
+        root_real = dst.resolve()
+        for name, mode in self.mode_changes.items():
+            at = dst / name
+            if at.exists() and not at.is_symlink() and at.parent.resolve().is_relative_to(root_real):
+                at.chmod(0o755 if mode == "100755" else 0o644)
+        for name in sorted({*self.old, *self.new}, key=lambda n: (n in files, n)):
+            data = files.get(name)
+            if data == self.old.get(name):
+                continue
+            at = dst / name
+            if not at.parent.resolve().is_relative_to(root_real):
+                raise ValueError("a folder of the trial worktree was swapped for a link")
+            at.unlink(missing_ok=True)
+            if data is None:
+                for d in at.parents:
+                    if d == dst or any(d.iterdir()):
+                        break
+                    d.rmdir()
+                continue
+            at.parent.mkdir(parents=True, exist_ok=True)
+            if name in self.whole:
+                mode, blob = self.new_entries[name]
+                raw = gitio.git(ws.root, "cat-file", "blob", blob, binary=True)
+                at.write_bytes(raw)
+            else:
+                mode = (self.new_entries.get(name) or self.old_entries[name])[0]
+                at.write_bytes(data)
+            at.chmod(0o755 if mode == "100755" else 0o644)
+        self._copy_artifact(ws, dst)
+
+    def commit(self, ws, files, message, index) -> str:
+        """Materialize a workspace-stripped commit with `files` on top of `base_sha`, using a scratch index."""
+        env = {"GIT_INDEX_FILE": str(index), **gitio.IDENT}
+        Path(index).unlink(missing_ok=True)
+        try:
+            gitio.git(ws.root, "read-tree", self.base_sha, env=env)
+            gitio.git(ws.root, "rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch", "--", WS, env=env)
+            entries, removals = [], []
+            for name, mode in sorted(self.mode_changes.items()):
+                line = gitio.git(ws.root, "ls-tree", "-z", self.base_sha, "--", name, raw=True)
+                if line:
+                    head = line.partition("\t")[0].split()
+                    if len(head) == 3:
+                        entries.append((mode, head[2], name))
+            for name in sorted({*self.old, *self.new}):
+                data = files.get(name)
+                if data == self.old.get(name):
+                    continue
+                if data is None:
+                    removals.append(name)
+                    continue
+                if name in self.whole:
+                    mode, blob = self.new_entries[name]
+                else:
+                    mode = (self.new_entries.get(name) or self.old_entries[name])[0]
+                    p = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=ws.root,
+                                       input=data, capture_output=True, env={**os.environ, **env}, timeout=600)
+                    if p.returncode:
+                        raise HamError(f"git hash-object failed: {p.stderr.decode(errors='replace').strip()[-400:]}")
+                    blob = p.stdout.decode().strip()
+                entries.append((mode, blob, name))
+            for i in range(0, len(removals), 200):
+                gitio.git(ws.root, "rm", "-q", "-f", "--cached", "--ignore-unmatch", "--",
+                          *removals[i:i + 200], env=env)
+            for i in range(0, len(entries), 200):
+                args = [x for m, b, n in entries[i:i + 200] for x in ("--cacheinfo", f"{m},{b},{n}")]
+                gitio.git(ws.root, "update-index", "--add", *args, env=env)
+            tree = gitio.git(ws.root, "write-tree", env=env)
+        finally:
+            Path(index).unlink(missing_ok=True)
+        if gitio.git(ws.root, "rev-parse", f"{self.base_sha}^{{tree}}") == tree:
+            return self.base_sha
+        raw = gitio.git(ws.root, "commit-tree", tree, "-p", self.base_sha, "-m", message, env=env)
+        return gitio.strip_workspace(ws.root, raw, self.base_sha, message, index)
 
 
 def decompose(*args):
@@ -1808,16 +1954,125 @@ def cut_up(ws, saved, e) -> Cut:
     return Cut(base, src, was, now, whole, old, new, blocks)
 
 
-def left_whole(ws, st, e) -> str:
+def _repo_diff(ws, base_sha, winner_sha) -> tuple[dict, dict, dict]:
+    """Changed regular files between `base_sha` and `winner_sha`, excluding WS/ and protected paths:
+    (old_entries, new_entries, mode_changes) where entries map path -> (mode, blob_sha)."""
+    out = gitio.git(ws.root, "diff", "--raw", "--no-abbrev", "-z", "--no-renames", base_sha, winner_sha, raw=True)
+    parts = out.split("\0")
+    old_entries, new_entries, mode_changes = {}, {}, {}
+    i = 0
+    while i + 1 < len(parts):
+        meta, path = parts[i], parts[i + 1]
+        i += 2
+        if not meta.startswith(":") or not path:
+            continue
+        if path == WS or path.startswith(WS + "/") or ws.protected(path):
+            continue
+        old_mode, new_mode, old_sha, new_sha, _status = meta[1:].split()
+        if old_mode not in ("000000", "100644", "100755") or new_mode not in ("000000", "100644", "100755"):
+            raise ValueError(f"it changes a link or submodule ({path})")
+        if old_sha == new_sha:
+            if old_mode != new_mode and new_mode != "000000":
+                mode_changes[path] = new_mode
+            continue
+        if old_mode != "000000":
+            old_entries[path] = (old_mode, old_sha)
+        if new_mode != "000000":
+            new_entries[path] = (new_mode, new_sha)
+    return old_entries, new_entries, mode_changes
+
+
+def repo_base(ws, st, e) -> str | None:
+    """The commit a winner's repository changes are measured against (and materialized on top of), or None."""
+    winner = e.get("commit")
+    if not winner or not gitio.rev(ws.root, winner):
+        return None
+    winner_sha = gitio.rev(ws.root, winner)
+    champ = st.get("champion") or {}
+    prove_tid = f"{rid(e['round'])}.prove.{e['slot']}"
+    for cand in (task_field(st, prove_tid, "base"), champ.get("commit"),
+                 gitio.rev(ws.root, gitio.CHAMPION), gitio.rev(ws.root, f"{winner_sha}^")):
+        if not cand:
+            continue
+        sha = gitio.rev(ws.root, cand)
+        if sha and sha != winner_sha and gitio.git_rc(ws.root, "merge-base", "--is-ancestor", sha, winner_sha)[0] == 0:
+            return sha
+    return None
+
+
+def repo_has_changes(ws, base_sha, winner_sha) -> bool:
+    """True when `base_sha..winner_sha` changes at least one path outside WS/ and eval.protected."""
+    try:
+        old_e, new_e, modes = _repo_diff(ws, base_sha, winner_sha)
+        return bool(old_e or new_e or modes)
+    except (HamError, ValueError):
+        return False
+
+
+def ablation_surface(ws, st, e) -> str:
+    """Which surface (`"repo"` or `"artifact"`) a winner is ablated on."""
+    surface = ws.cfg["ablation"]["surface"]
+    if surface in ("repo", "artifact"):
+        return surface
+    base_sha = repo_base(ws, st, e)
+    if base_sha and repo_has_changes(ws, base_sha, e["commit"]):
+        return "repo"
+    return "artifact"
+
+
+def repo_cut_up(ws, saved, e) -> RepoCut:
+    """What a winner changed in repository commits (base..winner), cut into blocks; ValueError when invalid."""
+    from . import ablation
+    cfg, repo = ws.cfg["ablation"], saved["repo"]
+    base_sha, winner_sha = repo["base"], repo["winner"]
+    if not (gitio.rev(ws.root, base_sha) and gitio.rev(ws.root, winner_sha)):
+        raise ValueError("the winner's or base commit is gone")
+    art = e.get("artifact")
+    art_seal = saved["artifacts"][1] if art else None
+    if art and art_seal is not None and sealed(ws, art) != art_seal:
+        raise ValueError("the winner's artifact changed after it was verified")
+    old_e, new_e, mode_changes = _repo_diff(ws, base_sha, winner_sha)
+    differ = sorted({*old_e, *new_e})
+    shas = [sha for _, sha in (*old_e.values(), *new_e.values())]
+    sizes = gitio.blob_sizes(ws.root, shas) if shas else {}
+    size = {n: max((sizes[its[n][1]] for its in (old_e, new_e) if n in its), default=0) for n in differ}
+    large = {n for n in differ if size[n] > ablation.LARGE}
+    part = lambda files, big: {n: v for n, v in files.items() if (n in large) == big}      # noqa: E731
+    every = set(differ)
+    for whole in [every] if saved.get("by_file") else [large, every]:
+        if sum(size[n] for n in differ if n not in whole) > CUT_BYTES:
+            continue
+        need = [sha for its in (old_e, new_e) for n, (_, sha) in its.items() if n not in whole]
+        blobs = gitio.read_blobs(ws.root, need) if need else {}
+        old = {n: b"\0" + old_e[n][1].encode() if n in whole else blobs[old_e[n][1]] for n in differ if n in old_e}
+        new = {n: b"\0" + new_e[n][1].encode() if n in whole else blobs[new_e[n][1]] for n in differ if n in new_e}
+        blocks = decompose(part(old, False), part(new, False), cfg["granularity"], cfg["max_blocks"])
+        if blocks is not None:
+            saved["by_file"] = whole is every
+            break
+    else:
+        raise ValueError("no way was found to cut its change into blocks")
+    for x in ablation.decompose_diff(part(old, True), part(new, True), "file", 1):
+        blocks.append(replace(x, id=f"B{len(blocks) + 1:02d}", status="unablated_kept"))
+    return RepoCut(base_sha, winner_sha, old_e, new_e, mode_changes, whole, old, new, blocks, art, art_seal)
+
+
+def left_whole(ws, st, e, surface=None) -> str:
     """Why this winner is promoted with no look at its change, or ''."""
     cfg = ws.cfg["ablation"]
     if ws.cfg["problem"]["mode"] == "satisfy" and not cfg["allow_satisfy"]:
         return "in mode satisfy a winner is taken apart only with ablation.allow_satisfy"
-    if cfg["surface"] == "repo":
-        return "ablation.surface is repo, and a change in repository commits is not taken apart yet"
     if not st.get("champion"):
         return "there was no champion before it to compare it with"
-    if ws.abs(e["draft"]).resolve().is_relative_to(ws.abs(e["artifact"]).resolve()):
+    if surface is None:
+        surface = ablation_surface(ws, st, e)
+    if surface == "repo":
+        base_sha = repo_base(ws, st, e)
+        if not base_sha:
+            return "ablation.surface is repo, and this winner has no repository commit to compare with a base commit"
+        if not repo_has_changes(ws, base_sha, e["commit"]):
+            return "its repository commit makes no change outside .hamstercule/ and protected paths"
+    elif ws.abs(e["draft"]).resolve().is_relative_to(ws.abs(e["artifact"]).resolve()):
         return "its artifact is a folder that the run itself writes to, so whether it changes cannot be seen"
     rec, line = {key(x): x for x in ws.record()}, [e["parent"], *e["also"]]
     while line:         # what it was built on, back to the champion: a former one's repairs need not be in this one
@@ -1835,6 +2090,10 @@ def stale(ws, st, saved) -> str:
     from . import replay
     if st.get("champion") != saved["champion"]:
         return "the champion changed after it was compared with it"
+    if saved.get("surface") == "repo":
+        repo = saved.get("repo") or {}
+        if not (gitio.rev(ws.root, repo.get("base")) and gitio.rev(ws.root, repo.get("winner"))):
+            return "the winner's or base commit is gone"
     return "" if replay.evaluator_digest(ws) == saved["evaluator"] else "the evaluator changed after it was scored"
 
 
@@ -1878,9 +2137,37 @@ def _why(ws, x) -> str:
     return messages.label(_portable(ws, str(x) if type(x) is ValueError else f"{type(x).__name__}: {x}"), 300)
 
 
+def _repo_times(at) -> dict:
+    """When each file in a scratch worktree was last written, ignoring .git and Python bytecode caches."""
+    out = {}
+    for p in at.rglob("*"):
+        if p.is_dir():
+            continue
+        rel = p.relative_to(at)
+        if ".git" in rel.parts or "__pycache__" in rel.parts:
+            continue
+        out[rel.as_posix()] = p.lstat().st_mtime_ns
+    return out
+
+
+def _offload_with_root(offload, wt):
+    """Wrap an offload callable so it tars the scratch worktree `wt` when it accepts `root`."""
+    try:
+        sig = inspect.signature(offload)
+        has_root = "root" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+    except (TypeError, ValueError):
+        has_root = False
+    if not has_root:
+        return offload
+    return lambda cmd, art, private=False: offload(cmd, art, private=True, root=wt) if private \
+        else offload(cmd, art, root=wt)
+
+
 def whole(out, why) -> dict:
     """What came of an ablation, when the winner is promoted with every block after all."""
-    return {**out, "adopted": False, "why": why, "after": out["before"], "left": out["alone"],
+    rest = {k: v for k, v in out.items() if k not in ("commit", "unpruned_commit")}
+    return {**rest, "adopted": False, "why": why, "after": out["before"], "left": out["alone"],
             "blocks": [{**b, "kept": True} for b in out["blocks"]]}
 
 
@@ -1903,10 +2190,13 @@ def take_apart(ws, e, path) -> dict:
     champ, why = saved["champion"], stale(ws, ws.state(), saved)
     if why:
         return {"why": why}
-    cut = cut_up(ws, saved, e)
+    is_repo = saved.get("surface") == "repo"
+    cut = repo_cut_up(ws, saved, e) if is_repo else cut_up(ws, saved, e)
     if not cut.blocks:
-        return {"why": "its artifact holds what the old champion's does: a change that is only in repository commits is "
-                       "not taken apart yet (nor are file modes and compiled Python)"}
+        return {"why": "its repository commit makes no change outside .hamstercule/ and protected paths"
+                if is_repo else
+                "its artifact holds what the old champion's does: a change that is only in repository commits is "
+                "not taken apart yet (nor are file modes and compiled Python)"}
     before = 1.0 if sat else e["gate_score"]        # in mode satisfy a pass scores 1, and there is no score to beat
     slack = 1e-9 * abs(before)                      # closer is equal: the mean of equal scores is off by a rounding
     plan = ablation.AblationPlan(
@@ -1931,17 +2221,38 @@ def take_apart(ws, e, path) -> dict:
         there.cfg = {**ws.cfg, "eval": {**ev, "timeout": cfg["eval_timeout"]}}
 
     def spot() -> Path:
-        """A place for a copy of the winner's artifact, in a folder of its own that is never published."""
-        return ws.p("wt", f"ablate-{src.replace('/', '-')}-{secrets.token_hex(4)}", cut.src.name)
+        """A place for a copy of the winner's artifact or scratch worktree, in a folder that is never published."""
+        return ws.p("wt", f"ablate-{src.replace('/', '-')}-{secrets.token_hex(4)}",
+                    "repo" if is_repo else cut.src.name)
+
+    def eval_ws(wt_dir, timeout_override):
+        sub = copy.copy(ws)
+        sub.root = wt_dir
+        if timeout_override:
+            sub.cfg = {**ws.cfg, "eval": {**ev, "timeout": timeout_override}}
+        if hasattr(ws, "offload") and ws.offload is not None:
+            sub.offload = _offload_with_root(ws.offload, wt_dir)
+        return sub
 
     @contextlib.contextmanager
     def laid_out(files):
         at = spot()
-        try:
-            cut.write(files, at)
-            yield ws.rel(at)
-        finally:
-            shutil.rmtree(at.parent, ignore_errors=True)
+        if is_repo:
+            at.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                gitio.git(ws.root, "worktree", "add", "--detach", str(at), cut.base_sha)
+                cut.write(ws, files, at)
+                yield at, cut.artifact or "repo"
+            finally:
+                gitio.git_rc(ws.root, "worktree", "remove", "--force", str(at))
+                shutil.rmtree(at.parent, ignore_errors=True)
+                gitio.git_rc(ws.root, "worktree", "prune")
+        else:
+            try:
+                cut.write(files, at)
+                yield ws.rel(at)
+            finally:
+                shutil.rmtree(at.parent, ignore_errors=True)
         if ws.tampered():               # the next step halts the run; this part would do it again after every `ham resume`
             raise ValueError("protected files changed while its parts were scored")
 
@@ -1959,7 +2270,7 @@ def take_apart(ws, e, path) -> dict:
         """Has the evaluator shown that it scores what it is given, by scoring the winner worse without some block? One
         that reads a fixed path would find every block useless. In mode satisfy that is not enough: the old champion
         can pass as well, and only a run of it tells."""
-        return () in plan.trials or not sat and "{artifact}" in ev["cmd"] and any(
+        return () in plan.trials or not sat and (is_repo or "{artifact}" in ev["cmd"]) and any(
             ablation.classify_block(t, plan.win_score, None, plan.mode, plan.keep_margin, plan.min_delta)
             not in ("neutral_cargo_cult", "harmful") for t in plan.trials.values() if t.status != "syntax")
 
@@ -1967,6 +2278,17 @@ def take_apart(ws, e, path) -> dict:
         return () in plan.trials and plan.accepts(plan.trials[()])
 
     def score(files, bare=()):
+        if is_repo:
+            with laid_out(files) as (wt_dir, art):
+                for n in bare:
+                    p = wt_dir / n
+                    if p.resolve().is_relative_to(wt_dir.resolve()) and p.name != ".git":
+                        p.unlink(missing_ok=True)
+                was = _repo_times(wt_dir) if files is cut.new else {}
+                t = ablation.Trial.of(gate.run_eval(eval_ws(wt_dir, cfg["eval_timeout"]), art))
+                if was:
+                    saved["made"] = [n for n, x in _repo_times(wt_dir).items() if was.get(n, x) != x]
+                return t
         with laid_out(files) as art:
             for n in bare:
                 (ws.abs(art) / n).unlink(missing_ok=True)
@@ -2065,12 +2387,28 @@ def take_apart(ws, e, path) -> dict:
         if late():
             return end("the time ran out before the held-out evaluator scored the reduced change")
         extra = 1
-        with laid_out(files) as art:
-            res = score_heldout(ws, f"{src}/reduced", art)
+        if is_repo:
+            with laid_out(files) as (wt_dir, art):
+                res = score_heldout(eval_ws(wt_dir, 0), f"{src}/reduced", art)
+        else:
+            with laid_out(files) as art:
+                res = score_heldout(ws, f"{src}/reduced", art)
         its = ws.read_json(heldout_file(ws, src)) or {}     # nor may it do worse there than the winner it came from
         if not heldout_confirms(ws, {"champion": champ}, res) or its.get("ok") and not sat and \
                 gate.better(its["score"], res["score"], mode, ev["heldout_margin"]):
             return end("the held-out evaluator, which no agent sees, does not confirm the reduced change")
+    if is_repo:
+        index = ws.p("local", f"index.ablate-{secrets.token_hex(4)}")
+        index.parent.mkdir(parents=True, exist_ok=True)
+        final_left = plan.win_score if abs(left - plan.win_score) <= slack else left
+        pruned = cut.commit(ws, files, f"ablate {src} ({before} -> {final_left - lift})", index)
+        if pruned == cut.base_sha:
+            return end("no repository change remained after pruning")
+        out = {**end(chosen.reason, final_left), "surface": "repo", "commit": pruned,
+               "unpruned_commit": cut.winner_sha}
+        if e.get("artifact"):
+            out["artifact"] = e["artifact"]
+        return out
     at, home, n = spot(), ws.abs(e["draft"]).with_name("reduced"), 1
     cut.write(files, at)                # afresh: an evaluator may have written into the copy it was given
     while home.exists():                # a prover may have named a folder so
@@ -2089,10 +2427,16 @@ def exit_ablate(ws, st):
     best = next((e for e in saved.get("entries") or [] if e["slot"] == saved.get("slot")), None)
     if best is None:
         return "verify"             # the file was lost: the round is decided again
+    pruned_wt = False
     for left in ws.p("wt").glob(f"ablate-{key(best).replace('/', '-')}-*"):     # by a pass that was killed
+        if (left / "repo").exists():
+            gitio.git_rc(ws.root, "worktree", "remove", "--force", str(left / "repo"))
+            pruned_wt = True
         shutil.rmtree(left, ignore_errors=True)
+    if pruned_wt:
+        gitio.git_rc(ws.root, "worktree", "prune")
     entries, verdicts = saved["entries"], saved["verdicts"]
-    seals = {**saved["others"], best["slot"]: saved["artifacts"][1]}
+    seals = {**saved["others"], **({best["slot"]: saved["artifacts"][1]} if best.get("artifact") else {})}
     for e in entries:
         if e["slot"] not in seals or sealed(ws, e["artifact"]) == seals[e["slot"]]:
             continue
@@ -2121,7 +2465,10 @@ def unfit(ws, st, e, out, entries) -> str:
     """Why a reduced artifact may not take its winner's place, or ''. No verifier saw it, so what `hold` and a
     combination ask of a candidate is asked of it again; nor may the run be worse off with it than with the winner."""
     mode, target, score, rec = ws.cfg["problem"]["mode"], ws.cfg["eval"].get("target"), out["after"], ws.record()
-    if not ws.abs(out["artifact"]).exists():
+    if out.get("surface") == "repo":
+        if not (out.get("commit") and gitio.rev(ws.root, out["commit"])):
+            return "the reduced commit is gone"
+    elif not ws.abs(out["artifact"]).exists():
         return "the reduced artifact is gone"
     if not gate.better(score, (st.get("champion") or {}).get("score"), mode, ws.cfg["eval"]["min_delta"]):
         return "the reduced change does not beat the champion it would replace"
@@ -2155,8 +2502,11 @@ def put_back(ws, st, e, why):
         e = {**e, "ablation": whole(e["ablation"], why)}
         ws.append_jsonl(ws.p("record.jsonl"), e)
         ws.event("ablation_undone", source=src, why=why)
-    if champ.get("source") == src and champ["artifact"] != e["artifact"]:
+    if champ.get("source") == src and (champ["artifact"] != e["artifact"] or champ.get("unpruned_commit")):
         champ.pop("reduced_from", None)
+        unpruned = champ.pop("unpruned_commit", None)
+        if unpruned:
+            champ["commit"] = unpruned
         stored = gate.store_copy(ws, e["artifact"], src.replace("/", "-")) if ws.cfg["eval"]["copy_champion"] else None
         champ.update(score=e["gate_score"], artifact=e["artifact"], stored=ws.rel(stored))
     ws.write_text(ws.p("record.md"), render.record_md(ws))
@@ -2171,7 +2521,9 @@ def ablated(ws, e, out):
         return
     gone = [b["id"] for b in rows if not b["kept"]]
     ws.event("ablated", source=key(e), adopted=out["adopted"], kept=len(rows) + out["more"] - len(gone), dropped=gone,
-             before=out["before"], after=out["after"], evals=out["evals"], why=out["why"])
+             before=out["before"], after=out["after"], evals=out["evals"], why=out["why"],
+             **({"surface": "repo", "commit": out["commit"], "unpruned_commit": out["unpruned_commit"]}
+                if out.get("adopted") and out.get("surface") == "repo" else {}))
 
 
 def ablation_facts(ws, st, e) -> list:
@@ -2193,13 +2545,15 @@ def ablation_facts(ws, st, e) -> list:
         facts.append(f"The score of {src} does not need {'; '.join(gone[:4])}{more}: {a['left']} without "
                      f"{'them' if len(gone) > 1 else 'it'}, {a['alone']} with everything.")
     out, led = [], ws.ledger()
+    where = ("a scratch worktree of the repository" if a.get("surface") == "repo" else "a copy of the artifact")
+    what_of = (f"commit `{str(e.get('commit') or '')[:10]}`" if a.get("surface") == "repo" else f"`{e['artifact']}`")
     for text in facts[:cfg["max_ledger_entries"]]:
         new = {"id": next_id("E", [x["id"] for x in led]), "kind": "fact", "statement": text,
                "conditions": f"What {src} changed from {a['base']}, with only what is named here left out, scored by the "
-                             "run's evaluator in a copy of the artifact (a single part only once"
+                             f"run's evaluator in {where} (a single part only once"
                              + (f"; with everything {a['alone']} there, {a['before']} at the gate"
                                 if a["alone"] != a["before"] else "")
-                             + f"). Lines are those of `{e['artifact']}`, and removed ones those of {a['base']}",
+                             + f"). Lines are those of {what_of}, and removed ones those of {a['base']}",
                "evidence": [a["report"]], "sources": [src], "excludes": [], "origin": src, "round": st["round"],
                "verified_by": "hub:ablation", "t": int(time.time()), "claim_type": "checked", "supersedes": []}
         new["wording"] = wording(new)
@@ -2459,10 +2813,14 @@ def adopt_selected(ws, st):
         ", which the run's last evaluation put behind it"
     art, score = stands(e)
     stored = gate.store_copy(ws, art, sel.replace("/", "-")) if ws.cfg["eval"]["copy_champion"] else None
+    ab = e.get("ablation") or {}
+    commit = ab["commit"] if ab.get("adopted") and ab.get("commit") else e.get("commit")
     st["champion"] = {"score": score, "artifact": art, "stored": ws.rel(stored),
-                      "source": sel, "round": e["round"], "commit": e.get("commit"),
+                      "source": sel, "round": e["round"], "commit": commit,
                       "node": e.get("node"), "previous": champ.get("score"),
                       "reason": f"selected for the report over {was}{why}"}
+    if ab.get("adopted") and ab.get("unpruned_commit"):
+        st["champion"]["unpruned_commit"] = ab["unpruned_commit"]
     ws.append_jsonl(ws.p("record.jsonl"), {**e, "champion": True})
     ws.write_text(ws.p("record.md"), render.record_md(ws))
     ws.event("champion", **st["champion"])

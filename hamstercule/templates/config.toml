@@ -136,16 +136,18 @@ control = ""                 # a control run, to see what the rounds add on this
 # When a candidate would replace the champion, take its change apart: leave out one block at a time, score what is
 # left, and keep only the blocks the win needs. Each trial is one more run of the evaluator, and a hub lands no board
 # task meanwhile, as while it scores candidates. Off by default.
-# What a winner changed in the champion's artifact (a file or a folder) is reduced before it is promoted; when nothing
-# smaller holds up, it is promoted as it was handed in. record.md says what was kept and dropped. What it changed in
-# repository commits is not reduced yet: a win that is only there is promoted whole, and the event ablation_skipped
-# says so. No verifier sees what is left, so something the evaluator does not test can go with a block: say the source
-# of a program that the evaluator finds already built in the artifact's folder. A winner built on a rejected attempt is
-# promoted whole for that reason, and with eval.final_cmd set the run's last evaluation scores a reduced winner as it
-# was handed in too, and takes that back when it does better.
+# What a winner changed in repository commits (excluding .hamstercule/ and protected paths) or in the champion's
+# artifact (a file or a folder) is reduced before it is promoted; when nothing smaller holds up, it is promoted as it
+# was handed in. record.md says what was kept and dropped. A pruned repository-commit win lands on ham/champion and
+# ham/main while champion.unpruned_commit keeps the original winning commit. No verifier sees what is left, so
+# something the evaluator does not test can go with a block: say the source of a program that the evaluator finds
+# already built in the artifact's folder. A winner built on a rejected attempt is promoted whole for that reason, and
+# with eval.final_cmd set the run's last evaluation scores a reduced winner as it was handed in too, and takes that
+# back when it does better.
 # enabled = false              # true: do this for each winning candidate before it becomes the champion
-# surface = "auto"             # what is taken apart: "artifact" (the candidate's file or directory) or "auto", for now
-#                              # the same. "repo" (the candidate's commits): for now nothing, see above
+# surface = "auto"             # what is taken apart: "auto" (repository commits when base..winner changes files
+#                              # outside .hamstercule/ and protected paths, else the artifact), "repo" (repository
+#                              # commits) or "artifact" (the candidate's file or directory)
 # granularity = "semantic"     # a block is: "semantic" (a function, class or method in Python, a diff hunk
 #                              # elsewhere), "hunk" (a diff hunk) or "file" (a whole file)
 # max_blocks = 8               # blocks tried per win, 1 to 64; the ones past it are kept untried
