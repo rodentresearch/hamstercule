@@ -558,6 +558,35 @@ class OnTheBoard(Ham, unittest.TestCase):
         self.assertIn("2 of 3 uses left", self.ham("meta", "status"))
 
     @quick
+    def test_ab_arm_posts_approval_gated_task_and_status_shows_mode(self):
+        main = rev(self.root, board.MAIN)
+        turn(self.ws, promote="ab_arm")
+        self.assertIn('promote = "ab_arm"', self.ham("meta", "status"))
+        folder = self.propose(BETTER, trace_evidence=[{"id": "T102", "finding": "read none"}])
+        with self.assertRaisesRegex(HamError, 'meta.promote = "ab_arm" needs a shared run'):
+            meta_analyst.run(Workspace(self.root), folder, hub=None)
+        said = self.ham("meta", "run", folder)
+        (tid,) = self.items()
+        self.assertIn(f"{tid} carries it and waits for you", said)
+        self.assertEqual((self.given(), self.items()[tid]["state"], self.items()[tid]["held_task"]),
+                         ([], "proposed", True))
+        self.assertEqual(rev(self.root, board.MAIN), main)
+        d = board.descriptor(self.ws, tid)
+        self.assertEqual(d["kind"], "do")
+        self.assertIn("(A/B arm)", d["title"])
+        for path in (SELECTOR, "hamstercule/board.py", "hamstercule/metrics.py"):
+            self.assertIn(path, d["scope"])
+        shown = self.ham("task", "show", tid)
+        for part in ("`ham meta` posted it", "board._ab_on()", "metrics.ab_block()", "Never write to ham/main directly",
+                     "patch", ".diff", "+FLOOR = 0.3", "> - T102: read none", "holdout: passed"):
+            self.assertIn(part, shown)
+        self.assertNotIn("Run `git apply", shown)
+        self.assertIn(f"on it already, as {tid}", self.ham("meta", "run", folder, code=1))
+        # Verify switching promote to board_pr also recognizes the existing ab_arm task for the same variant.
+        turn(self.ws, promote="board_pr")
+        self.assertIn(f"on it already, as {tid}", self.ham("meta", "run", folder, code=1))
+
+    @quick
     def test_a_hub_that_serves_must_know_todays_config(self):
         folder = self.propose(BETTER)
         self.t.hub.serve_alone()
@@ -918,7 +947,7 @@ class Config(unittest.TestCase):
     def test_what_is_refused(self):
         for line, why in (
                 ("every_rounds = 5", "no setting 'every_rounds'"), ("live_eval_budget = 1", "no setting"),
-                ('promote = "ab_arm"', "archive_only or board_pr"), ('promote = "auto"', "archive_only or board_pr"),
+                ('promote = "auto"', "archive_only, board_pr or ab_arm"),
                 ("min_val_tasks = 1", "of at least 2"), ("bootstrap_alpha = 1", "from 0.001 to 0.5"),
                 ("bootstrap_samples = 10", "from 100"), ("max_pareto_size = 1", "from 2"),
                 ("holdout_max_uses = 0", "of at least 1"),
@@ -932,11 +961,15 @@ class Config(unittest.TestCase):
                   'val_before = "2026-01-01T12:00"\n')
 
     def test_a_promoted_patch_must_have_something_that_makes_it_wait(self):
-        both = '[board]\napproval = {}\nhold_newcomers = {}\n[meta]\nenabled = {}\npromote = "board_pr"\n'
-        for approval, hold, on in (("true", "false", "true"), ("false", "true", "true"), ("false", "false", "false")):
-            self.load(both.format(approval, hold, on))
-        with self.assertRaisesRegex(HamError, "needs board.hold_newcomers or board.approval"):
-            self.load(both.format("false", "false", "true"))
+        for mode in ("board_pr", "ab_arm"):
+            both = f'[board]\napproval = {{}}\nhold_newcomers = {{}}\n[meta]\nenabled = {{}}\npromote = "{mode}"\n'
+            for approval, hold, on in (("true", "false", "true"), ("false", "true", "true"),
+                                       ("false", "false", "false")):
+                with self.subTest(mode=mode, approval=approval, hold=hold, on=on):
+                    self.load(both.format(approval, hold, on))
+            with self.subTest(mode=mode, approval="false", hold="false", on="true"):
+                with self.assertRaisesRegex(HamError, "needs board.hold_newcomers or board.approval"):
+                    self.load(both.format("false", "false", "true"))
 
 
 if __name__ == "__main__":

@@ -294,8 +294,8 @@ def _check_meta(path, cfg):
 
     def bad(key, what):
         return HamError(f"{path}: meta.{key} must be {what}, not {m[key]!r}")
-    if m["promote"] not in ("archive_only", "board_pr"):
-        raise bad("promote", "archive_only or board_pr")
+    if m["promote"] not in ("archive_only", "board_pr", "ab_arm"):
+        raise bad("promote", "archive_only, board_pr or ab_arm")
     for key in ("allow_paths", "logs"):
         if not all(isinstance(x, str) and x.strip() for x in m[key]):
             raise bad(key, "a list of paths")
@@ -313,9 +313,10 @@ def _check_meta(path, cfg):
     apart = os.path.isabs(given) and not where.is_relative_to(root) and not root.is_relative_to(where)
     if not (below or apart):
         raise bad("holdout_dir", f"a folder below {WS}/local/, or an absolute path outside the repository")
-    if m["enabled"] and m["promote"] == "board_pr" and not (cfg["board"]["approval"] or cfg["board"]["hold_newcomers"]):
-        raise HamError(f'{path}: meta.promote = "board_pr" needs board.hold_newcomers or board.approval: with both off '
-                       "the hub lets every posted task in by itself, a patch to the harness too")
+    if (m["enabled"] and m["promote"] in ("board_pr", "ab_arm")
+            and not (cfg["board"]["approval"] or cfg["board"]["hold_newcomers"])):
+        raise HamError(f'{path}: meta.promote = "{m["promote"]}" needs board.hold_newcomers or board.approval: '
+                       "with both off the hub lets every posted task in by itself, a patch to the harness too")
 
 
 def explicit_keys(path: Path) -> dict:

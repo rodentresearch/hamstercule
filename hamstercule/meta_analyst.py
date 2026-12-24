@@ -7,8 +7,8 @@ It never runs the replay, never spends a holdout use, never posts a task, and ne
 
 `run` carries a proposal folder through everything that could refuse it and stops at the first step that does: the
 safety gate (meta_safety), replay on the validation split (meta_replay, Tier A then Tier B), the Pareto archive
-(meta_pareto), one use of the holdout, and `meta.promote`. Nothing here writes to ham/main: "board_pr" posts a task
-that is given to nobody before a person approves it, and the change made of it goes the way of every other.
+(meta_pareto), one use of the holdout, and `meta.promote`. Nothing here writes to ham/main: "board_pr" and "ab_arm"
+post a task that is given to nobody before a person approves it, and the change made of it goes the way of every other.
 
 Nothing of a patch runs in this process. Tier A replays settings of the context selector this hub runs, and the ones a
 patch makes are read from its text (`_measured`): it is never imported, and never handed over as a function. A patch
@@ -233,9 +233,10 @@ def _carry(ws, m, p, hub, out, res):
     if changed:                         # config.toml holds the bar a proposal has to clear
         raise HamError("protected files changed since `ham freeze`: " + "; ".join(changed[:6])
                        + ". Restore them, or `ham freeze` if the change is yours")
-    if m["promote"] == "board_pr":
+    if m["promote"] in ("board_pr", "ab_arm"):
         if hub is None:
-            raise HamError('meta.promote = "board_pr" needs a shared run, whose board takes the patch (`ham hub init`)')
+            raise HamError(f'meta.promote = "{m["promote"]}" needs a shared run, whose board takes the patch '
+                           "(`ham hub init`)")
         if _outdated(ws, hub):
             raise HamError("the hub that serves this run was started before config.toml was last changed, and a hub "
                            "reads it once: it may not know that a patch has to wait for you. Restart it, then run this "
@@ -325,8 +326,8 @@ def _carry(ws, m, p, hub, out, res):
     if m["promote"] == "archive_only":
         out(f'{vid} passed every step. It is in the archive; meta.promote = "archive_only" posts nothing')
         return
-    text = _text(vid, p, base, tree, files, what, f"{_gain(was, now)}, over {result['n']} tasks")
-    res["task"] = tid = _post(ws, hub, basis, vid, what, text, files)
+    text = _text(vid, p, base, tree, files, what, f"{_gain(was, now)}, over {result['n']} tasks", promote=m["promote"])
+    res["task"] = tid = _post(ws, hub, basis, vid, what, text, files, promote=m["promote"])
     out(f"{vid} passed every step. {tid} carries it and waits for you, given to nobody until then: "
         f"`ham task show {tid}`, then `ham task approve {tid}`")
 
@@ -343,7 +344,7 @@ def _outdated(ws, hub) -> bool:
 
 def _look(ws, m, basis, vid, old, new, prompts, bar, out):
     """One use of the holdout for a variant that passed everything before it, and what came of it: pass or fail."""
-    full = board.proposals_full(ws, board.load(ws)) if m["promote"] == "board_pr" else 0
+    full = board.proposals_full(ws, board.load(ws)) if m["promote"] in ("board_pr", "ab_arm") else 0
     if full:            # asked before a use is spent on a patch that could not be posted
         raise HamError(f"{full} proposed tasks wait for a person already (board.max_proposed), so {vid} could not be "
                        "posted. It is in the archive, and no use of the holdout was spent: run it again once some are "
@@ -641,7 +642,8 @@ def _not_posted(ws, vid):
     moved on under it and it is scored here against what is there now."""
     for tid, item in board.load(ws)["items"].items():
         d = board.descriptor(ws, tid) or {}
-        if d.get("posted_by") != POSTER or not d["title"].startswith(f"Harness patch {vid}:"):
+        if d.get("posted_by") != POSTER or not (d["title"].startswith(f"Harness patch {vid}:")
+                                                or d["title"].startswith(f"Harness patch {vid} (A/B arm):")):
             continue
         if item["state"] in ("failed", "canceled"):
             raise Refused(BOARD, f"{vid} was on it as {tid}, which is {item['state']}: `ham task reopen {tid}` takes "
@@ -650,13 +652,33 @@ def _not_posted(ws, vid):
             raise Refused(BOARD, f"{vid} is on it already, as {tid} ({item['state']})")
 
 
-def _text(vid, p, base, tree, files, what, gain) -> str:
+def _text(vid, p, base, tree, files, what, gain, promote="board_pr") -> str:
     """The posted task's text. The patch is applied from its file, whose sha256 is in the text and so in what a person
     approves: in the text itself a fence tag, which prompt templates have, would reach an agent rewritten."""
     file = f"{WS}/meta/{vid}.diff"
     why = "\n".join(f"> {ln}".rstrip() for ln in p.hypothesis.splitlines())       # quoted: it is no step of the task
     cites = "".join(f"\n> - {label(e['id'], 40)}: {label(e.get('finding'), 500)}" for e in p.evidence)
-    head = ("A patch to Hamstercule itself. `ham meta run` scored it, and it did better than what is on ham/main. "
+    if promote == "ab_arm":
+        lead = (
+            "A patch to Hamstercule itself. `ham meta run` scored it, and it did better than what is on ham/main. "
+            "Do not apply it directly or change any default yet: wire the change behind a new opt-in bit-packed A/B "
+            "flag checked via `board._ab_on()` so live tasks measure uplift via `metrics.ab_block()` before changing "
+            "any default. Never write to ham/main directly. In the root of the repository:\n\n"
+            f"1. Check that the sha256 of `{file}` is `{p.sha}`.\n"
+            f"2. Check that `git diff {base} HEAD -- {shlex.join(files)}` prints nothing: what was scored is the patch "
+            "on these files as they were then. If either check fails, change nothing and say so under `## No change` "
+            "in the report.\n"
+            f"3. Inspect `{file}` and gate its change behind a new opt-in `board._ab_on()` flag (default off, using "
+            "the next free bit of the task number in `board.issue()` and `metrics.ARM_BITS`), recording the arm in "
+            "`rec[\"arms\"]` and `task_open` events, and reporting it in `metrics.ab_block()` (`ARMS` in "
+            "`hamstercule/metrics.py`). Keep existing defaults unchanged and document the flag in "
+            "`hamstercule/templates/config.toml`.\n"
+            "4. Add focused tests for the new flag and its `metrics.ab_block()` arm without weakening existing "
+            "tests.\n\n"
+        )
+    else:
+        lead = (
+            "A patch to Hamstercule itself. `ham meta run` scored it, and it did better than what is on ham/main. "
             "Apply it and hand that in, with nothing added. In the root of the repository:\n\n"
             f"1. Check that the sha256 of `{file}` is `{p.sha}`.\n"
             f"2. Check that `git diff {base} HEAD -- {shlex.join(files)}` prints nothing: what was scored is the patch "
@@ -664,7 +686,9 @@ def _text(vid, p, base, tree, files, what, gain) -> str:
             f"3. Run `git apply {file}`.\n\n"
             "If one of them comes out otherwise, change nothing and say so under `## No change` in the report: a patch "
             "somebody reworked, or one beside other changes, would have to be scored again.\n\n"
-            f"What it changes: {', '.join(what)}.\n\nWhy, in the words of whoever proposed it:\n\n{why}\n"
+        )
+    head = (lead
+            + f"What it changes: {', '.join(what)}.\n\nWhy, in the words of whoever proposed it:\n\n{why}\n"
             + (f"\nWhat they rest it on:\n{cites}\n" if cites else "")
             + f"\nHow it did (against {base[:12]}; with the patch, tree {tree[:12]}):\n\n"
             f"- replay on the validation split, before to after: {gain}\n"
@@ -676,15 +700,23 @@ def _text(vid, p, base, tree, files, what, gain) -> str:
                    f"\nThe patch is too long to show here ({p.patch.count(chr(10))} lines): read it in `{file}`.\n")
 
 
-def _post(ws, hub, basis, vid, what, text, files) -> str:
+def _post(ws, hub, basis, vid, what, text, files, promote="board_pr") -> str:
     """Put the patch on the board as a task that waits for a person; gives its id."""
     cfg = ws.cfg["board"]
     check = next((c for c in (cfg["hot_check"], cfg["required_check"]) if c in cfg["checks"]), None)
-    title = f"Harness patch {vid}: {', '.join(what)}"[:board.MAX_TITLE]
+    if promote == "ab_arm":
+        title = f"Harness patch {vid} (A/B arm): {', '.join(what)}"[:board.MAX_TITLE]
+        scope = list(dict.fromkeys([*files, "hamstercule/board.py", "hamstercule/metrics.py",
+                                    "hamstercule/ws.py", "hamstercule/templates/config.toml"]))
+        difficulty = "medium"
+    else:
+        title = f"Harness patch {vid}: {', '.join(what)}"[:board.MAX_TITLE]
+        scope = files
+        difficulty = "easy"
     with ws.lock():
         st = board.load(ws)
-        tid = board.post(ws, st, title, text, "do", check, by=POSTER, approved=False, now=hub.clock(), scope=files,
-                         difficulty="easy")
+        tid = board.post(ws, st, title, text, "do", check, by=POSTER, approved=False, now=hub.clock(), scope=scope,
+                         difficulty=difficulty)
         # A proposal alone waits only where board.approval is on: elsewhere the hub's next step lets it in (board.step),
         # but for one that is held, which stays so until a person approves it (standing.hold_tasks; see POSTER).
         st["items"][tid]["held_task"] = True
