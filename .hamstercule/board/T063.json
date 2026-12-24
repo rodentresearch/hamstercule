@@ -1,0 +1,20 @@
+{
+ "id": "T063",
+ "title": "Two tests no longer fail because the machine is busy",
+ "body": "Two tests fail now and then whatever the change, and each has sent a good change back:\n\n1. tests/test_parallel_queue.py `Prefixes.test_four_slots_are_much_faster_than_one` compares wall-clock times and wants a ratio above 1.5. Beside other jobs it got 1.489 (T049 sent back, job Jd65e40e04bc3) and 1.45 (lesson K037). On a busy laptop it got 1.28 on ham/main at 7d9d63d8. Make it assert what the time stood for: how many rounds of checks ran and how many ran at once. The fake `Hub` in that file already records `runs` and `peak`.\n\n2. tests/test_agents.py `WorkerCopies.test_cap_and_task_end_stop_running_copies` waits until the file `pid` exists and reads it at once, but the fake agent's `write_text` creates it empty and fills it a moment later: `ValueError: invalid literal for int() with base 10: ''` (T046 sent back, job J635b589629be; lesson K041). Wait until the file has text in it, or have the fake agent write a temporary file and rename it. `test_worker_exit_cleans_up_its_unfinished_copy` just above has the same gap.\n\nThe tests must still fail when what they test is broken: show that the first fails with the queue's `parallel` ignored, and the second when a copy is left running. Do not raise a tolerance or add a sleep instead. Look for other tests in these two files with the same two patterns and fix those too.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798076539,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "tests/test_parallel_queue.py",
+  "tests/test_agents.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "Both tests pass 10 times in a row while other work keeps every CPU busy",
+  "With the queue's parallel setting ignored, the queue test fails"
+ ]
+}

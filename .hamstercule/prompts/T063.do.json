@@ -1,0 +1,15 @@
+{
+ "id": "T063.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T063/report.md"
+ },
+ "ctx": {
+  "item": "T063",
+  "part": "do",
+  "kind": "do",
+  "title": "Two tests no longer fail because the machine is busy",
+  "difficulty": "easy"
+ }
+}
