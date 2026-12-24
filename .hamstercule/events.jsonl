@@ -4966,3 +4966,7 @@
 {"t": 1798127694, "event": "compute_job", "job": "J0a8811308c67", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798128004, "event": "compute_done", "job": "J0a8811308c67", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798128005, "event": "check_ran", "name": "tests", "commit": "6916d97c2b842b95e2e4b2899c1e8a702b000710", "ok": true, "seconds": 302, "reused": false}
+{"t": 1798128040, "event": "check_ran", "name": "quick", "commit": "6916d97c2b842b95e2e4b2899c1e8a702b000710", "ok": true, "seconds": 34.9, "reused": false}
+{"t": 1798128040, "event": "checked", "task": "T080", "name": "tests", "ok": true, "seconds": 302, "queued": 8}
+{"t": 1798128040, "event": "task_completed", "task": "T080", "by": "Pommedeterre08314-d1061c99", "commit": "6916d97c2b842b95e2e4b2899c1e8a702b000710"}
+{"t": 1798128040, "event": "seed_scored", "task": "T080", "files": ["hamstercule/drive.py", "tests/test_node_update.py", "tests/test_macos_sandbox.py", "INFO.md", "hamstercule/httpd.py"], "changed": ["hamstercule/cli.py", "hamstercule/node.py"], "recall5": 0.0, "hit": false, "off": false}
