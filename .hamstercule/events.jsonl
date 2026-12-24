@@ -4631,3 +4631,11 @@
 {"t": 1798078270, "event": "context_used", "task": "T064.do", "attempt": 1, "shown": ["K005", "K019", "T055", "K004", "K022", "K045"], "used": []}
 {"t": 1798078270, "event": "context_scored", "task": "T064.do", "attempt": 1, "arms": {"seed": true, "map": true, "skill": true, "context": true, "refocus": true}, "handed": 12, "used": 0, "chars": 1886, "used_chars": 0, "off_task": 0.0, "longest_off": 0}
 {"t": 1798078270, "event": "submitted", "task": "T064.do", "node": "Pommedeterre08314-d1061c99", "sha": "eb56bd0818fea53aa91ca66709e83b4df32f6d83"}
+{"t": 1798078282, "event": "check_ran", "name": "quick", "commit": "5b8b6d540da6078b9793ce823539cadb287bf3dd", "ok": true, "seconds": 23.3, "reused": false}
+{"t": 1798078282, "event": "checked", "task": "T068", "name": "tests", "ok": true, "seconds": 267, "queued": 7, "batch": ["T068", "T069"]}
+{"t": 1798078282, "event": "task_completed", "task": "T068", "by": "Pommedeterre08314-d1061c99", "commit": "5ea07026d68a2958baf704d383a67e9ef88f085f"}
+{"t": 1798078282, "event": "seed_scored", "task": "T068", "files": ["hamstercule/ws.py", "hamstercule/templates/config.toml", "hamstercule/drive.py", "tests/test_effort_fallback.py", "INFO.md"], "changed": ["hamstercule/drive.py", "tests/test_effort_fallback.py"], "recall5": 1.0, "hit": true, "off": false}
+{"t": 1798078282, "event": "checked", "task": "T069", "name": "tests", "ok": true, "seconds": 267, "queued": 7, "batch": ["T068", "T069"]}
+{"t": 1798078282, "event": "task_completed", "task": "T069", "by": "Pommedeterre08314-d1061c99", "commit": "5b8b6d540da6078b9793ce823539cadb287bf3dd"}
+{"t": 1798078282, "event": "seed_scored", "task": "T069", "files": ["tests/run.py", "hamstercule/templates/config.toml", "hamstercule/render.py", "hamstercule/engine.py", "hamstercule/drive.py"], "changed": ["tests/run.py"], "recall5": 1.0, "hit": true, "off": true}
+{"t": 1798078283, "event": "compute_job", "job": "J37e0eead452b", "by": "hub", "gpu": false, "heavy": true, "task": null}
