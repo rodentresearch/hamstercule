@@ -1887,16 +1887,79 @@ def answered(ws, item_id, item, d, now):
     learned(ws, item_id, item, d, now, True)
 
 
+def _check_tokens(cmd) -> list:
+    """Normalized repository-relative paths named outright as words of a shell command; [] if unparseable."""
+    if not cmd or not str(cmd).strip():
+        return []
+    try:
+        words = shlex.split(str(cmd))
+    except ValueError:
+        return []
+    out = []
+    for tok in words:
+        if not tok or "\0" in tok or "\n" in tok or "\r" in tok or tok.startswith("/"):
+            continue
+        norm = posixpath.normpath(tok)
+        if norm in ("", ".", "..") or norm.startswith(("../", "/")) or norm == WS or norm.startswith(WS + "/"):
+            continue
+        out.append(norm)
+    return list(dict.fromkeys(out))
+
+
+def _blobs_at(root, rev_id, paths) -> list:
+    """Those of `paths` that exist as blobs (regular files or symlinks, not trees) at `rev_id`."""
+    cands = [p for p in dict.fromkeys(paths) if p and "\0" not in p and "\n" not in p and "\r" not in p]
+    if not rev_id or not cands:
+        return []
+    spec = "".join(f"{rev_id}:{p}\n" for p in cands).encode()
+    try:
+        p = subprocess.run(["git", "cat-file", "--batch-check"], cwd=root, input=spec, capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if p.returncode != 0:
+        return []
+    lines = p.stdout.decode(errors="replace").splitlines()
+    if len(lines) != len(cands):
+        return []
+    return [path for path, line in zip(cands, lines)
+            if len((parts := line.split())) == 3 and parts[1] == "blob"]
+
+
+def check_runners(ws, base, files=None, only=None) -> list:
+    """Tracked files on `base` named outright in [board.checks] commands (or only check `only`), leaving out files
+    that match `board.tests` and define tests themselves on `base`. When `files` is given, only check those paths."""
+    checks = ws.cfg["board"].get("checks") or {}
+    names = [only] if only is not None else list(checks)
+    cands = []
+    for name in names:
+        if name in checks:
+            cands.extend(_check_tokens(check_cmd(ws, name)))
+    if files is not None:
+        wanted = set(files)
+        cands = [c for c in cands if c in wanted]
+    cands = sorted(set(cands))
+    if not base or not cands:
+        return []
+    blobs = _blobs_at(ws.root, base, cands)
+    if not blobs:
+        return []
+    test_set = set(within(ws.cfg["board"].get("tests", TESTS), blobs))
+    return [f for f in blobs
+            if not (f in test_set and defines_tests(git(ws.root, "show", f"{base}:{f}", check=False, raw=True)))]
+
+
 def touches(ws, st, item_id, item, d, now):
     """What a handed-in change touches, said where people see it. Files outside the scope the
     task declared are flagged, not refused: a scope is a guess made before the work. Files under `board.hot`
     (code every input passes through: entry points, parsers, validators, shared error handling) make it a hot
     change, which is checked on its own and runs `board.hot_check` as well as its own check. Files under
-    `board.guarded` (test configuration, conftest.py, CI workflows) decide how a check runs, so a change to them is
-    checked on its own and said where people see it."""
+    `board.guarded` (test configuration, conftest.py, CI workflows) and tracked files named outright in
+    [board.checks] decide how a check runs, so a change to them is checked on its own and said where people see it."""
     files = changed(ws.root, item["base"], item["sub"])
     scope, hot = d.get("scope") or [], within(ws.cfg["board"].get("hot") or [], files)
-    guarded = within(ws.cfg["board"].get("guarded") or [], files)
+    explicit = set(within(ws.cfg["board"].get("guarded") or [], files))
+    runners = set(check_runners(ws, item["base"], files))
+    guarded = [f for f in files if f in explicit or f in runners]
     inside = set(within(scope, files))
     outside = [f for f in files if scope and f not in inside]
     item.update(hot=hot[:20], guarded=guarded[:20], outside=outside[:20])
@@ -1914,8 +1977,10 @@ def touches(ws, st, item_id, item, d, now):
                         f"The change touches code every input passes through (board.hot): {', '.join(hot[:12])}. "
                         + then, now)
     if guarded:
+        where = ("board.guarded and [board.checks]" if explicit and runners else
+                 "[board.checks]" if runners else "board.guarded")
         messages.append(ws, item_id, "hub", "guarded",
-                        f"The change touches files that decide how checks run (board.guarded): {', '.join(guarded[:12])}. "
+                        f"The change touches files that decide how checks run ({where}): {', '.join(guarded[:12])}. "
                         + then, now)
     weakens(ws, item_id, item, now)
 
@@ -1936,14 +2001,22 @@ _SKIP = re.compile(r"@(?:unittest\.)?skip\w*|\bskip(?:If|Unless)\b|\bpytest\.mar
                    r"|\bx(?:it|describe|test)\s*\(|@Disabled\b|@Ignore\b|\bt\.Skip\w*\s*\(|#\[ignore\]")
 
 
+def _code_lines(lines) -> list:
+    return [ln for ln in lines if not ln.lstrip().startswith(("#", "//"))
+            or ln.lstrip().startswith(("#[test]", "#[ignore]"))]
+
+
+def defines_tests(text) -> bool:
+    """Does `text` define any tests (matching `_TEST` outside comment lines)?"""
+    return any(_TEST.search(ln) for ln in _code_lines(text.splitlines()))
+
+
 def test_counts(removed, added) -> dict:
     """What a diff of one test file takes away: asserts and tests removed, tests newly skipped (Python's `assert`,
     `self.assert*`, `def test_*`, `@skip`/`skipIf`/`pytest.mark.skip`/`xfail`, and the like of other languages, line by
     line). Net counts, so an assert rewritten in place takes nothing away, and a skip is put down to a test the same
     diff adds before an existing one; comment lines are not counted."""
-    code = lambda lines: [ln for ln in lines if not ln.lstrip().startswith(("#", "//"))
-                          or ln.lstrip().startswith(("#[test]", "#[ignore]"))]        # noqa: E731
-    removed, added = code(removed), code(added)
+    removed, added = _code_lines(removed), _code_lines(added)
     n = lambda rx, lines: sum(1 for ln in lines if rx.search(ln))       # noqa: E731
     new = n(_TEST, added) - n(_TEST, removed)       # a skip may be on a test this change adds: that one is its own
     return {"asserts": max(0, n(_ASSERT, removed) - n(_ASSERT, added)),
@@ -2585,6 +2658,59 @@ def merged_commit(root, tree, parent, message) -> str:
     return cand
 
 
+def with_base_files(root, cand, base, paths, message) -> str:
+    """Commit of `cand`'s tree with each path in `paths` restored to its mode and blob on `base`."""
+    if not paths:
+        return cand
+    info = {}
+    for parent in sorted({posixpath.dirname(p) for p in paths}):
+        spec = f"{base}:{parent}" if parent else base
+        out = git(root, "ls-tree", "-z", spec, check=False, raw=True)
+        for rec in out.split("\0"):
+            if "\t" not in rec:
+                continue
+            meta, name = rec.split("\t", 1)
+            parts = meta.split(" ", 2)
+            if len(parts) == 3 and parts[1] == "blob":
+                info[f"{parent}/{name}" if parent else name] = (parts[0], parts[2])
+    with tempfile.TemporaryDirectory(prefix="ham-idx-") as tmp:
+        env = {"GIT_INDEX_FILE": str(Path(tmp) / "index"), **IDENT}
+        git(root, "read-tree", cand, env=env)
+        for p in paths:
+            if p in info:
+                mode, sha = info[p]
+                git(root, "rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch", "--", p, env=env)
+                git(root, "update-index", "--add", "--cacheinfo", f"{mode},{sha},{p}", env=env)
+            else:
+                git(root, "update-index", "--force-remove", "--", p, env=env)
+        tree = git(root, "write-tree", env=env)
+    if tree == git(root, "rev-parse", f"{cand}^{{tree}}"):
+        return cand
+    return merged_commit(root, tree, base, message)
+
+
+_OPTION_ERR = re.compile(
+    r"\b(?:unrecognized|unknown|unexpected|no such)\s+(?:arguments?|options?|flags?)\b"
+    r"|\binvalid\s+(?:options?|flags?|choice)\b"
+    r"|\bflag provided but not defined\b"
+    r"|\boption\s+\S+\s+not recognized\b"
+    r"|\bthe following arguments are required\b",
+    re.I,
+)
+_FAILED_SUMMARY = re.compile(r"^FAILED\b", re.M)
+
+
+def base_cannot_run(res) -> bool:
+    """True when the base's runner failed because it could not run on the changed tree (an option it does not
+    know, or exit 126/127), not because a test failed."""
+    if not res or res.get("ok") is not False or res.get("timed_out") or res.get("exit") is None:
+        return False
+    tail_text = str(res.get("tail") or "")
+    if failure_names(tail_text) or _FAILED_SUMMARY.search(tail_text):
+        return False
+    return res.get("exit") in (126, 127) or bool(_OPTION_ERR.search(tail_text))
+
+
 def merge(hub, item_id, item, d, main, index):
     """The item's change on top of `main`, as one commit. Returns (commit, code, problems, why): `why` names what
     kind of problem it is (nothing, conflict, there, scan, weakened), for what a send-back counts as, or `unchanged` for a
@@ -2844,29 +2970,29 @@ def known_result(key) -> dict | None:
     return {**known, "reused": True} if known else None
 
 
-def checked(hub, name, commit, tasks=()) -> dict:
+def checked(hub, name, commit, tasks=(), base=False) -> dict:
     """A check's result on a commit: the one it already has (a copy, marked `reused`), else a run's."""
     key = result_key(hub, name, commit)
     known = known_result(key)
     if known:
         ran(hub, name, commit, known, reused=True)
         return known
-    res = run_checked(hub, name, commit, tasks)
+    res = run_checked(hub, name, commit, tasks, base=base)
     if result_key(hub, name, commit) == key:    # its command was not edited while it ran
         keep_result(key, res)
     return res
 
 
-def run_checked(hub, name, commit, tasks) -> dict:
+def run_checked(hub, name, commit, tasks, base=False) -> dict:
     """Run a check; one that failed for its machinery (infra) is run once more on the same tree. Two such failures
     in a row are no verdict: the result has ok None and `infra`, and the changes wait for the next landing pass."""
-    res = run_once(hub, name, commit, tasks)
+    res = run_once(hub, name, commit, tasks, base=base)
     why = infra(res)
     if not why:
         return res
     hub.ws.event("check_infra", tasks=list(tasks), name=name, commit=commit, why=why,
                  executor=res.get("executor"), rerun=True)
-    again = run_once(hub, name, commit, tasks)
+    again = run_once(hub, name, commit, tasks, base=base)
     twice = infra(again)
     if not twice:
         return {**again, "reran": why}
@@ -2991,7 +3117,7 @@ def judge(hub, item_id, item, also=()) -> dict:
         return {"blocked": "the hub's own checkout is on ham/main; check out another branch there"}
     if unrequired(ws):
         return {"blocked": unrequired(ws)}
-    cand, check = item.get("cand"), item.get("check")
+    cand, check, base_notes = item.get("cand"), item.get("check"), []
     if item["state"] == "integrating" and cand and not git_rc(root, "merge-base", "--is-ancestor", cand, main)[0]:
         return {"state": "completed", "cand": cand, "main_at": main, "landed": cand}   # landed, never recorded
     moved = item["state"] == "integrating" and item.get("main_at") != main
@@ -3004,6 +3130,7 @@ def judge(hub, item_id, item, also=()) -> dict:
         # hot check, then those of what landed before it in this pass. The first to fail sends it back.
         names = needs(ws, root, item, d, main, cand)
         extra = ws.cfg["board"].get("hot_check") or ""
+        diff_files = changed(root, main, cand)
         check = None
         for name in names + [n for n in also if n not in names]:
             more = checked(hub, name, cand, (item_id,))
@@ -3016,21 +3143,60 @@ def judge(hub, item_id, item, also=()) -> dict:
                 if res.get("base_wait"):
                     res["state"] = item["state"]
                 return res
-            # The record keeps what each further check of its own came to beside the first.
-            if name in names:
-                role = "hot_check" if name == extra and name != required(ws) else "required_check"
-                check = {**check, role: check_gist(more)} if check else more
             if more.get("interrupted"):
                 check = {**(check or more), "interrupted": True}    # judged again later, every check with it
                 git(root, "update-ref", tryref, cand)
                 return {"state": item["state"], "check": check}
+            runners = check_runners(ws, main, diff_files, only=name)
+            if more.get("ok") is True and runners:
+                alt = with_base_files(root, cand, main, runners, f"{item_id}: base runner for {name}")
+                if alt != cand:
+                    was = checked(hub, name, alt, (item_id,), base=True)
+                    if was.get("infra"):
+                        git(root, "update-ref", tryref, cand)
+                        return {"state": item["state"], "infra": was}
+                    if was.get("interrupted"):
+                        check = {**(check or more), "interrupted": True}
+                        git(root, "update-ref", tryref, cand)
+                        return {"state": item["state"], "check": check}
+                    if was.get("ok") is False:
+                        if base_cannot_run(was):
+                            snippet = " ".join(str(was.get("tail") or "").split())[-300:]
+                            code = f"exit {was.get('exit')}" if was.get("exit") is not None else "no exit code"
+                            more = {**more, "base_runner": {"ok": None, "skipped": True, "files": runners,
+                                                            "exit": was.get("exit"), "tail": snippet}}
+                            base_notes.append(
+                                f"The base's version of {', '.join(runners[:12])} could not run check `{name}` on the "
+                                f"changed tree ({code})" + (f": {snippet}" if snippet else "")
+                                + ". This change was not blamed for it."
+                            )
+                        else:
+                            failed = {**was, "base_runner": {"ok": False, "files": runners, "own_ok": True,
+                                                             "own_exit": more.get("exit")}}
+                            why = (f"the check `{name}` passed with your changed version of "
+                                   f"{', '.join(runners[:12])}, but failed when run with the base's version on your "
+                                   "changed tree"
+                                   + (f" (timed out after {was['timed_out']}s)" if was.get("timed_out")
+                                      else f" (exit {was.get('exit')})")
+                                   + ": " + " ".join(str(was.get("tail", "")).split())[-600:])
+                            git(root, "update-ref", tryref, cand)
+                            return {"state": "open", "check": failed, "why": [why]}
+                    elif was.get("ok") is True:
+                        more = {**more, "base_runner": {"ok": True, "files": runners, "exit": was.get("exit")}}
+            # The record keeps what each further check of its own came to beside the first.
+            if name in names:
+                role = "hot_check" if name == extra and name != required(ws) else "required_check"
+                check = {**check, role: check_gist(more)} if check else more
         git(root, "update-ref", tryref, cand)
     if item["state"] == "checking":     # it merged, and passed its check if it has one: it lands, once reviewed if it
         return {"state": "review" if gated(ws, item_id, item) else "integrating",       # is to be (`reviews`)
-                "cand": cand, "main_at": main, "check": check}
+                "cand": cand, "main_at": main, "check": check,
+                **({"base_runner_notes": base_notes} if base_notes else {})}
     if land(hub, {item_id: item}, cand, main):
-        return {"state": "completed", "cand": cand, "main_at": main, "check": check, "landed": cand}
-    return {"state": "integrating", "cand": cand, "main_at": main, "check": check}
+        return {"state": "completed", "cand": cand, "main_at": main, "check": check, "landed": cand,
+                **({"base_runner_notes": base_notes} if base_notes else {})}
+    return {"state": "integrating", "cand": cand, "main_at": main, "check": check,
+            **({"base_runner_notes": base_notes} if base_notes else {})}
 
 
 def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
@@ -3095,6 +3261,8 @@ def record(hub, ws, st, item_id, item, snap, res, now) -> bool:
                      seconds=res["check"].get("seconds"),
                      **({"queued": res["check"]["queued"]} if "queued" in res["check"] else {}),
                      **({"batch": res["batch"]} if res.get("batch") else {}))
+    for note in res.get("base_runner_notes") or ():
+        messages.append(ws, item_id, "hub", "base-runner", note, now)
     item.update({k: res[k] for k in ("state", "cand", "main_at", "why", "landed") if k in res})
     item.pop("infra", None)                             # a verdict: a later infra wait is noted afresh
     item.pop("base_wait", None)

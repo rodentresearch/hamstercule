@@ -297,8 +297,11 @@ verifier_minutes = 20
 #                              # tasks (loops, the orchestrator's splits) name it. Named but not defined, nothing lands
 # guarded = ["**/conftest.py", "**/pytest.ini", "**/tox.ini", "**/noxfile.py", "**/setup.cfg", "**/jest.config.*",
 #            "**/vitest.config.*", "**/vitest.workspace.*", "**/.mocharc*", ".github/workflows/**"]
-#                              # files that decide how a check runs (globs; ** spans folders). A change touching
-#                              # them is checked on its own, never in a batch, and said on the task
+#                              # files that decide how a check runs (globs; ** spans folders). Tracked files named
+#                              # outright in [board.checks] commands (except files matching board.tests that define
+#                              # tests) also count as guarded automatically, and their checks also run with the
+#                              # base's version of those files on the changed tree. A change touching any guarded
+#                              # file is checked on its own, never in a batch, and said on the task
 # tests = ["tests/**", "**/test_*.py", "**/*_test.py", "**/*.test.*", "**/*.spec.*"]
 #                              # files that hold the project's tests (globs). A change that removes asserts or tests
 #                              # from one that existed before it, or newly skips a test, is marked `weakened`: said on
