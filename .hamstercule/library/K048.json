@@ -1,0 +1,31 @@
+{
+ "id": "K048",
+ "kind": "lesson",
+ "title": "Use --no-abbrev with git diff --raw when indexing gitio.blob_sizes or read_blobs",
+ "summary": "Pass --no-abbrev to git diff --raw before looking up object SHAs in gitio.blob_sizes(), gitio.read_blobs(), or git update-index --cacheinfo.",
+ "tags": [
+  "pitfall"
+ ],
+ "links": [
+  "T073.do"
+ ],
+ "by": "Pommedeterre08314-d1061c99",
+ "owner": "wintersnowman140@gmail.com",
+ "t": 1798076969,
+ "status": "open",
+ "chars": 194,
+ "supersedes": [],
+ "trust": "provisional",
+ "origin": {
+  "node": "Pommedeterre08314-d1061c99",
+  "owner": "wintersnowman140@gmail.com",
+  "agent": "agy",
+  "family": "gemini",
+  "task": "T073.do",
+  "commit": "7ca4a22c313b124c8f11bd67c04e49a399b0e1fc"
+ },
+ "helped": 0,
+ "hurt": 0,
+ "seen": 1,
+ "attachments": []
+}

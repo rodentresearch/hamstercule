@@ -4817,3 +4817,9 @@
 {"t": 1798082489, "event": "compute_job", "job": "Jbbc4ab9f3ace", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798082769, "event": "compute_done", "job": "Jbbc4ab9f3ace", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798082770, "event": "check_ran", "name": "tests", "commit": "7ca4a22c313b124c8f11bd67c04e49a399b0e1fc", "ok": true, "seconds": 270, "reused": false}
+{"t": 1798082783, "event": "check_ran", "name": "quick", "commit": "7ca4a22c313b124c8f11bd67c04e49a399b0e1fc", "ok": true, "seconds": 13.2, "reused": false}
+{"t": 1798082783, "event": "checked", "task": "T073", "name": "tests", "ok": true, "seconds": 270, "queued": 10}
+{"t": 1798082783, "event": "task_completed", "task": "T073", "by": "Pommedeterre08314-d1061c99", "commit": "7ca4a22c313b124c8f11bd67c04e49a399b0e1fc"}
+{"t": 1798082783, "event": "seed_scored", "task": "T073", "files": ["hamstercule/templates/config.toml", "hamstercule/engine.py", "hamstercule/ablation.py", "tests/test_promotion_gate.py", "hamstercule/gate.py"], "changed": ["hamstercule/engine.py", "hamstercule/hub.py", "hamstercule/templates/config.toml"], "recall5": 0.667, "hit": true, "off": true}
+{"t": 1798082783, "event": "lesson", "id": "K048", "what": "lesson", "title": "Use --no-abbrev with git diff --raw when indexing gitio.blob_sizes or read_blobs", "summary": "Pass --no-abbrev to git diff --raw before looking up object SHAs in gitio.blob_sizes(), gitio.read_blobs(), or git update-index --cacheinfo.", "node": "Pommedeterre08314-d1061c99"}
+{"t": 1798082783, "event": "leased", "task": "T074.do", "node": "Pommedeterre08314-d1061c99"}
