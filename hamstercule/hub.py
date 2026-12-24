@@ -246,6 +246,9 @@ CODE_ONLINE = 600                       # a node heard from this recently is onl
 SEEN_FLUSH = 10                         # seconds between writes of seen.json: a request only notes the time
 ASKED = 120                             # seconds a node that asked for work is taken to wait for it
 RENEW_GRACE = 86400                     # seconds an old key still works after an agent got a new one
+WIP_REFS = 20                           # bounded kept unfinished commits per namespace on the hub
+WIP_PREFIX = "refs/heads/ham/wip/"      # trusted unfinished work, pushed to the run's remote (never to a mirror)
+WIP_HELD_PREFIX = "refs/ham/wip-held/"  # newcomer/withheld unfinished work, kept only on the hub
 
 
 def model_run(said) -> dict | None:
@@ -1208,14 +1211,14 @@ class Hub:
             engine.halt(self.ws, turn.rounds, f"no node has claimed {', '.join(stale[:5])} for "
                         f"{self.cfg('unclaimed_halt_hours')} hours; `ham resume` once nodes are back")
 
-    def takeover(self, turn, tid, rec, beat, now, why, lease=None):
+    def takeover(self, turn, tid, rec, beat, now, why, lease=None, wip=None):
         """The note for whoever takes a task whose lease ended unfinished, on the task's thread (a round's task has
         a thread of its own, by its id). Written from the hub's records each time a lease ends, never by editing an
         earlier note: what the holder had changed by its last heartbeat, why the lease ended, the compute jobs of
         that lease (`lease`, else the record's) that ended with exit 0 and whose outputs the hub keeps, what is
         still open, the holder's own last line as a pointer, and the rules that bind the task, copied with their
         sources. The jobs are named because the next holder ran them again, not knowing the hub had their outputs
-        (swc-next T466: a 2-hour evaluator job)."""
+        (swc-next T466: a 2-hour evaluator job). `wip`: `{sha, base, ref}` of unfinished work the hub kept."""
         st, item = turn.state(rec), rec.get("item")
         try:
             t = board.task(self.ws, st, tid) if item else engine.task(self.ws, st, tid)
@@ -1228,13 +1231,13 @@ class Hub:
         point = [] if rec.get("blind") else point       # a blind slot is pointed at no other attempt
         lease = lease or rec.get("lease")
         if rec.get("last_node") in standing.strangers(self.ws):     # its note line and its file names are its words
-            beat = {**(beat or {}), "note": "", "files": []}
+            beat, wip = {**(beat or {}), "note": "", "files": []}, None
         try:
             jobs = self.compute.kept(tid, lease) if lease else []
         except Exception:       # noqa: BLE001  as above: the note goes out without them
             jobs = []
         text = render.takeover(tid, rec.get("last_node") or "a node", why, beat, (beat or {}).get("files") or [],
-                               rules, open_, point, jobs)
+                               rules, open_, point, jobs, kept=wip)
         messages.append(self.ws, item or tid, "hub", "takeover", text, now, cap=16000)
 
     # ---- the event stream --------------------------------------------------
@@ -1512,7 +1515,15 @@ class Hub:
         if not (rec and rec["state"] == "leased" and rec["node"] == node and rec["lease"] == body.get("lease")):
             return {"ok": False, "error": "no such lease"}
         lease = rec["lease"]                # given back: no late hand-in under it, unlike a lease that ran out
+        was = dict(rec)
+        base, attempt = was.get("base"), was.get("attempt", 1)
         rec.update(state="open", last_node=node, node=None, opened=now, lease=None)
+        wip = None
+        if body.get("kept"):
+            try:
+                wip = self.keep_wip(turn, tid, was, node, body["kept"], base, attempt, now)
+            except Exception as e:          # noqa: BLE001  keeping failing never stops the give-back
+                self.ws.event("wip_refused", task=tid, node=node, problems=[f"{type(e).__name__}: {e}"[:300]])
         beat = self.unbeat(tid, lease)
         why = " ".join(str(body.get("why") or "").split())[:400]
         stuck, refused, blocked = body.get("stuck") is True, body.get("refused") is True, body.get("blocked") is True
@@ -1579,8 +1590,10 @@ class Hub:
                       **({"blocked": True} if blocked else {}), **({"given_back": bare} if looping else {}),
                       **({"quit": True, **{k: body[k] for k in ("elapsed_ms", "calls")
                                            if isinstance(body.get(k), int)}} if quit else {}))
-        if stuck:                           # the next holder starts where this one went round in circles
-            self.takeover(turn, tid, rec, beat, now, f"its agent was stopped for repeating itself: {why}", lease)
+        if stuck or wip:                    # the next holder starts where this one stopped, with any kept commit
+            reason = f"its agent was stopped for repeating itself: {why}" if stuck else (
+                why or "its attempt ended before handing in")
+            self.takeover(turn, tid, rec, beat, now, reason, lease, wip=wip)
         elif why and "item" in rec:
             messages.append(self.ws, rec["item"], node, "released", why, now)
         if counted and rec["expiries"] > self.cfg("max_expiries"):
@@ -1592,7 +1605,138 @@ class Hub:
                 "its agents were refused calls they needed too many times" if refused else
                 "its agents could run no command too many times" if blocked else
                 "its agents gave it back without handing anything in too many times"])
-        return {"ok": True}
+        return {"ok": True, **({"kept": wip["ref"]} if wip else {})}
+
+    def _wip_held(self, turn, node, item_id) -> bool:
+        """Should unfinished work from `node` on `item_id` (or None) be withheld from other members?"""
+        if not standing.on(self):
+            return False
+        item = turn.board["items"].get(item_id) if item_id else None
+        d = (board.descriptor(self.ws, item_id) or {}) if item_id else {}
+        askers = standing.askers(item or {}, d) if item is not None else ()
+        who = (node, *askers) if node else askers
+        return any(standing.stage(self, n, turn.team, turn.people) != "trusted" for n in who)
+
+    def _wip_settled(self, turn, tid, item_id) -> bool:
+        """Has the task owning a kept unfinished commit reached a terminal state?"""
+        if item_id and item_id in turn.board["items"]:
+            return turn.board["items"][item_id].get("state") in board.SETTLED
+        rec = turn.tasks.get(tid)
+        if rec and rec.get("state") in ("done", "failed"):
+            return True
+        if not item_id and (m := re.match(r"^R(\d+)\.", str(tid))):
+            return turn.rounds.get("status") == "done" or int(m.group(1)) < turn.rounds.get("round", 0)
+        return False
+
+    def keep_wip(self, turn, tid, rec, node, sha, base, attempt, now) -> dict | None:
+        """Validate and store unfinished work pushed with a release, using the same checks as `on_submit` (without
+        landing, writing into the workspace, or running checks). Trusted commits go under `refs/heads/ham/wip/`;
+        a newcomer's (or one for a task a newcomer asked for) stays hub-local under `refs/ham/wip-held/` and is
+        withheld from other nodes and the takeover note."""
+        refuse = lambda probs: (self.ws.event("wip_refused", task=tid, node=node, problems=probs[:20]), None)[1]
+        if not (isinstance(sha, str) and HEX40.fullmatch(sha)):
+            return refuse(["kept work is named by its full commit id"])
+        if not (isinstance(base, str) and HEX40.fullmatch(base)):
+            return refuse(["the lease has no base commit"])
+        if not (isinstance(attempt, int) and not isinstance(attempt, bool) and 0 < attempt < 10 ** 6):
+            return refuse(["attempt is the lease's attempt number, a whole number"])
+        if rev(self.root, sha) is None:
+            return refuse([f"commit {sha} is not on the remote"])
+        st = turn.state(rec)
+        task = board.task(self.ws, st, tid) if "item" in rec else engine.task(self.ws, st, tid)
+        if task is None:
+            return refuse([f"{tid} is no longer a current task"])
+        said = re.search(r"^Ham-Agent:\s*(\S+)", git(self.root, "log", "-1", "--format=%B", sha), re.M)
+        mine = (turn.team["members"].get(node) or {}).get("uuid")
+        if said and mine and said.group(1) != mine:
+            return refuse([f"the commit names agent {said.group(1)}, and this key is agent {mine}"])
+        errors = self.inspect(task, {**rec, "base": base}, sha)[0]
+        if errors:
+            return refuse(errors)
+        if git(self.root, "rev-parse", f"{sha}^{{tree}}") == git(self.root, "rev-parse", f"{base}^{{tree}}"):
+            return None
+        name = f"{tid}.{attempt}"
+        if git_rc(self.root, "check-ref-format", WIP_PREFIX + name)[0] != 0:
+            return refuse(["kept ref name is not valid"])
+        item_id = rec.get("item")
+        held = self._wip_held(turn, node, item_id)
+        ref = (WIP_HELD_PREFIX if held else WIP_PREFIX) + name
+        other = (WIP_PREFIX if held else WIP_HELD_PREFIX) + name
+        git(self.root, "update-ref", ref, sha)
+        git(self.root, "update-ref", "-d", other, check=False)
+        path = self.ws.p("local", "wip.json")
+        data = self.ws.read_json(path, {})
+        data = data if isinstance(data, dict) else {}
+        refs = data.get("refs") if isinstance(data.get("refs"), dict) else {}
+        seq = int(data.get("seq") or 0) + 1
+        refs.pop(other, None)
+        refs[ref] = {"task": tid, "item": item_id, "node": node, "sha": sha, "base": base,
+                     "t": now, "seq": seq, "held": held}
+        self.ws.write_json(path, {"seq": seq, "refs": refs})
+        self.prune_wip(turn)
+        if held:
+            self.ws.event("wip_held", task=tid, node=node)
+            return None
+        self.ws.event("wip_kept", task=tid, node=node, sha=sha, base=base, ref=ref)
+        return {"sha": sha, "base": base, "ref": ref}
+
+    def prune_wip(self, turn):
+        """Drop kept unfinished commits of settled tasks, move any whose author or asker is no longer trusted to
+        `refs/ham/wip-held/`, and bound each namespace to `WIP_REFS` newest commits. The caller holds the lock."""
+        raw = git(self.root, "for-each-ref", "--format=%(refname) %(objectname) %(creatordate:unix)",
+                  WIP_PREFIX, WIP_HELD_PREFIX, check=False)
+        found = {}
+        for line in raw.splitlines():
+            parts = line.split()
+            if len(parts) >= 3:
+                try:
+                    cdate = int(parts[2])
+                except ValueError:
+                    cdate = 0
+                found[parts[0]] = (parts[1], cdate)
+        path = self.ws.p("local", "wip.json")
+        if not found and not path.exists():
+            return
+        old = self.ws.read_json(path, {})
+        old = old if isinstance(old, dict) else {}
+        seq = int(old.get("seq") or 0)
+        old_refs = old.get("refs") if isinstance(old.get("refs"), dict) else {}
+        refs = dict(old_refs)
+        live = {}
+        for ref, (sha, cdate) in found.items():
+            meta = dict(refs.get(ref)) if isinstance(refs.get(ref), dict) else {}
+            name = ref.removeprefix(WIP_PREFIX).removeprefix(WIP_HELD_PREFIX)
+            tid = meta.get("task") or name.rsplit(".", 1)[0]
+            item_id = meta.get("item") or (turn.tasks.get(tid) or {}).get("item")
+            if not item_id and re.match(r"^T\d+\.", str(tid)):
+                item_id = tid.split(".", 1)[0]
+            if self._wip_settled(turn, tid, item_id):
+                git(self.root, "update-ref", "-d", ref, check=False)
+                refs.pop(ref, None)
+                continue
+            if ref.startswith(WIP_PREFIX) and self._wip_held(turn, meta.get("node"), item_id):
+                dest = WIP_HELD_PREFIX + name
+                git(self.root, "update-ref", dest, sha)
+                git(self.root, "update-ref", "-d", ref, check=False)
+                refs.pop(ref, None)
+                meta["held"] = True
+                ref = dest
+            meta.setdefault("task", tid)
+            meta.setdefault("item", item_id)
+            meta.setdefault("sha", sha)
+            refs[ref] = meta
+            live[ref] = (meta, cdate)
+        for prefix in (WIP_PREFIX, WIP_HELD_PREFIX):
+            group = [r for r in live if r.startswith(prefix)]
+            group.sort(key=lambda r: (int(live[r][0].get("seq") or 0), float(live[r][0].get("t") or 0),
+                                      live[r][1], r), reverse=True)
+            for stale in group[WIP_REFS:]:
+                git(self.root, "update-ref", "-d", stale, check=False)
+                refs.pop(stale, None)
+                live.pop(stale, None)
+        refs = {r: m for r, m in refs.items() if r in live}
+        if refs != old_refs or (path.exists() and not found and old_refs):
+            self.ws.write_json(path, {"seq": seq, "refs": refs})
 
     def context_used(self, tid, attempt, rec, body, now):
         """What a node says this attempt's agent used of what it was shown (node.context_used): None when it says
@@ -2256,14 +2400,18 @@ class Hub:
         team = None
         for env in envelopes:
             body = env.get("body") or {}
-            sha, node = body.get("sha"), env.get("node")
-            if env.get("type") != "submit" or not (isinstance(sha, str) and HEX40.fullmatch(sha)):
-                continue                    # what is not a commit id never reaches git; on_submit says why
+            env_type = env.get("type")
+            sha = body.get("sha") if env_type == "submit" else body.get("kept") if env_type == "release" else None
+            node = env.get("node")
+            if not (isinstance(sha, str) and HEX40.fullmatch(sha)):
+                continue                    # what is not a commit id never reaches git; handlers say why
             team = team or self.team()
             if node not in team["members"]:
                 continue
             if rev(self.root, sha) is None:
                 self.fetch_from(team, node)
+            if env_type != "submit":
+                continue
             try:
                 turn = Turn(self)           # read without the lock: on_submit checks it again under the lock
                 rec = turn.tasks.get(body.get("task"))
@@ -2422,6 +2570,7 @@ class Hub:
                 if drafted and name not in kept and int(drafted.group(1)) <= closed:
                     git(self.root, "update-ref", "-d", ref, check=False)
             st["drafts_pruned"] = closed
+        self.prune_wip(turn)
 
     # ---- git plumbing ------------------------------------------------------
     def fetch_from(self, team, node):
@@ -2536,8 +2685,12 @@ class Hub:
         """Send the hub's refs to the shared remote, if they moved. A failure is recorded, not raised: the run
         goes on locally and the next pass tries again, but nodes see nothing new until it succeeds. Everything
         is the hub's to overwrite except ham/main, which only ever moves forward."""
+        if git(self.root, "for-each-ref", "--format=%(refname)", WIP_PREFIX, check=False).strip() \
+                and standing.on(self) and any(p.get("hold") for p in self.people().values()):
+            with self.ws.lock():
+                self.prune_wip(Turn(self))
         refs = git(self.root, "for-each-ref", "--format=%(refname) %(objectname)", STATE, CHAMPION, board.MAIN,
-                   "refs/ham/upstream", "refs/heads/ham/draft/", "refs/heads/ham/try/")
+                   "refs/ham/upstream", "refs/heads/ham/draft/", "refs/heads/ham/try/", WIP_PREFIX)
         if refs == self.pushed and not self.mirror_error:
             self.announce()                     # nothing new to push: what is out is what there is
             return
@@ -2545,9 +2698,10 @@ class Hub:
                  "+refs/heads/ham/try/*:refs/heads/ham/try/*"]
         if rev(self.root, board.MAIN):
             specs.append(f"{board.MAIN}:{board.MAIN}")
+        push_specs = [*specs, f"+{WIP_PREFIX}*:{WIP_PREFIX}*"]
         team = self.team()
         try:
-            git(self.root, "push", "-q", "--prune", team.get("remote") or "origin", *specs, timeout=NET)
+            git(self.root, "push", "-q", "--prune", team.get("remote") or "origin", *push_specs, timeout=NET)
             self.pushed, error = refs, ""
             self.announce()
         except HamError as e:

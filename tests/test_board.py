@@ -1232,9 +1232,11 @@ class Repairs(unittest.TestCase):
         sh(ws.root, "update-ref", board.MAIN, broken)    # the branch itself fails the check now
         board.work(hub, 200)
         item = board.load(ws)["items"][b]
-        self.assertEqual(item["state"], "open")
-        self.assertIn("fails the same way on the integration branch without this change", item["why"][1])
-        self.assertTrue(item["why"][0].startswith("the check `tests` failed on your change merged"))
+        self.assertEqual(item["state"], "checking")
+        self.assertEqual(item["why"], [])
+        self.assertEqual(item["base_wait"]["base"], broken)
+        self.assertEqual(item["base_wait"]["name"], "tests")
+        self.assertFalse(item.get("bounces"))
         self.assertIn(b, [m["text"] for m in messages.read(ws, "to-maintainers") if m["kind"] == "check-base"][0])
 
     def test_a_task_canceled_while_it_is_checked_stays_off_the_branch(self):
