@@ -57,6 +57,16 @@ class Unsupported(unittest.TestCase):
             with self.subTest(out=out, err=err):
                 self.assertEqual(drive.unsupported_effort(out, err, asked), want)
 
+    def test_no_effort_supported(self):
+        msg = 'invalid model selection (--model "flash" --effort "low"): --effort is not supported for model "flash"'
+        for out, err, asked in (
+                (agy_error(msg), "", "low"),
+                ("", msg, "low"),
+                ("", '--effort is not supported for model "flash"', "high"),
+                ("", 'model "flash" does not support --effort', "low")):
+            with self.subTest(out=out, err=err):
+                self.assertEqual(drive.unsupported_effort(out, err, asked), drive.NO_EFFORT)
+
     def test_none_for_anything_else(self):
         for out, err, asked in (
                 ("", "", "max"),
@@ -148,6 +158,20 @@ class Retry(unittest.TestCase):
         stop = threading.Event()
         stop.set()
         self.assertLessEqual(len(self.run_task([self.NO, self.OK], stop=stop)[1]), 1)
+
+    def test_retries_once_without_effort_flag(self):
+        msg = 'invalid model selection (--model "flash" --effort "low"): --effort is not supported for model "flash"'
+        no_effort = (agy_error(msg), "", 1)
+        for streaming in (True, False):
+            with self.subTest(streaming=streaming):
+                done, efforts, argvs = self.run_task([no_effort, self.OK], streaming, effort="low")
+                self.assertEqual(efforts, ["low", None])
+                self.assertTrue(done.startswith("T1.do ok"), done)
+                self.assertIsNone(done.effort)
+                self.assertNotIn("--effort", argvs[1])
+        done, efforts, _ = self.run_task([no_effort, no_effort, self.OK], effort="low")
+        self.assertEqual(efforts, ["low", None])
+        self.assertIn("exit 1", done)
 
 
 if __name__ == "__main__":
