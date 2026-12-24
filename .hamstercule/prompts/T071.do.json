@@ -1,0 +1,15 @@
+{
+ "id": "T071.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T071/report.md"
+ },
+ "ctx": {
+  "item": "T071",
+  "part": "do",
+  "kind": "do",
+  "title": "A failed check no longer leaves a lesson that says nothing",
+  "difficulty": "easy"
+ }
+}

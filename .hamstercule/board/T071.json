@@ -1,0 +1,21 @@
+{
+ "id": "T071",
+ "title": "A failed check no longer leaves a lesson that says nothing",
+ "body": "12 of the 37 lessons in this run's library say only that a check failed (\"The check `tests` failed (exit 1) on the change merged onto the integration branch\"): K001, K006 to K012, K022, K031, K032 and K034. `board.learned` writes one whenever a check sends a change back. They are offered to agents under the task's title, take the place of a lesson that says something, and have been counted as shown up to 14 times. Several are wrong as well: K006 to K012 come from the evening the branch itself was failing, and K032 from a timing test on a busy machine. Their one piece of advice, \"Run it on the merged result before handing in\", contradicts the task text, which says not to run the whole check since the hub does.\n\nWanted: a change sent back only because a check failed leaves no lesson. The reason is still on the task's thread, where the next attempt reads it. Send-backs with a reason in words (\"changed nothing\", \"weakened existing tests\", \"refused when merged\", a reviewer's objection) go on leaving one. Lessons that agents write are not touched.\n\nThe ones already in a library should stop being offered: leave out hub-written lessons of this kind where lessons are picked for a task, or retire them once with the existing `retired` state. Do not delete entries. The counting of help and harm for the lessons an attempt was given stays as it is.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798076548,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/board.py",
+  "hamstercule/library.py",
+  "tests/test_empty_lessons.py"
+ ],
+ "difficulty": "easy",
+ "behaviours": [
+  "A change fails its check: no lesson is added, and the reason is on the task's thread",
+  "A change that changed nothing is sent back: a lesson is added, as now"
+ ]
+}
