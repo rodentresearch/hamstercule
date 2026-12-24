@@ -1531,6 +1531,11 @@ apart until the run has seen enough different lines of attack to know what a goo
 - **The end of the budget finishes.** In the last third of the rounds every slot builds on one of the best
   results.
 
+Two settings, off by default, give more slots to what still improves the score. With `round.islands = N` the run has no
+such stages: N islands, each a line of attack that builds on its own results, share the slots. With
+`round.family_bandit = true` each draft of a shared run is meant for one of its nodes' model families, and a node of
+another family leaves it to a free node of that one for `team.spread_seconds`.
+
 Where each slot starts is decided in code. The orchestrator assigns directions, may tell a slot which approaches
 are taken, and may say that a slot continues an unfinished or rejected attempt; it never says which line looks
 best or what method to use. The thresholds (four families, three attempts, the last third) are choices, not tuned

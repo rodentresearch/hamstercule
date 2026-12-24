@@ -1023,12 +1023,15 @@ class Hub:
     # ---- which task a node is offered first --------------------------------
     def offers(self, turn, node, now, inline):
         """The open tasks in the order this node is offered them, as (task, why, takes): a review first, since a
-        finished change waits for it (board.reviews), then the oldest. With `[board.dispatch] enabled`, the places that
-        board tasks have in that order go to `picks`."""
+        finished change waits for it (board.reviews), then the oldest; of a round's drafts, those meant for another
+        model family (engine.prefer_families) last. With `[board.dispatch] enabled`, the places that board tasks have in
+        that order go to `picks`."""
         tasks, on = turn.tasks, board.opted(self.ws, "dispatch")
         review = lambda t: tasks[t].get("role") == "board_reviewer"
+        mine = board.family_name((turn.team["members"].get(node) or {}).get("family"))
+        other = lambda t: tasks[t].get("prefer_family", mine) != mine
         order = sorted((t for t, r in tasks.items() if r["state"] == "open"),
-                       key=lambda t: (not review(t), tasks[t].get("opened", 0), t))
+                       key=lambda t: (not review(t), tasks[t].get("opened", 0), other(t), t))
         places = dict.fromkeys(t for t in order if on and "item" in tasks[t] and not review(t))
         picks = self.picks(turn, node, places, now, inline) if places else None
         for t in order:
@@ -1382,7 +1385,16 @@ class Hub:
                 # So does the second of a blind pair (engine.independent), after the family that has the first.
                 wrote = ({family(turn.tasks[j].get("node")) for j in [*rec.get("judges", []), rec.get("pair")] if j in turn.tasks}
                          | {rec.get("avoid_family")}) - {None}
-                better = [lambda n: self.owner(turn.team, n) != mine] if group in twins else []
+                # A draft meant for one model family (engine.prefer_families) is left to its free nodes, `kin`. A node of
+                # that family leaves it to those alone, as a twin or for an idle node: any other would wait for it in turn.
+                meant = rec.get("prefer_family")
+                kin = {x["node"] for x in self.free_nodes(turn, {}, None, now) if x["family"] == meant} if meant else ()
+                own = bool(meant) and board.family_name(family(node)) == meant
+                fits = lambda n, own=own, kin=kin: not own or n in kin
+                better = [lambda n: self.owner(turn.team, n) != mine and fits(n)] if group in twins else []
+                if meant and not own:
+                    better.append(lambda n, kin=kin: n in kin
+                                  and self.eligible(st, turn.team, n, tid, rec, now, people=turn.people))
                 # A node on stale code (behind the hub, dirty even on the hub's own commit, failed to update, or
                 # from before code reports) leaves a task for spread_seconds to an idle, clean node on the hub's
                 # code that could take it. With no such node around it takes the task itself.
@@ -1421,7 +1433,7 @@ class Hub:
                                 self.eligible(st, turn.team, n, other, r, now, people=turn.people) for n in idle):
                             spare += 1
                     if spare <= len(idle):
-                        better.append(lambda n, idle=idle: n in idle)
+                        better.append(lambda n, idle=idle: n in idle and fits(n))
                 # A score that jumped far past every earlier gain waits for another family for as long as one is
                 # around, not only for a moment: without its acceptance the candidate is not promoted.
                 wait = better if now - rec.get("opened", now) < self.cfg("spread_seconds") else \
@@ -1434,6 +1446,7 @@ class Hub:
                            and not self.barred(st, turn.team, n, rec, turn.people)
                            and (takes is None or takes(n))
                            for n, x in members.items()):
+                        kept = kept or bool(kin) and not own
                         continue
                 if group:
                     twins.add(group)

@@ -121,6 +121,13 @@ explore = 1                  # once the run deepens: slots that still start afre
 #                              # pairs, revisits and the combination after a stall keep their own rules, and a control
 #                              # run has no islands. summary.md names each slot's island. Each island takes a slot
 #                              # before any gets a second, so take few for a short run
+# family_bandit = false        # true, in a shared run: each draft is meant for one of the model families (claude, gpt,
+#                              # ...) of the nodes that write drafts. Families whose drafts still improve the score get
+#                              # more, and one that had none of the last three slots per family (six with two families)
+#                              # gets the next. It is only a preference: a node of another family leaves the draft for
+#                              # team.spread_seconds to a free node of that one, and takes it at once when there is none.
+#                              # Blind pairs, revisits and control runs keep their own rules, and with one family nothing
+#                              # changes. summary.md says which family each draft was meant for and which one took it
 control = ""                 # a control run, to see what the rounds add on this problem: "independent" (every
                              # prover works from the problem statement alone) or "random" (each is shown three
                              # earlier accepted results drawn at random). Compare champions at equal agent calls.

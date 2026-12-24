@@ -595,9 +595,10 @@ def islands_on(ws) -> bool:
     return ws.cfg["round"]["islands"] > 0 and not ws.cfg["round"]["control"]
 
 
-def island_state(ws, st, rec) -> tuple:
+def island_state(ws, st, rec, gains=None) -> tuple:
     """The run's islands as its record leaves them: (the `IslandArchive`, the `ImprovementBandit`, {attempt: its
     island}). Made again from the record each time, so there is nothing else to keep and a restart changes nothing.
+    `gains`, a dict, gets {attempt: what it gained}, for `prefer_families`: a run without round.islands is one island.
 
     An island is a line of attack: the harness gives it slots, and those build on what the island has. The method
     family is not what tells islands apart, since a prover picks that label: it could leave its island by renaming its
@@ -606,7 +607,7 @@ def island_state(ws, st, rec) -> tuple:
 
     A niche is a method family and a direction. So an island has results to send to others besides its best, which stays
     at home; and a child that takes over a migrant's method has a niche of its own, beside the line it came from."""
-    cfg, names = ws.cfg, [str(n + 1) for n in range(ws.cfg["round"]["islands"])]
+    cfg, names = ws.cfg, [str(n + 1) for n in range(ws.cfg["round"]["islands"] or 1)]
     home = IslandArchive(names, "min" if cfg["problem"]["mode"] == "min" else "max", max(0.0, cfg["eval"]["min_delta"]),
                          st.get("baseline"))
     bandit, at, lines, sound = ImprovementBandit(names), {}, {}, {key(e) for e in archive(ws, rec)}
@@ -626,6 +627,8 @@ def island_state(ws, st, rec) -> tuple:
             built_on = [p for p in (e.get("parent"), *(e.get("also") or [])) if p]
             gain = home.add(where, k, stands(e)[1], (fam, e["direction"]), built_on).gain
         bandit.update(where, gain)
+        if gains is not None:
+            gains[k] = gain
     return home, bandit, at
 
 
@@ -732,6 +735,42 @@ def independent(ws, st, asked, begin, dirs):
     if spot is not None and found:
         e = rng.choice(found)
         asked[spot], begin[spot] = {"direction": e["direction"], "note": ""}, {**bare, "revisit_of": key(e)}
+
+
+LEFT_OUT = 3    # a model family that had none of the last slots, this many for each family, gets the next one
+
+
+def prefer_families(ws, st, begin):
+    """Say which model family the draft of each of a round's slots is meant for, in place (round.family_bandit): one of
+    those that the qualified nodes with the `prove` role have. `Hub.on_want` leaves the draft to a free node of that
+    family for a moment, and the record credits the family that wrote it, whichever it was meant for.
+
+    Families whose drafts still improve the score get more slots. A gain is what islands count as one, and all is made
+    again from the record. The draw is Thompson's, since islands go by ucb1 and two of those keep in step (see
+    `select_slot_plan`). By itself it leaves a family out for most of a run, hence LEFT_OUT. A slot that was only meant
+    for a family counts there as well: one whose nodes have left would otherwise come first in every round.
+
+    Blind slots have a rule of their own (`policy`), a control run treats all alike, and one family leaves no choice.
+    Where the slots start is decided before this and does not depend on it: the planner was told where, and a node of
+    another family may have joined since."""
+    from .board import family_name
+    cfg, members = ws.cfg["round"], ((ws.team() or {}).get("members") or {}).values()
+    names = sorted({family_name(m.get("family")) for m in members
+                    if m.get("qualified") and "prove" in m.get("roles", [])} - {""})
+    if not cfg["family_bandit"] or cfg["control"] or len(names) < 2:
+        return
+    rec, gains, bandit = ws.record(), {}, ImprovementBandit(names)
+    island_state(ws, st, rec, gains)
+    for e in rec:
+        if family_name(e.get("family")) in names:
+            bandit.update(family_name(e["family"]), gains.get(key(e), 0.0))
+    rng = random.Random(f"{st.get('created')}/{st['round']}/family")
+    had = [{e.get("prefer_family"), family_name(e.get("family"))} for e in rec]
+    for b in begin:
+        if not render.blind(b):
+            left = [n for n in names if n not in set().union(*had[-LEFT_OUT * len(names):])]
+            b["prefer_family"] = rng.choice(left) if left else bandit.select("thompson_beta", rng=rng)
+            had.append({b["prefer_family"]})
 
 
 def sibling(ws, st, tid, label):
@@ -1004,6 +1043,7 @@ def exit_plan(ws, st):
         ws.write_json(ws.p("directions.json"), dirs)
         asked.append({"direction": did, "note": ""})
         begin.append({"mode": "combine", "base": key(a), "also": [key(b)]})
+    prefer_families(ws, st, begin)
     out = []
     for i, (s, b) in enumerate(zip(asked, begin), 1):
         d = rd / f"P{i}"
@@ -1453,7 +1493,7 @@ def exit_verify(ws, st):
             value = task_field(st, f"{R}.prove.{slot}", label)
             if value:
                 e[label] = value
-        e.update({k: s[k] for k in ("blind_pair", "revisit_of", "island") if s.get(k)})
+        e.update({k: s[k] for k in ("blind_pair", "revisit_of", "island", "prefer_family") if s.get(k)})
         entries.append(e)
         if not claim:
             continue
@@ -2489,6 +2529,8 @@ def policy(ws, st, t: Task) -> dict:
         out["deny"] = deny
     if other:
         out["other_family"] = True
+    if t.role == "prover" and slot.get("prefer_family"):
+        out["prefer_family"] = slot["prefer_family"]
     if t.role == "prover" and render.blind(slot):       # better done by another model family than its pair's, or
         out["blind"] = True                             # than the attempt it revisits (see `Hub.on_want`)
         if slot.get("blind_pair"):
