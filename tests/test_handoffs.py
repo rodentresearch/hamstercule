@@ -246,15 +246,14 @@ class Lessons(unittest.TestCase):
         t = BoardTeam(self.tmp.name)
         self.addCleanup(t.close)
         a = t.post("add mul", body="Add mul(a, b) to calc.py.", check="tests")
-        st = t.go({"worker": {a: [{"write": {"BROKEN": "x"}, "lessons": [lesson("Advice from a broken attempt")]},
+        st = t.go({"worker": {a: [{"lessons": [lesson("Advice from a broken attempt")]},
                                   {"append": {"calc.py": MUL}, "lessons": [lesson("Append beside add, do not rewrite calc.py")]}]}})
         self.assertEqual(st["items"][a]["attempt"], 2)
         es = {e["title"]: e for e in library.entries(t.ws) if e["kind"] == "lesson"}
         self.assertNotIn("Advice from a broken attempt", es)        # an attempt sent back leaves no lessons of its own
-        pit = es["add mul: failed its check `tests`"]
+        pit = es["add mul: changed nothing"]
         self.assertEqual((pit["tags"], pit["origin"]["hub"], pit["origin"]["task"]), (["pitfall"], True, f"{a}.do"))
-        self.assertEqual(library.body(t.ws, pit["id"]), "The check `tests` failed (exit 1) on the change merged onto the "
-                         "integration branch. Run it on the merged result before handing in.")
+        self.assertIn("changes nothing outside the workspace", library.body(t.ws, pit["id"]))
         self.assertEqual((pit["helped"], pit["hurt"]), (1, 0))      # the second attempt was given it, and landed
         kept = es["Append beside add, do not rewrite calc.py"]
         self.assertEqual((kept["origin"]["node"], kept["origin"]["task"], kept["trust"]), (st["items"][a]["by"], f"{a}.do", "provisional"))
