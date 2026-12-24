@@ -12,7 +12,7 @@
  "by": "CrippledJevil-f6d1cc9e",
  "owner": "drewshulman63@gmail.com",
  "t": 1798047875,
- "status": "open",
+ "status": "resolved",
  "chars": 78775,
  "supersedes": [],
  "trust": "provisional",
@@ -24,5 +24,6 @@
   "task": "T046.do",
   "commit": "b9f6f4e8922cab98d03280fd2348e021815a742d"
  },
- "attachments": []
+ "attachments": [],
+ "why": "answered by completed task T046; tests/test_fences.py:136 already names cmd_meta"
 }

@@ -1,0 +1,23 @@
+{
+ "id": "T073",
+ "title": "With [ablation] enabled, a win in repository commits is reduced to the blocks its score needs before champion promotion",
+ "body": "Completes K003's task A4, which T045 explicitly left undone. Today hamstercule/engine.py skips ablation whenever ablation.surface is \"repo\" (left_whole) or when the winner's artifact matches the old champion's (take_apart), and hamstercule/templates/config.toml notes that repository-commit wins are promoted whole. Because K003 is provisional, check the current code first: line numbers have moved since T013, and T045 departed from K003 by placing trial copies under .hamstercule/wt/ rather than rounds/<R>/<slot>/work/ (see K027). Check engine.py (cut_up, left_whole, pending_ablation, run_ablation, take_apart, exit_ablate, ablated), hub.py (move_refs, score, offload_eval), and templates/config.toml ([ablation]). When done, with ablation.enabled = true and surface \"auto\" or \"repo\", a verified winning candidate whose change is in git repository commits (base..winner, excluding .hamstercule/ and protected paths) is decomposed into blocks using hamstercule/ablation.py, evaluated in throwaway scratch worktrees under .hamstercule/wt/ (or temp dirs) without mutating the hub's working tree or index, and reduced through the same lock-free gates_due / Hub.score() loop with checkpointing and NoVerdict retry. Evaluations must work through gate.run_eval / Hub.offload_eval inside [runner] wrap when configured. If a pruned subset passes verification, confirmation, heldout (where enabled), and drop_tolerance, materialize a workspace-stripped commit (gitio.strip_workspace / commit-tree) on top of the incumbent base, record both commit and unpruned_commit on the champion, and let Hub.move_refs() land the pruned commit onto ham/champion and ham/main. On any failure, timeout, or drop past drop_tolerance, keep and land the original winning commit and record why. Update the \"not reduced yet\" comment in hamstercule/templates/config.toml and cover both pruning and fallback in tests/test_ablation_hub.py. With ablation.enabled = false, repo-commit rounds must behave identically to before.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798080731,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/hub.py",
+  "hamstercule/engine.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_ablation_hub.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "A winning repo-commit candidate with one useful block and one neutral block lands only the useful block on ham/champion and ham/main, while unpruned_commit keeps the original",
+  "When the pruned commit fails verification or drops past drop_tolerance, the original winning commit lands unchanged and the event/record says why",
+  "With ablation.enabled = false, repo-commit rounds produce the same commits, refs, and events as before"
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "id": "T075.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T075/report.md"
+ },
+ "ctx": {
+  "item": "T075",
+  "part": "do",
+  "kind": "do",
+  "title": "meta.promote = \"ab_arm\" posts an approval-gated task to trial a passing harness patch behind a board A/B flag",
+  "difficulty": "medium"
+ }
+}

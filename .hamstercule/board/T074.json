@@ -1,0 +1,24 @@
+{
+ "id": "T074",
+ "title": "ham meta run also scores changes to hamstercule/seed.py ranking settings on chronological splits",
+ "body": "Follows K003 section 3.5 (Context & Seed Replay) and T059's report note that ham meta run currently scores only BUDGET, PER_SOURCE, FLOOR, and WEIGHTING in hamstercule/context.py, refusing any other policy file. Because K003 is provisional, check the current code first: inspect hamstercule/seed.py (top-level ranking literals K, WEIGHTS, PROSE_WEIGHTS, PRIOR_TITLE, PRIOR_BODY, PRIOR_DECAY, plus rank, landed_tasks, metrics, and replay), hamstercule/meta_replay.py (settled_items, build_splits, run_tier_a, holdout_gate, SETTINGS), hamstercule/meta_analyst.py (_selector, SCORABLE_NOTE, run), and tests/test_prompts.py (which asserts SCORABLE_NOTE names BUDGET, PER_SOURCE, FLOOR, WEIGHTING, and \"prompts alone\"). When done, ham meta run can parse those six literal ranking settings from a patched hamstercule/seed.py without importing or executing patched code in the hub process, reject any other edit inside seed.py, and score the patched settings offline with seed.rank / seed.metrics over the frozen chronological discovery, validation, and single-use holdout splits (measuring paired recall/MRR at non-regressing cost or baseline bounds). Patches touching only context.py continue to score as before; patches touching seed.py ranking settings go through the same safety gate, Tier B wrapped check, Pareto archive, single-use holdout budget, and promotion rules. Keep SCORABLE_NOTE accurate (preserving the existing substrings expected by tests/test_prompts.py) and update the [meta] comment in hamstercule/templates/config.toml to list the scorable seed.py settings. Never expose holdout task IDs or per-task holdout scores.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798080731,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/meta_replay.py",
+  "hamstercule/meta_analyst.py",
+  "hamstercule/seed.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_meta_loop.py"
+ ],
+ "difficulty": "hard",
+ "behaviours": [
+  "A proposal that changes a scorable seed.py ranking constant (e.g. K or PRIOR_TITLE) is parsed without running patched code, scored on validation and holdout splits, and archived when it beats baseline",
+  "A proposal that alters other code in seed.py is refused by Tier A without spending a holdout use",
+  "Existing context.py selector proposals and ham meta status / archive continue to behave as before"
+ ]
+}

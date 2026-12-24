@@ -1,0 +1,72 @@
+{
+  "tasks": [
+    {
+      "title": "With [ablation] enabled, a win in repository commits is reduced to the blocks its score needs before champion promotion",
+      "body": "Completes K003's task A4, which T045 explicitly left undone. Today hamstercule/engine.py skips ablation whenever ablation.surface is \"repo\" (left_whole) or when the winner's artifact matches the old champion's (take_apart), and hamstercule/templates/config.toml notes that repository-commit wins are promoted whole. Because K003 is provisional, check the current code first: line numbers have moved since T013, and T045 departed from K003 by placing trial copies under .hamstercule/wt/ rather than rounds/<R>/<slot>/work/ (see K027). Check engine.py (cut_up, left_whole, pending_ablation, run_ablation, take_apart, exit_ablate, ablated), hub.py (move_refs, score, offload_eval), and templates/config.toml ([ablation]). When done, with ablation.enabled = true and surface \"auto\" or \"repo\", a verified winning candidate whose change is in git repository commits (base..winner, excluding .hamstercule/ and protected paths) is decomposed into blocks using hamstercule/ablation.py, evaluated in throwaway scratch worktrees under .hamstercule/wt/ (or temp dirs) without mutating the hub's working tree or index, and reduced through the same lock-free gates_due / Hub.score() loop with checkpointing and NoVerdict retry. Evaluations must work through gate.run_eval / Hub.offload_eval inside [runner] wrap when configured. If a pruned subset passes verification, confirmation, heldout (where enabled), and drop_tolerance, materialize a workspace-stripped commit (gitio.strip_workspace / commit-tree) on top of the incumbent base, record both commit and unpruned_commit on the champion, and let Hub.move_refs() land the pruned commit onto ham/champion and ham/main. On any failure, timeout, or drop past drop_tolerance, keep and land the original winning commit and record why. Update the \"not reduced yet\" comment in hamstercule/templates/config.toml and cover both pruning and fallback in tests/test_ablation_hub.py. With ablation.enabled = false, repo-commit rounds must behave identically to before.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "source": "K003",
+      "scope": [
+        "hamstercule/hub.py",
+        "hamstercule/engine.py",
+        "hamstercule/templates/config.toml",
+        "tests/test_ablation_hub.py"
+      ],
+      "difficulty": "hard",
+      "behaviours": [
+        "A winning repo-commit candidate with one useful block and one neutral block lands only the useful block on ham/champion and ham/main, while unpruned_commit keeps the original",
+        "When the pruned commit fails verification or drops past drop_tolerance, the original winning commit lands unchanged and the event/record says why",
+        "With ablation.enabled = false, repo-commit rounds produce the same commits, refs, and events as before"
+      ]
+    },
+    {
+      "title": "ham meta run also scores changes to hamstercule/seed.py ranking settings on chronological splits",
+      "body": "Follows K003 section 3.5 (Context & Seed Replay) and T059's report note that ham meta run currently scores only BUDGET, PER_SOURCE, FLOOR, and WEIGHTING in hamstercule/context.py, refusing any other policy file. Because K003 is provisional, check the current code first: inspect hamstercule/seed.py (top-level ranking literals K, WEIGHTS, PROSE_WEIGHTS, PRIOR_TITLE, PRIOR_BODY, PRIOR_DECAY, plus rank, landed_tasks, metrics, and replay), hamstercule/meta_replay.py (settled_items, build_splits, run_tier_a, holdout_gate, SETTINGS), hamstercule/meta_analyst.py (_selector, SCORABLE_NOTE, run), and tests/test_prompts.py (which asserts SCORABLE_NOTE names BUDGET, PER_SOURCE, FLOOR, WEIGHTING, and \"prompts alone\"). When done, ham meta run can parse those six literal ranking settings from a patched hamstercule/seed.py without importing or executing patched code in the hub process, reject any other edit inside seed.py, and score the patched settings offline with seed.rank / seed.metrics over the frozen chronological discovery, validation, and single-use holdout splits (measuring paired recall/MRR at non-regressing cost or baseline bounds). Patches touching only context.py continue to score as before; patches touching seed.py ranking settings go through the same safety gate, Tier B wrapped check, Pareto archive, single-use holdout budget, and promotion rules. Keep SCORABLE_NOTE accurate (preserving the existing substrings expected by tests/test_prompts.py) and update the [meta] comment in hamstercule/templates/config.toml to list the scorable seed.py settings. Never expose holdout task IDs or per-task holdout scores.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "source": "K003",
+      "scope": [
+        "hamstercule/meta_replay.py",
+        "hamstercule/meta_analyst.py",
+        "hamstercule/seed.py",
+        "hamstercule/templates/config.toml",
+        "tests/test_meta_loop.py"
+      ],
+      "difficulty": "hard",
+      "behaviours": [
+        "A proposal that changes a scorable seed.py ranking constant (e.g. K or PRIOR_TITLE) is parsed without running patched code, scored on validation and holdout splits, and archived when it beats baseline",
+        "A proposal that alters other code in seed.py is refused by Tier A without spending a holdout use",
+        "Existing context.py selector proposals and ham meta status / archive continue to behave as before"
+      ]
+    },
+    {
+      "title": "meta.promote = \"ab_arm\" posts an approval-gated task to trial a passing harness patch behind a board A/B flag",
+      "body": "Completes the third promotion mode described in K003 sections 3.3 and 3.6. Today hamstercule/ws.py accepts only \"archive_only\" and \"board_pr\" for meta.promote, and hamstercule/meta_analyst.py handles only those two. Because K003 is provisional, check the current code first: inspect hamstercule/ws.py (DEFAULTS[\"meta\"] and meta validation around promote), hamstercule/meta_analyst.py (run and board_pr task posting), hamstercule/board.py (_ab_on, read-only reference), hamstercule/metrics.py (ab_block, read-only reference), and hamstercule/templates/config.toml ([meta].promote). When done, meta.promote = \"ab_arm\" is accepted by ws.py under the same safety requirements as \"board_pr\" (needs a shared run and either board.hold_newcomers or board.approval enabled so nothing lands unattended). When a proposal passes safety, replay, archive, and holdout under promote = \"ab_arm\", ham meta run posts an approval-gated board do task carrying the verified patch.diff and instructing the agent to wire the change behind a new opt-in bit-packed A/B flag in board._ab_on() so live tasks measure uplift via metrics.ab_block() before changing any default. Never write to ham/main directly and never include holdout task IDs or per-task holdout results in the posted task. Document \"ab_arm\" in hamstercule/templates/config.toml and cover config validation and posted task behaviour in tests/test_meta_loop.py.",
+      "kind": "do",
+      "check": "tests",
+      "after": [],
+      "source": "K003",
+      "scope": [
+        "hamstercule/ws.py",
+        "hamstercule/meta_analyst.py",
+        "hamstercule/templates/config.toml",
+        "tests/test_meta_loop.py"
+      ],
+      "difficulty": "medium",
+      "behaviours": [
+        "config.toml with meta.promote = \"ab_arm\" passes validation when board.approval or board.hold_newcomers is on, and is refused when both are off",
+        "A passing proposal under promote = \"ab_arm\" posts one approval-gated do task containing patch.diff and asking to gate it behind a board._ab_on() A/B flag evaluated by metrics.ab_block(), without touching ham/main",
+        "ham meta status displays promote = \"ab_arm\""
+      ]
+    }
+  ],
+  "close": [
+    {
+      "id": "K033",
+      "why": "answered by completed task T046; tests/test_fences.py:136 already names cmd_meta"
+    }
+  ],
+  "notes": "Of the two open non-lesson entries in the library, K033 is closed as already completed by T046 (cmd_meta is in tests/test_fences.py:136) and K003 yields the three tasks above for the parts explicitly left unfinished after T032, T033, T034, T037, T040, T045, T046, and T059 (repo-commit ablation A4 deferred by T045, seed.py Tier A replay requested by K003 §3.5 and flagged in T059, and promote = \"ab_arm\" from K003 §3.3/§3.6). The three tasks have no logical dependencies on each other, though they share templates/config.toml (and Tasks 2 and 3 share meta_analyst.py and tests/test_meta_loop.py) so the hub will serialize overlapping ones; none overlaps live tasks T067, T070, or T071. Left out from K003: automated meta scheduling (every_rounds, every_tasks) and live_eval_budget (deliberately off/manual per templates/config.toml:406 and K003 §5), and islands.py/novelty.py/feed.py offline replay (meta_replay.settled_items does not yet capture candidate diffs, artifacts, or feed histories, so that needs a narrower design decision before becoming a single-sitting task). Also left out: lesson entries (not closable by steward); K024 is already handled by Fleet.quit in node.py, K041 was already fixed in tests/test_agents.py (T063), K042 is in checking (T070), and the empty failed-check lessons (K001, K006-K012, K022, K031, K032, K034) are covered by open task T071. Adopted/resolved entries K002, K013, and K025 are already closed."
+}

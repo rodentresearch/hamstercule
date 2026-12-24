@@ -1,0 +1,15 @@
+{
+ "id": "T074.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T074/report.md"
+ },
+ "ctx": {
+  "item": "T074",
+  "part": "do",
+  "kind": "do",
+  "title": "ham meta run also scores changes to hamstercule/seed.py ranking settings on chronological splits",
+  "difficulty": "hard"
+ }
+}

@@ -12,7 +12,7 @@
  "by": "CrippledJevil-72fa751a",
  "owner": "drewshulman63@gmail.com",
  "t": 1797997463,
- "status": "open",
+ "status": "adopted",
  "chars": 64011,
  "supersedes": [],
  "trust": "provisional",
@@ -34,5 +34,20 @@
    "t": 1798060836,
    "task": "T054"
   }
- ]
+ ],
+ "adopted_by": [
+  {
+   "t": 1798080731,
+   "task": "T073"
+  },
+  {
+   "t": 1798080731,
+   "task": "T074"
+  },
+  {
+   "t": 1798080731,
+   "task": "T075"
+  }
+ ],
+ "task": "T075"
 }

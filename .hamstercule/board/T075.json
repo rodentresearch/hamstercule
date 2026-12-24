@@ -1,0 +1,23 @@
+{
+ "id": "T075",
+ "title": "meta.promote = \"ab_arm\" posts an approval-gated task to trial a passing harness patch behind a board A/B flag",
+ "body": "Completes the third promotion mode described in K003 sections 3.3 and 3.6. Today hamstercule/ws.py accepts only \"archive_only\" and \"board_pr\" for meta.promote, and hamstercule/meta_analyst.py handles only those two. Because K003 is provisional, check the current code first: inspect hamstercule/ws.py (DEFAULTS[\"meta\"] and meta validation around promote), hamstercule/meta_analyst.py (run and board_pr task posting), hamstercule/board.py (_ab_on, read-only reference), hamstercule/metrics.py (ab_block, read-only reference), and hamstercule/templates/config.toml ([meta].promote). When done, meta.promote = \"ab_arm\" is accepted by ws.py under the same safety requirements as \"board_pr\" (needs a shared run and either board.hold_newcomers or board.approval enabled so nothing lands unattended). When a proposal passes safety, replay, archive, and holdout under promote = \"ab_arm\", ham meta run posts an approval-gated board do task carrying the verified patch.diff and instructing the agent to wire the change behind a new opt-in bit-packed A/B flag in board._ab_on() so live tasks measure uplift via metrics.ab_block() before changing any default. Never write to ham/main directly and never include holdout task IDs or per-task holdout results in the posted task. Document \"ab_arm\" in hamstercule/templates/config.toml and cover config validation and posted task behaviour in tests/test_meta_loop.py.",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798080731,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/ws.py",
+  "hamstercule/meta_analyst.py",
+  "hamstercule/templates/config.toml",
+  "tests/test_meta_loop.py"
+ ],
+ "difficulty": "medium",
+ "behaviours": [
+  "config.toml with meta.promote = \"ab_arm\" passes validation when board.approval or board.hold_newcomers is on, and is refused when both are off",
+  "A passing proposal under promote = \"ab_arm\" posts one approval-gated do task containing patch.diff and asking to gate it behind a board._ab_on() A/B flag evaluated by metrics.ab_block(), without touching ham/main",
+  "ham meta status displays promote = \"ab_arm\""
+ ]
+}

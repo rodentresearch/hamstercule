@@ -1,0 +1,15 @@
+{
+ "id": "T073.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T073/report.md"
+ },
+ "ctx": {
+  "item": "T073",
+  "part": "do",
+  "kind": "do",
+  "title": "With [ablation] enabled, a win in repository commits is reduced to the blocks its score needs before champion promotion",
+  "difficulty": "hard"
+ }
+}
