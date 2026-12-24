@@ -5041,3 +5041,5 @@
 {"t": 1798130437, "event": "context_used", "task": "T081.do", "attempt": 1, "shown": ["K005", "K019", "K038", "K023", "K017"], "used": []}
 {"t": 1798130437, "event": "context_scored", "task": "T081.do", "attempt": 1, "arms": {"seed": false, "map": true, "skill": true, "context": true, "refocus": false}, "handed": 3, "used": 0, "chars": 1398, "used_chars": 0, "off_task": 0.1277, "longest_off": 2}
 {"t": 1798130437, "event": "submitted", "task": "T081.do", "node": "Pommedeterre08314-d1061c99", "sha": "8eaae4749c5a76cc60117ab1aec3c6c6bf2f31f1"}
+{"t": 1798130847, "event": "compute_done", "job": "J580e5fb9104a", "executor": "pve1-gpu", "exit": 0}
+{"t": 1798130847, "event": "check_ran", "name": "tests", "commit": "a431235113b350e2e86d2d0ed3dc8bde9a09c081", "ok": true, "seconds": 483, "reused": false}
