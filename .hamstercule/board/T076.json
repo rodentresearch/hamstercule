@@ -1,0 +1,17 @@
+{
+ "id": "T076",
+ "title": "A change that passed is not checked again after a merge from GitHub that changes no file",
+ "body": "A change that has passed its check is checked a second time when the project's branch on GitHub was merged back meanwhile, although that merge changed no file.\n\nMeasured on this run (events.jsonl up to 24 December): 9 changes passed `tests` and then ran it again at once: T029, T044, T059, T064, T065, T067, T070, T073, T074. In all 9 an `upstream_landed` event fell inside the first check and nothing else landed. All 34 `upstream_landed` commits so far have exactly the same tree as one of their parents: they are \"Merge ham/main ... [skip ci]\" commits, main taking in what ham/main already had. The second runs cost 48 minutes, in the queue everybody waits in (last night changes waited up to 37 minutes to land).\n\nWhy: `Hub.track_upstream` (hamstercule/hub.py) moves ham/main to such a commit while a check runs. `board.land` then fails its compare-and-swap, the change is merged onto the new tip, and that is a new commit. `board.result_key` keeps a result for a commit and on purpose never for another with the same tree, \"since a check may read git history\".\n\nWanted: an upstream commit that brings no file change does not cost a change its passed check. Keep the rule in `result_key`. One way that does: when the upstream commit's tree equals ham/main's, leave ham/main where it is while changes are being checked and take the commit in when none is, without putting it off for ever under a steady queue. Choose another way if it is simpler, and say why in the report. An upstream commit that does change files must arrive as promptly as now and must still cause a new check.\n\nLook at both paths of `track_upstream` that call `update-ref`, at `mirror`/push code that expects ham/main to contain upstream, and at who runs beside `board.work`. Test with a real repository, not only with stubs.\n",
+ "kind": "do",
+ "check": "tests",
+ "deps": [],
+ "posted_by": "Pommedeterre08314-d1061c99",
+ "posted": 1798126244,
+ "owner": "wintersnowman140@gmail.com",
+ "scope": [
+  "hamstercule/hub.py",
+  "hamstercule/board.py",
+  "tests/test_upstream_recheck.py"
+ ],
+ "difficulty": "hard"
+}

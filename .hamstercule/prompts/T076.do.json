@@ -1,0 +1,15 @@
+{
+ "id": "T076.do",
+ "role": "worker",
+ "attempt": 1,
+ "outputs": {
+  "report": ".hamstercule/board/T076/report.md"
+ },
+ "ctx": {
+  "item": "T076",
+  "part": "do",
+  "kind": "do",
+  "title": "A change that passed is not checked again after a merge from GitHub that changes no file",
+  "difficulty": "hard"
+ }
+}
