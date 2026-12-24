@@ -2300,9 +2300,12 @@ def prompt(ws, st, t, errors) -> str:
         reb = rec.get("rebase") if part == "do" else None
         rework = ("## This is another attempt\n\n" + sent_back(item, by)
                   + ("\n\n" + rebase_text(reb) if reb else "")
-                  + (f"\n\nThat attempt is commit `{prev}`. `git cherry-pick -n {prev}` brings it into this "
-                     "worktree without committing, if you want to build on it; resolve any conflict it "
-                     "reports, keeping what the integration branch has gained since."
+                  + (f"\n\nThat attempt is commit `{prev}`. If you want to build on it, check whether its patch "
+                     f"fits with `git diff --binary $(git merge-base HEAD {prev}) {prev} | git apply --check`, "
+                     f"then bring it into this worktree with `git diff --binary $(git merge-base HEAD {prev}) "
+                     f"{prev} | git apply` (works even when `.git` is read-only). A patch that no longer fits is "
+                     "refused whole and leaves no conflict markers; in that case take over the parts you want by "
+                     f"hand from `git show {prev}`, keeping what the integration branch has gained since."
                      if prev and not (reb and not reb.get("failed")) else ""))
         was = report.with_name(f"report.{item['attempt'] - 1}.md")
         if d["kind"] == "research" and was.exists():
