@@ -433,11 +433,14 @@ host_wait_minutes = 5
 # promote = "archive_only"     # what a proposal that passed everything comes to. "archive_only": it is in the archive.
 #                              # "board_pr": also a task on the board that carries the patch and is given to nobody
 #                              # until a person says `ham task approve`; the change an agent then makes of it waits
-#                              # once more, for `ham task release`, unless board.hold_newcomers is off. Nothing goes to
-#                              # ham/main directly. The check of the task is board.hot_check, or else
-#                              # board.required_check. Leave board.hold_newcomers (on by default) or board.approval on
-#                              # while such a task waits: with both off the hub lets every task in. A hub reads this
-#                              # file as it starts, so restart one that serves after a change
+#                              # once more, for `ham task release`, unless board.hold_newcomers is off. "ab_arm": like
+#                              # "board_pr", posts an approval-gated do task carrying the patch and instructing an agent
+#                              # to gate it behind a new opt-in bit-packed A/B flag in board._ab_on() evaluated by
+#                              # metrics.ab_block() before changing any default. Nothing goes to ham/main directly. The
+#                              # check of the task is board.hot_check, or else board.required_check. Both "board_pr" and
+#                              # "ab_arm" require a shared run and board.hold_newcomers (on by default) or
+#                              # board.approval on while such a task waits: with both off the hub lets every task in. A
+#                              # hub reads this file as it starts, so restart one that serves after a change
 
 [drive]
 # Unattended agents (`ham agent`) run every task as a headless `claude -p` with no permission prompts, inside a
