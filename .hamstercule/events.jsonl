@@ -4675,3 +4675,9 @@
 {"t": 1798079666, "event": "compute_job", "job": "J7ee5d780fa1b", "by": "hub", "gpu": false, "heavy": true, "task": null}
 {"t": 1798079937, "event": "compute_done", "job": "J7ee5d780fa1b", "executor": "pve2-gpu", "exit": 0}
 {"t": 1798079937, "event": "check_ran", "name": "tests", "commit": "7eae028920525516cd5d60151972d17df2d41b61", "ok": true, "seconds": 262, "reused": false}
+{"t": 1798079967, "event": "check_ran", "name": "quick", "commit": "7eae028920525516cd5d60151972d17df2d41b61", "ok": true, "seconds": 29.9, "reused": false}
+{"t": 1798079967, "event": "checked", "task": "T065", "name": "tests", "ok": true, "seconds": 262, "queued": 9}
+{"t": 1798079967, "event": "task_completed", "task": "T065", "by": "Pommedeterre08314-d1061c99", "commit": "7eae028920525516cd5d60151972d17df2d41b61"}
+{"t": 1798079967, "event": "seed_scored", "task": "T065", "files": ["hamstercule/engine.py", "hamstercule/templates/config.toml", "hamstercule/render.py", "tests/test_board.py", "hamstercule/httpd.py"], "changed": ["hamstercule/board.py", "tests/test_board.py"], "recall5": 0.5, "hit": true, "off": true}
+{"t": 1798079968, "event": "compute_job", "job": "J899e7dbc554c", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798079969, "event": "leased", "task": "T070.do", "node": "Pommedeterre08314-d1061c99"}
