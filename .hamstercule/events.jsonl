@@ -5136,3 +5136,4 @@
 {"t": 1798162033, "event": "compute_job", "job": "J3742d7e064db", "by": "CrippledJevil-f6d1cc9e", "gpu": false, "heavy": false, "task": "T079.do"}
 {"t": 1798162092, "event": "compute_done", "job": "J3742d7e064db", "executor": "pve1-gpu", "exit": 0}
 {"t": 1798162108, "event": "compute_job", "job": "J16b877d838b1", "by": "CrippledJevil-f6d1cc9e", "gpu": false, "heavy": false, "task": "T079.do"}
+{"t": 1798162134, "event": "compute_done", "job": "J16b877d838b1", "executor": "pve1-gpu", "exit": 0}
