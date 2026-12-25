@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from . import board, compute, engine, invites, library, mcp, messages, metrics, peers, render, selfupdate, standing
-from .hub import CODE, log_line
+from .hub import CODE, known_agents, log_line
 from .ws import HamError
 
 
@@ -190,6 +190,18 @@ def models_now(hub, team, now) -> tuple:
                                key=lambda r: (r["minutes"], r["node"]))} for role in roles]
 
 
+def format_agents(programs, fallback=None) -> str:
+    """Format a node's ordered known programs for display (e.g. 'agy, then claude'), or fallback when none."""
+    progs = known_agents(programs)
+    return ", then ".join(progs) if progs else (fallback or "")
+
+
+def _is_online(a) -> bool:
+    """Heard from within ONLINE_MINUTES, and not stopped on purpose since."""
+    return (not a.get("stopped") and a["last_seen_minutes"] is not None
+            and a["last_seen_minutes"] <= ONLINE_MINUTES)
+
+
 def status_json(hub) -> dict:
     ws = hub.ws
     st, team, seen = ws.state(), hub.team(), hub.seen()
@@ -198,6 +210,7 @@ def status_json(hub) -> dict:
     active = {r.get("member") for r in hub.tokens().values() if not r.get("expires") or r["expires"] >= now}
     team = {**team, "members": {n: m for n, m in team["members"].items() if n in active}}
     models, model_rows = models_now(hub, team, now)
+    presence = {n: hub.presence_view(n, seen.get(n)) for n in team["members"]}
     credit = {}
     for e in ws.record():
         if e.get("node"):
@@ -217,7 +230,9 @@ def status_json(hub) -> dict:
                       for t, r in sorted(st.get("tasks", {}).items()) if "item" not in r],
             "members": {n: {"roles": m["roles"], "owner": m.get("owner") or n, "qualified": m.get("qualified", False),
                             "agent": m.get("agent"), "family": m.get("family"),
-                            "last_seen_minutes": (now - seen[n]) // 60 if seen.get(n) else None,
+                            "agents": presence[n]["programs"],
+                            "stopped": presence[n]["stopped"],
+                            "last_seen_minutes": (now - presence[n]["heard"]) // 60 if presence[n]["heard"] else None,
                             "code": hub.code_view(n, seen, now), "models": models[n], **credit.get(n, {})}
                         for n, m in team["members"].items()},
             "roots": roots(hub),
@@ -300,8 +315,10 @@ def agents_now(hub, team, seen, now, models) -> dict:
                           "activity_minutes": ago(act.get("t")),
                           "files": (beat.get("files") or act.get("files") or [])[:10]})
         done = last.get(name)
-        agents.append({"name": name, "agent": m.get("agent"), "owner": m.get("owner") or name,
-                       "last_seen_minutes": ago(seen.get(name)), "doing": doing, "code": hub.code_view(name, seen, now),
+        pres = hub.presence_view(name, seen.get(name))
+        agents.append({"name": name, "agent": m.get("agent"), "agents": pres["programs"],
+                       "stopped": pres["stopped"], "owner": m.get("owner") or name,
+                       "last_seen_minutes": ago(pres["heard"]), "doing": doing, "code": hub.code_view(name, seen, now),
                        "models": models[name],
                        "last": said_of(done) if done else None, "last_minutes": ago((done or {}).get("t"))})
     feed = [{"minutes": ago(e.get("t")), "time": time.strftime("%H:%M:%S", time.localtime(e["t"])),
@@ -325,6 +342,7 @@ STATUS_CSS = (
     ".agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:.8em}"
     ".agent{background:var(--surface);border:1px solid var(--border);border-left:4px solid var(--idle);"
     "border-radius:8px;padding:.7em .9em;min-width:0;overflow-wrap:anywhere}.agent.on{border-left-color:var(--busy)}"
+    ".agent.off{border-left-color:var(--border);opacity:.8}"
     ".agent h3{margin:0 0 .45em;font-size:1em;display:flex;align-items:baseline;flex-wrap:wrap;gap:.2em .5em}"
     ".agent h3 .dim{font-weight:400}.agent>div{margin:.25em 0}.ttl{font-weight:600}"
     ".note{padding:.35em .6em;border-left:3px solid var(--accent);background:var(--note-bg);border-radius:0 6px 6px 0}"
@@ -407,12 +425,13 @@ def status_html(hub) -> str:
     champ = s["champion"] or {}
     rounds_on = s["status"] != "off"
     shown, older = board_split(s["board"])
-    agents = sorted(s["agents"], key=lambda a: (not a["doing"], a["last_seen_minutes"] is None,
+    agents = sorted(s["agents"], key=lambda a: (not _is_online(a), not a["doing"], a["last_seen_minutes"] is None,
                                                  a["last_seen_minutes"] or 0))
-    busy, n = sum(1 for a in agents if a["doing"]), board_counts(s["board"])
+    there = [a for a in agents if _is_online(a)]
+    busy, n = sum(1 for a in there if a["doing"]), board_counts(s["board"])
     title = f"{esc(s['name'])}: round {s['round']}" if rounds_on else esc(s["name"])
 
-    tiles = [(f"{busy}/{len(agents)}", "agents working", "ok" if busy else ""),
+    tiles = [(f"{busy}/{len(there)}", "agents working", "ok" if busy else ""),
              (n["open"], "open tasks", ""), (n["working"], "in progress", ""),
              (n["input"], "need input", "warn" if n["input"] else ""), (n["done"], "done", "")]
     if n["failed"]:
@@ -428,7 +447,7 @@ def status_html(hub) -> str:
 
     sub = [code_line(s["code"])]
     stale = [(k, m["code"]["stale_why"]) for k, m in s["members"].items() if (m.get("code") or {}).get("stale")
-             and m["last_seen_minutes"] is not None and m["last_seen_minutes"] <= ONLINE_MINUTES]
+             and _is_online(m)]
     if stale:
         sub.append("<p class=sub><span class=bad>Online members running stale code: "
                    + esc("; ".join(f"{k} ({why})" for k, why in stale)) + "</span></p>")
@@ -442,7 +461,7 @@ def status_html(hub) -> str:
     cards = []
     cards.append(section("agents", "Agents now",
                          "<div class=agents>" + "".join(map(agent_card, agents)) + "</div>" if agents
-                         else "<p class=empty>No members yet.</p>", f"{busy} working of {len(agents)}"))
+                         else "<p class=empty>No members yet.</p>", f"{busy} working of {len(there)} online"))
     feed = "".join(f"<tr><td>{esc(f['time'])} <span class=dim>{esc(ago(f['minutes']))}</span></td>"
                    f"<td>{esc(f['text'])}</td></tr>" for f in s["feed"][:25])
     cards.append(section("feed", "What happened",
@@ -492,10 +511,10 @@ def status_html(hub) -> str:
             ("title", "title"), ("claim", "claim"), ("source", "source")])
             if s["directions"] else "<p class=empty>None yet.</p>", len(s["directions"])))
     members = [{"name": k, **m, "roles": ", ".join(m["roles"])} for k, m in s["members"].items()]
-    online = lambda m: m["last_seen_minutes"] is not None and m["last_seen_minutes"] <= ONLINE_MINUTES
+    online = _is_online
     cards.append(section("members", "Members", grid(members, [
         ("node", lambda m: f"<span class='dot{' ok' if online(m) else ''}'></span><b>{esc(m['name'])}</b>"),
-        ("owner", "owner"), ("roles", "roles"), ("agent", "agent"), ("model family", "family"),
+        ("owner", "owner"), ("roles", "roles"), ("agent", lambda m: esc(format_agents(m["agents"], m["agent"]))), ("model family", "family"),
         ("last seen", lambda m: esc(ago(m["last_seen_minutes"]) or "never")),
         ("qualified", lambda m: "yes" if m.get("qualified") else "<span class=dim>no</span>"),
         ("code", lambda m: member_code(m.get("code"))),
@@ -590,16 +609,22 @@ def ran_cell(ran) -> str:
 
 
 def agent_card(a) -> str:
-    """One agent on the status page: what it holds and what its node last said about it, or that it is idle."""
-    said = ", ".join(x for x in (a.get("agent"), ago(a["last_seen_minutes"], "seen ") or "never seen") if x)
+    """One agent on the status page: what it holds and what its node last said about it, or its status."""
+    programs = format_agents(a.get("agents"), a.get("agent"))
+    said = ", ".join(x for x in (programs, ago(a["last_seen_minutes"], "seen ") or "never seen") if x)
     c = a.get("code") or {}
     badge = next((w for w in ("stale", "draining") if c.get(w)), "update failed" if c.get("failed") else "")
     badge = (f" <span class='pill p-warn' title='{esc(c.get('stale_why') or '; '.join(code_warnings(c)))}'>"
              f"{esc(badge)} code</span>") if badge else ""
-    out = [f"<div class='agent{' on' if a['doing'] else ''}'><h3>{esc(a['name'])} <span class=dim>{esc(said)}</span>"
+    there = _is_online(a)
+    cls = " off" if not there else " on" if a["doing"] else ""
+    out = [f"<div class='agent{cls}'><h3>{esc(a['name'])} <span class=dim>{esc(said)}</span>"
            f"{badge}</h3>"]
+    if not there:
+        out.append(f"<div><span class='pill p-mute'>{'stopped' if a.get('stopped') else 'offline'}</span> <span class=dim>"
+                   + esc(ago(a["last_seen_minutes"], "last seen ") or "never seen") + "</span></div>")
     for d in a["doing"]:
-        out.append(f"<div><span class='pill p-info'>working</span> <span class=id>{esc(d['task'])}</span> "
+        out.append(f"<div><span class='pill {'p-info' if there else 'p-mute'}'>{'working' if there else 'holds'}</span> <span class=id>{esc(d['task'])}</span> "
                    f"<span class=dim>{esc(d['role'])}"
                    + (f", try {esc(d['attempt'])}" if (d.get("attempt") or 1) > 1 else "") + "</span></div>")
         if d["model"]:
@@ -622,7 +647,8 @@ def agent_card(a) -> str:
         if d["files"]:
             out.append("<div class=dim>files: " + esc(", ".join(d["files"])) + "</div>")
     if not a["doing"]:
-        out.append("<div><span class='pill p-warn'>idle</span> <span class=dim>waiting for a task it can take</span></div>")
+        if there:
+            out.append("<div><span class='pill p-warn'>idle</span> <span class=dim>waiting for a task it can take</span></div>")
         if a["last"]:
             out.append(f"<div class=dim>last: {esc(a['last'])} ({esc(ago(a['last_minutes']))})</div>")
     if not a["doing"] or not all(d["model"] for d in a["doing"]):       # else its tasks' own models say it
@@ -1020,6 +1046,7 @@ def make_handler(hub):
                 if api == "/v1/feed":
                     return self.reply(200, hub.feed(node, parse_qs(url.query).get("task", [""])[0]))
                 if api == "/v1/tasks":           # long-poll: returns as soon as anything changes on the hub
+                    hub.polled(node)
                     q = parse_qs(url.query)
                     seen, wait = number(q, "since", -1), number(q, "wait", 25.0, float, 0, 55)
                     with hub.changed:

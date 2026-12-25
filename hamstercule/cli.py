@@ -731,20 +731,26 @@ def cmd_status(args):
                           "stall": st["stall"], "failed": st["failed"]}))
         return
     print(render.status_text(ws, st))
-    codes = {}                              # what each member runs: the hub says, when it can be reached
+    codes, agents_map = {}, {}              # what each member runs: the hub says, when it can be reached
     if team and n:
         try:
             got = n.http("GET", "/v1/status", timeout=15)
-            codes = {k: m.get("code") for k, m in (got.get("members") or {}).items() if isinstance(m, dict)}
+            members_got = got.get("members") or {}
+            codes = {k: m.get("code") for k, m in members_got.items() if isinstance(m, dict)}
+            agents_map = {k: m.get("agents") for k, m in members_got.items() if isinstance(m, dict)}
         except Exception:                   # noqa: BLE001  unreachable or an old hub: nothing extra
-            codes = {}
+            codes, agents_map = {}, {}
     elif team:
         h = _status_hub(ws)
         seen, now = h.seen(), h.clock()
         codes = {k: h.code_view(k, seen, now, tell=False) for k in team.get("members", {})}
+        agents_map = {k: h.presence_view(k)["programs"] for k in team.get("members", {})}
     for name, m in (team or {}).get("members", {}).items():
+        known = httpd.known_agents(agents_map.get(name))
+        progs = f", programs {httpd.format_agents(known)}" if len(known) > 1 else ""
         print(f"  member {name}: {', '.join(m['roles'])}"
               + (f", owner {m['owner']}" if m.get("owner", name) != name else "")
+              + progs
               + ("" if m.get("qualified") else " (not qualified yet)") + _code_mark(codes.get(name)))
     if team and not n:
         for line in (_waits_line(h), _tasks_line(h), _held_line(h)):
@@ -3028,11 +3034,16 @@ def _serve_nodes(nodes, run, stop, mark=None, out=print, pool=None):
             stop.set()
     threads = [threading.Thread(target=go, args=(n,), daemon=True) for n in nodes]
 
-    def down():
+    def down(bye=False):
         # The agents at work stop too, and their tasks go back: every clone at once, so stopping several takes
         # as long as stopping one, within the minute a service manager waits before it kills.
         stop.set()
-        downs = [threading.Thread(target=n.shutdown, daemon=True) for n in nodes]
+
+        def end(n):
+            n.shutdown()
+            if bye and (pool is None or not pool.handed):       # stopped on purpose, not failed or moved to new code
+                n.bye()
+        downs = [threading.Thread(target=end, args=(n,), daemon=True) for n in nodes]
         for th in downs:
             th.start()
         deadline = time.time() + 45
@@ -3046,7 +3057,7 @@ def _serve_nodes(nodes, run, stop, mark=None, out=print, pool=None):
             while th.is_alive():
                 th.join(1)
     except KeyboardInterrupt:
-        down()
+        down(bye=True)
         if mine() is not None:
             selfupdate.interrupted(mark)
         return
