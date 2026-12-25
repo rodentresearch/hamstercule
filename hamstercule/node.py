@@ -1539,6 +1539,53 @@ class Node:
         return self.cfg.get("push") or self.cfg["remote"]
 
     # ---- the code this node runs -------------------------------------------
+    serving = False         # `serve` runs in this process: it knows which programs do this node's tasks
+    BYE_TIMEOUT = 2         # seconds the hub is given, twice, when this node says that it stops
+    here_at = 0.0           # when `still_here` last asked the hub
+
+    def agents_report(self) -> dict:
+        """What the hub is told of the agent programs this node runs, in order of preference, to show them: `agents`,
+        or nothing from a process that does not know (an agent's own `ham` command has no Fleet)."""
+        fleet = getattr(self, "fleet", None)
+        if fleet is None and not self.serving:
+            return {}
+        names = list(fleet.programs) if fleet is not None else [getattr(getattr(self, "harness", None), "name", "")]
+        return {"agents": [n for n in map(drive.harness_name, names) if n in drive.HARNESSES]}
+
+    def bye(self):
+        """Tell the hub that this node stops on purpose, so that it shows as stopped at once. Tried once, for a few
+        seconds at most and outside the outbox: it never holds up the stop, and is not sent again by a later start."""
+        cfg = getattr(self, "cfg", None) or {}
+        if getattr(self, "handed", None) or not cfg.get("hub") or not cfg.get("token"):
+            return                      # handed over: the process on the new code is this node now
+
+        def tell():
+            mine = self.sending.acquire(timeout=self.BYE_TIMEOUT)   # after a request for work still under way
+            try:
+                self.http("POST", "/v1/envelope", {"proto": PROTO, "node": cfg.get("name"), "seq": 0, "type": "ping",
+                                                   "body": {"stopping": True}}, timeout=self.BYE_TIMEOUT)
+            except Exception:           # noqa: BLE001  out of reach, or a hub from before this: it shows as offline later
+                pass
+            finally:
+                if mine:
+                    self.sending.release()
+        th = threading.Thread(target=tell, daemon=True)     # a name lookup has no timeout of its own
+        th.start()
+        th.join(2 * self.BYE_TIMEOUT)
+
+    def still_here(self):
+        """Ask the hub for its task list once a minute while this node takes no task and holds none (its account is out
+        of usage, other projects fill the slots): it would show as offline otherwise."""
+        if time.time() - self.here_at < 60:
+            return
+        self.here_at = time.time()
+        try:
+            self.http("GET", "/v1/tasks?wait=0", timeout=10)
+        except Unauthorized:
+            raise
+        except Exception:               # noqa: BLE001  out of reach, or no answer to read: the rest goes on as it was
+            pass
+
     def code_report(self) -> dict:
         """What the hub is told of the code this process runs: its commit, and when it follows the hub's code, a
         commit it could not take and why it cannot move (`Keep.report`)."""
@@ -1602,7 +1649,8 @@ class Node:
                                        "hardware": {"cpus": mine["cpus"],
                                                     "gpus": [{k: g.get(k) for k in ("name", "vram_gb", "arch")}
                                                              for g in mine["gpus"]]},
-                                       "code": self.code_report(), "draining": self.draining})
+                                       "code": self.code_report(), "draining": self.draining,
+                                       **self.agents_report()})
         if reply and reply.get("acked"):
             with self.edit() as cfg:        # a fresh clone of a known node: carry on after its last number
                 cfg["seq"] = max(cfg["seq"], reply["acked"])
@@ -1778,7 +1826,8 @@ class Node:
         """One request for work: `n` is how many leases this node wants to hold in all, counting those it holds.
         `skip` names tasks already being worked on in this process: their worktrees are left alone. A lease whose
         worktree cannot be made is reported under `failed`, and the others go ahead."""
-        reply = self.send("want", {"n": n, "code": self.code_report(), "draining": self.draining})
+        reply = self.send("want", {"n": n, "code": self.code_report(), "draining": self.draining,
+                                   **self.agents_report()})
         if not reply.get("ok"):
             raise HamError(reply.get("error", "the hub refused"))
         if reply.get("duplicate"):          # not an answer about leases: change nothing on it
@@ -2294,7 +2343,7 @@ class Node:
         A node with a Fleet asks only for what its programs can take now (Look), gives each task one of them, and rests
         a program that is out of usage while the others go on: `parallel` is then the most it takes at once."""
         running, done, guard, fatal = {}, [0], self.mu, threading.Event()
-        self.working = running
+        self.working, self.serving = running, True
         stop = stop or threading.Event()
         pool = pool or Pool(parallel)
         if self.fleet is not None:
@@ -2606,6 +2655,8 @@ class Node:
                             stop.wait(wait)
                             continue
                     if len(busy) >= parallel or pool.room() <= 0:
+                        if not busy:
+                            self.still_here()
                         if len(busy) >= parallel:       # its own agents end: woken at once; 2 s at most
                             nap(2)
                         else:
@@ -2630,6 +2681,8 @@ class Node:
                             if self.keep is not None and not self.well:     # an earlier process's tasks fill its
                                 self.http("GET", "/v1/tasks?wait=0")        # programs, and nothing else asks the hub
                                 reached()
+                            if not busy:
+                                self.still_here()
                             nap(look.wait)
                             if busy:
                                 quiet_since = time.time()
@@ -2638,6 +2691,8 @@ class Node:
                     else:                               # out of usage: take nothing until the account resets
                         pause = max(self.paused, pool.paused, pool.rests(self.called()))
                         if time.time() < pause:
+                            if not busy:
+                                self.still_here()
                             stop.wait(min(60, pause - time.time()))
                             continue
                     # the slots first, then the hub: a sibling node of this process cannot take them meanwhile
@@ -2755,7 +2810,8 @@ class Node:
         pool.draining = self.draining = True
         if not busy and time.time() - self.pinged >= self.beat_every:      # nothing at work, so no beat: say it
             self.pinged = time.time()
-            got = self.send("ping", {"code": self.code_report(), "draining": True})
+            got = self.send("ping", {"code": self.code_report(), "draining": True,
+                                     **self.agents_report()})
             commit = self.named(got)
             # a hub naming a commit this process does not take leaves a move to the clone's own commit as it is
             if commit and (want != self.clone_seen or self.keep.wants(commit)):
@@ -3427,7 +3483,8 @@ class Node:
             files, digest = self.scan(t, lease)
             # The files only once the worktree was looked at: an empty list would free the task's folder scopes
             body = {"task": t, "lease": lease["lease"], "note": said, **({"files": files} if digest else {}),
-                    "code": self.code_report(), "draining": self.draining}
+                    "code": self.code_report(), "draining": self.draining,
+                    **self.agents_report()}
             if digest:
                 body["progress"] = digest
             act = (getattr(self, "activity", None) or {}).get(t)

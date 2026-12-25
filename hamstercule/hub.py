@@ -244,6 +244,7 @@ QUIT_RELEASES = 3                       # give-backs in a row whose agent quit a
 CODE_SHA = HEX40                        # a node's reported commit (`code.commit` on register/want/beat/ping)
 CODE_FLUSH = 60                         # seconds: local/node_code.json is rewritten for a record's time no oftener
 RAN_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")     # a program or an effort in a node's `ran` (model_run)
+MAX_AGENTS = 16                         # cap on ordered agent program names a node may report
 CODE_ONLINE = 600                       # a node heard from this recently is online (httpd.ONLINE_MINUTES)
 SEEN_FLUSH = 10                         # seconds between writes of seen.json: a request only notes the time
 ASKED = 120                             # seconds a node that asked for work is taken to wait for it
@@ -269,6 +270,24 @@ def submitted_family(x) -> str:
     """The model family a node says ran a finished task (`family` on submit), checked like `model_run`'s words and
     canonicalized (`codex` -> `gpt`), or "" when absent or invalid."""
     return board.family_name(x) if isinstance(x, str) and RAN_WORD.fullmatch(x) else ""
+
+
+def known_agents(x) -> list[str]:
+    """The ordered list of known agent programs a node says it runs (`agents` on register/want/beat/ping):
+    only names in drive.HARNESSES (aliases canonicalized), deduplicated in order, capped at MAX_AGENTS."""
+    if not isinstance(x, list):
+        return []
+    from . import drive
+    out = []
+    for raw in x[:MAX_AGENTS * 4]:
+        if not isinstance(raw, str) or not 0 < len(raw) <= 40:
+            continue
+        name = drive.harness_name(raw)
+        if name in drive.HARNESSES and name not in out:
+            out.append(name)
+            if len(out) >= MAX_AGENTS:
+                break
+    return out
 
 
 def private_dir(path):
@@ -478,6 +497,7 @@ class Hub:
         self.prechecked, self._pre_guard = {}, threading.Lock()     # submissions inspected before the lock
         self._code, self._code_flushed, self._code_guard = None, {}, threading.Lock()   # what each node runs
         self._models, self._models_flushed, self._models_guard = None, {}, threading.Lock()     # with which models
+        self._presence, self._presence_guard, self._polled = None, threading.Lock(), {}     # programs, stops, polls
         self._stale_told, self._tell_stale, self._ahead = set(), True, {}   # node_stale events logged; (offer, commit) -> ahead of it
         self._upstream_deferred, self._board_working = None, 0  # no-file-change upstream waiting for board.work
         if self.ws.team() is None:
@@ -1333,8 +1353,9 @@ class Hub:
                 return box["replies"][str(seq)]
             if seq <= acked:
                 return {"ok": True, "duplicate": True}
-        self.seen(node, now)
         env_type = str(env.get("type"))
+        if not self.heard_presence(node, env_type, env.get("body"), now):
+            self.seen(node, now)                    # not one that stops: no task waits for it
         handler = None if env_type == "compute" else getattr(self, "on_" + env_type, None)
         reply = handler(turn, node, env.get("body") or {}, now) if handler else \
             {"ok": False, "error": f"unknown envelope type {env.get('type')!r}"}
@@ -2166,6 +2187,57 @@ class Hub:
     def on_ping(self, turn, node, body, now):
         self.heard_code(node, body, now)
         return {"ok": True, "status": turn.status(), **turn.labels(), **self.code_reply()}
+
+    # ---- what a node says of itself, only to be shown ----------------------
+    def heard_presence(self, node, kind, body, now) -> bool:
+        """Keep the agent programs a node says it runs, and whether it stops on purpose (a ping with `stopping`: True is
+        returned). One that asks for work, beats or pings otherwise is not stopped; what a stopping process still sends
+        (a task given back) leaves the mark."""
+        if kind not in ("register", "want", "beat", "ping"):
+            return False
+        body = body if isinstance(body, dict) else {}
+        said, stops = body.get("agents"), kind == "ping" and body.get("stopping") is True
+        programs = known_agents(said) if isinstance(said, list) or kind == "register" else None
+        self.record_presence(node, programs=programs, stopped_at=now if stops else None)
+        return stops
+
+    def polled(self, node):
+        """A node read the task list, as one that takes no task for now (out of usage) does. Kept beside `seen`, which
+        says who can be waited for with a task and so must not count it."""
+        self._polled[node] = self.clock()
+
+    def _presences(self) -> dict:
+        """{node: {programs, stopped_at}} as kept in local/node_presence.json (never published), read once and checked.
+        The caller holds `_presence_guard`."""
+        if self._presence is None:
+            got, self._presence = self.ws.read_json(self.ws.p("local", "node_presence.json"), {}), {}
+            for node, r in got.items() if isinstance(got, dict) else ():
+                if isinstance(r, dict):
+                    at = r.get("stopped_at")
+                    self._presence[node] = {"programs": known_agents(r.get("programs")),
+                                            "stopped_at": at if type(at) in (int, float) else None}
+        return self._presence
+
+    def record_presence(self, node, programs=None, stopped_at=None):
+        """Keep a node's programs (None: as they were) and when it stopped (None: it has not). Written on a change."""
+        with self._presence_guard:
+            known = self._presences()
+            old = known.get(node) or {"programs": [], "stopped_at": None}
+            new = {"programs": old["programs"] if programs is None else programs, "stopped_at": stopped_at}
+            if new != old:
+                known[node] = new
+                self.ws.write_json(self.ws.p("local", "node_presence.json"), known)
+
+    def presence_view(self, node, seen=None) -> dict:
+        """What to show of a node: its programs in order of preference, whether it stopped on purpose, and when it was
+        last heard from (`heard`), given what `seen` has for it. A poll a minute after the stop is of a new process:
+        one sent before it may arrive a little later."""
+        polled = self._polled.get(node)
+        with self._presence_guard:
+            r = self._presences().get(node) or {"programs": [], "stopped_at": None}
+            at = r["stopped_at"]
+            return {"programs": list(r["programs"]), "stopped": at is not None and not (polled and polled > at + 60),
+                    "heard": max((t for t in (seen, polled, at) if t), default=None)}
 
     # ---- the code each node runs -------------------------------------------
     def code_offer(self) -> str | None:
