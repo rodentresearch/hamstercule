@@ -5096,3 +5096,4 @@
 {"t": 1798160502, "event": "agent_measure", "task": "T079.do", "node": "CrippledJevil-f6d1cc9e", "v": 3, "run": "4849f7643ac6", "seq": 2, "program": "claude", "elapsed_ms": 70978, "ended": true, "status": "", "calls": 13, "child": 0, "failed": 0, "kinds": {"read": 4, "search": 1, "edit": 0, "run": 0, "other": 0, "unknown": 0, "mixed": 8}, "contains": {"read": 12, "search": 8, "edit": 2, "run": 1}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}
 {"t": 1798160503, "event": "context_used", "task": "T079.do", "attempt": 2, "shown": ["K029", "K019", "K005"], "used": []}
 {"t": 1798160503, "event": "lease_released", "task": "T079.do", "node": "CrippledJevil-f6d1cc9e", "why": "this node is stopping"}
+{"t": 1798160574, "event": "leased", "task": "T079.do", "node": "CrippledJevil-f6d1cc9e"}
