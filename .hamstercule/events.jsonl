@@ -5143,3 +5143,5 @@
 {"t": 1798162141, "event": "context_scored", "task": "T079.do", "attempt": 2, "arms": {"seed": false, "map": false, "skill": false, "context": false, "refocus": true}, "handed": 0, "used": 0, "chars": 0, "used_chars": 0, "off_task": 0.1351, "longest_off": 2}
 {"t": 1798162141, "event": "submitted", "task": "T079.do", "node": "CrippledJevil-f6d1cc9e", "sha": "c072351a5e237b27947d39733b5d72c460753d4e"}
 {"t": 1798162141, "event": "compute_job", "job": "J33176eaedfe2", "by": "hub", "gpu": false, "heavy": true, "task": null}
+{"t": 1798162381, "event": "compute_done", "job": "J33176eaedfe2", "executor": "pve2-gpu", "exit": 0}
+{"t": 1798162381, "event": "check_ran", "name": "tests", "commit": "0a3f1d280bee72a9007ee0e22d251999d62f6065", "ok": true, "seconds": 232, "reused": false}
