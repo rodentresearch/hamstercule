@@ -5116,3 +5116,4 @@
 {"t": 1798161463, "event": "compute_done", "job": "Jdb9b65fa5403", "executor": "pve1-gpu", "exit": 1}
 {"t": 1798161466, "event": "compute_job", "job": "J21a0cf9bdee0", "by": "CrippledJevil-f6d1cc9e", "gpu": false, "heavy": false, "task": "T079.do"}
 {"t": 1798161480, "event": "agent_activity", "task": "T079.do", "node": "CrippledJevil-f6d1cc9e", "failed": 1, "measure": {"v": 3, "run": "b0edaa247a05", "seq": 6, "program": "claude", "elapsed_ms": 903678, "ended": false, "status": "", "calls": 29, "child": 0, "failed": 6, "kinds": {"read": 3, "search": 2, "edit": 2, "run": 3, "other": 0, "unknown": 2, "mixed": 17}, "contains": {"read": 19, "search": 17, "edit": 5, "run": 7}, "first_edit_attempt_ms": null, "first_edit_ms": null, "before_edit": null}}
+{"t": 1798161544, "event": "compute_done", "job": "J21a0cf9bdee0", "executor": "pve2-gpu", "exit": 0}
